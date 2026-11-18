@@ -1,0 +1,69 @@
+import Foundation
+import SpotterModels
+import Testing
+
+@testable import ESPNClient
+
+@Suite struct ScheduleMergeTests {
+    private static func league(_ sport: Sport, _ slug: String) -> League {
+        League(id: "\(sport.rawValue)/\(slug)", sport: sport, slug: slug, name: slug, abbreviation: slug)
+    }
+
+    private static func competitor(_ id: String, home: Bool) -> Competitor {
+        Competitor(
+            key: TeamKey(leagueID: "x", teamID: id), displayName: id, shortName: id, abbreviation: id,
+            location: nil, colorHex: nil, alternateColorHex: nil, logoURL: nil, logoDarkURL: nil, score: nil,
+            isHome: home)
+    }
+
+    private static func game(
+        _ id: String, _ league: League, start: TimeInterval = 0, detail: String = "old"
+    ) -> Game {
+        Game(
+            id: id, league: league, startDate: Date(timeIntervalSince1970: start), name: id, shortName: id,
+            status: GameStatus(state: .scheduled, shortDetail: detail, detail: detail),
+            away: competitor("a\(id)", home: false), home: competitor("h\(id)", home: true), broadcasts: [])
+    }
+
+    private let nba = league(.basketball, "nba")
+    private let wnba = league(.basketball, "wnba")
+    private let epl = league(.soccer, "eng.1")
+    private let laliga = league(.soccer, "esp.1")
+
+    private func result(_ games: [Game], failed: [LeagueQuery]) -> ScheduleFetchResult {
+        ScheduleFetchResult(games: games, failedQueries: failed, attemptedQueryCount: 5)
+    }
+
+    @Test func partialFailureKeepsFailedLeagueCachedGames() {
+        let cached = [Self.game("n1", nba, start: 1), Self.game("w1", wnba, start: 2)]
+        let fresh = [Self.game("w1", wnba, start: 2, detail: "new")]
+        let merged = ScheduleMerge.mergingPartialResult(
+            cached: cached, result: result(fresh, failed: [LeagueQuery(sport: .basketball, leagueSlug: "nba")]))
+        #expect(merged.map(\.id) == ["n1", "w1"])
+        #expect(merged.first { $0.id == "w1" }?.status.detail == "new")
+    }
+
+    @Test func discoveryFailureKeepsAllCachedGamesOfSport() {
+        let cached = [Self.game("e1", epl, start: 1), Self.game("l1", laliga, start: 2), Self.game("n1", nba, start: 3)]
+        let merged = ScheduleMerge.mergingPartialResult(
+            cached: cached,
+            result: result([Self.game("n1", nba, start: 3)], failed: [LeagueQuery(sport: .soccer, leagueSlug: nil)]))
+        #expect(merged.map(\.id) == ["e1", "l1", "n1"])
+    }
+
+    @Test func successfulLeaguesAreReplaced() {
+        let cached = [Self.game("n1", nba, start: 1), Self.game("n2", nba, start: 2), Self.game("e1", epl, start: 3)]
+        let fresh = [Self.game("n1", nba, start: 1, detail: "new")]
+        let merged = ScheduleMerge.mergingPartialResult(
+            cached: cached, result: result(fresh, failed: [LeagueQuery(sport: .soccer, leagueSlug: nil)]))
+        #expect(merged.map(\.id) == ["n1", "e1"])
+    }
+
+    @Test func pollMergeReplacesByIDKeepsOthersAndSorts() {
+        let cached = [Self.game("a", nba, start: 5), Self.game("b", epl, start: 1)]
+        let polled = [Self.game("a", nba, start: 5, detail: "new"), Self.game("c", nba, start: 3)]
+        let merged = ScheduleMerge.mergingPoll(cached: cached, polled: polled)
+        #expect(merged.map(\.id) == ["b", "c", "a"])
+        #expect(merged.first { $0.id == "a" }?.status.detail == "new")
+    }
+}
