@@ -1,0 +1,68 @@
+import Foundation
+import SpotterModels
+
+public enum HomeFeedBuilder {
+    public static let featuredLimit = 10
+
+    public static func games(_ games: [Game], on day: ScheduleDay, now: Date, calendar: Calendar) -> [Game] {
+        let startOfToday = calendar.startOfDay(for: now)
+        guard let startOfTomorrow = calendar.date(byAdding: .day, value: 1, to: startOfToday),
+            let startOfAfter = calendar.date(byAdding: .day, value: 2, to: startOfToday)
+        else { return [] }
+        return games.filter { game in
+            switch day {
+            case .today:
+                return (game.startDate >= startOfToday && game.startDate < startOfTomorrow) || game.isLive
+            case .tomorrow:
+                return game.startDate >= startOfTomorrow && game.startDate < startOfAfter && !game.isLive
+            }
+        }
+    }
+
+    public static func build(
+        games all: [Game], day: ScheduleDay, filter: FeedFilter, preferences: Preferences, now: Date, calendar: Calendar
+    ) -> HomeFeed {
+        let dayGames = games(all, on: day, now: now, calendar: calendar)
+        let present = Set(dayGames.map(\.league.sport))
+        let availableSports = Sport.allCases.filter(present.contains)
+
+        let filtered = dayGames.filter { game in
+            (!filter.liveOnly || game.isLive) && (filter.sport.map { $0 == game.league.sport } ?? true)
+        }
+
+        func involvesFavorite(_ g: Game) -> Bool {
+            preferences.isFavorite(g.home.key) || preferences.isFavorite(g.away.key)
+        }
+        func byStart(_ a: Game, _ b: Game) -> Bool { (a.startDate, a.id) < (b.startDate, b.id) }
+
+        let candidates = filtered.filter { game in
+            guard game.isLive || (game.status.state == .scheduled && involvesFavorite(game)) else { return false }
+            return !preferences.hiddenLeagueIDs.contains(game.league.id) || involvesFavorite(game)
+        }
+        let live = candidates.filter(\.isLive)
+        let liveFavorites = live.filter(involvesFavorite).sorted(by: byStart)
+        let liveOthers = live.filter { !involvesFavorite($0) }.sorted(by: byStart)
+        let scheduled = candidates.filter { !$0.isLive }.sorted(by: byStart)
+        let featured = Array((liveFavorites + liveOthers + scheduled).prefix(featuredLimit))
+
+        let grouped = Dictionary(
+            grouping: filtered.filter { !preferences.hiddenLeagueIDs.contains($0.league.id) }, by: \.league.id)
+        let rows = grouped.values
+            .map { LeagueRow(league: $0[0].league, games: $0.sorted(by: byStart)) }
+            .sorted { a, b in
+                let ia = preferences.leagueOrder.firstIndex(of: a.id)
+                let ib = preferences.leagueOrder.firstIndex(of: b.id)
+                switch (ia, ib) {
+                case let (x?, y?) where x != y: return x < y
+                case (_?, nil): return true
+                case (nil, _?): return false
+                default: break
+                }
+                if a.games.count != b.games.count { return a.games.count > b.games.count }
+                if a.league.name != b.league.name { return a.league.name < b.league.name }
+                return a.id < b.id
+            }
+
+        return HomeFeed(featured: featured, rows: rows, availableSports: availableSports)
+    }
+}
