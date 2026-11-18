@@ -10,24 +10,27 @@ public actor ESPNScheduleClient {
 
     public func fetch(_ queries: [LeagueQuery], now: Date, calendar: Calendar) async -> ScheduleFetchResult {
         let loader = loader
-        let outcomes = await withTaskGroup(of: (Int, [Game]?).self) { group in
+        struct Key: Hashable { let query: Int; let url: Int }
+        let outcomes = await withTaskGroup(of: (Key, [Game]?).self) { group in
             for (index, query) in queries.enumerated() {
-                for url in ScheduleRequestBuilder.urls(for: query, now: now, calendar: calendar) {
-                    group.addTask { (index, await Self.load(url, query: query, loader: loader)) }
+                let urls = ScheduleRequestBuilder.urls(for: query, now: now, calendar: calendar)
+                for (urlIndex, url) in urls.enumerated() {
+                    group.addTask { (Key(query: index, url: urlIndex), await Self.load(url, query: query, loader: loader)) }
                 }
             }
-            var gamesByQuery: [Int: [Game]] = [:]
+            var results: [Key: [Game]] = [:]
             var failed: Set<Int> = []
-            for await (index, games) in group {
-                if let games { gamesByQuery[index, default: []].append(contentsOf: games) } else { failed.insert(index) }
+            for await (key, games) in group {
+                if let games { results[key] = games } else { failed.insert(key.query) }
             }
-            return (gamesByQuery, failed)
+            return (results, failed)
         }
 
+        // Merge in catalog order, then URL order, so "first occurrence wins" is deterministic.
         var seen: Set<String> = []
         var merged: [Game] = []
-        for index in queries.indices {
-            for game in outcomes.0[index] ?? [] where seen.insert(game.id).inserted { merged.append(game) }
+        for key in outcomes.0.keys.sorted(by: { ($0.query, $0.url) < ($1.query, $1.url) }) {
+            for game in outcomes.0[key] ?? [] where seen.insert(game.id).inserted { merged.append(game) }
         }
         merged.sort { $0.startDate < $1.startDate }
         let failedQueries = queries.indices.filter { outcomes.1.contains($0) }.map { queries[$0] }

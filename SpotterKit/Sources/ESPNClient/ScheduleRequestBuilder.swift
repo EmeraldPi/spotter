@@ -22,7 +22,7 @@ public enum ScheduleRequestBuilder {
             var items = [URLQueryItem(name: "sport", value: query.sport.rawValue)]
             if let league = query.leagueSlug { items.append(URLQueryItem(name: "league", value: league)) }
             items.append(URLQueryItem(name: "dates", value: dates))
-            if let groups = query.groups { items.append(URLQueryItem(name: "groups", value: groups)) }
+            if query.sport == .basketball, let groups = query.groups { items.append(URLQueryItem(name: "groups", value: groups)) }
             items.append(URLQueryItem(name: "limit", value: "500"))
             components.queryItems = items
         case .siteScoreboard:
@@ -30,7 +30,7 @@ public enum ScheduleRequestBuilder {
             components.host = "site.api.espn.com"
             components.path = "/apis/site/v2/sports/\(query.sport.rawValue)/\(league)/scoreboard"
             var items = [URLQueryItem(name: "dates", value: dates)]
-            if let groups = query.groups { items.append(URLQueryItem(name: "groups", value: groups)) }
+            if query.sport == .basketball, let groups = query.groups { items.append(URLQueryItem(name: "groups", value: groups)) }
             items.append(URLQueryItem(name: "limit", value: "500"))
             components.queryItems = items
         }

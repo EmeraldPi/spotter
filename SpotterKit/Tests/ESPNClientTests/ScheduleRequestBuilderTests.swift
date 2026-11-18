@@ -47,6 +47,14 @@ import Testing
         }
     }
 
+    @Test func groupsIgnoredForNonBasketball() {
+        let football = LeagueQuery(sport: .football, leagueSlug: "nfl", groups: "50")
+        for url in Self.strings(football) { #expect(!url.contains("groups=")) }
+        let cfb = LeagueQuery(
+            sport: .football, leagueSlug: "college-football", endpoint: .siteScoreboard, dates: .perDay, groups: "50")
+        for url in Self.strings(cfb) { #expect(!url.contains("groups=")) }
+    }
+
     @Test func perDayProducesTodayAndTomorrow() {
         let tennis = Self.strings(LeagueQuery(sport: .tennis, leagueSlug: nil, dates: .perDay))
         #expect(tennis.count == 2)

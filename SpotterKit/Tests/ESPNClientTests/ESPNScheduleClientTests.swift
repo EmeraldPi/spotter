@@ -45,4 +45,45 @@ import Testing
         #expect(Set(both.games.map(\.id)).count == both.games.count)
         #expect(both.games.map(\.startDate) == both.games.map(\.startDate).sorted())
     }
+
+    /// Fixture whose first game's name is replaced with `tag`; returns (data, game id, original name).
+    private func variant(_ tag: String, original: String) throws -> Data {
+        let text = String(decoding: try loadFixture("header-nba"), as: UTF8.self)
+        return Data(text.replacingOccurrences(of: original, with: tag).utf8)
+    }
+
+    private func firstGame() throws -> Game {
+        try #require(try ESPNHeaderDecoder.decode(loadFixture("header-nba")).first)
+    }
+
+    @Test func earlierQueryWinsOverLaterQuery() async throws {
+        let first = try firstGame()
+        let loader = StubLoader([
+            ("dates=20261116-20261119", .ok(try variant("VERSION-RANGE", original: first.name), status: 200)),
+            ("dates=20261117", .ok(try variant("VERSION-TODAY", original: first.name), status: 200)),
+            ("dates=20261118", .ok(try variant("VERSION-TOMORROW", original: first.name), status: 200)),
+        ])
+        let range = LeagueQuery(sport: .basketball, leagueSlug: "nba")
+        let perDay = LeagueQuery(sport: .basketball, leagueSlug: "nba", dates: .perDay)
+        let now = Date(timeIntervalSince1970: 1_794_934_800)  // 2026-11-17 12:00 New York
+        let result = await ESPNScheduleClient(loader: loader).fetch([range, perDay], now: now, calendar: calendar)
+        #expect(await loader.requested.count == 3)
+        #expect(result.games.filter { $0.id == first.id }.count == 1)
+        #expect(result.games.first { $0.id == first.id }?.name == "VERSION-RANGE")
+    }
+
+    @Test func perDayTodayWinsOverTomorrow() async throws {
+        let first = try firstGame()
+        let loader = StubLoader([
+            ("dates=20261117", .ok(try variant("VERSION-TODAY", original: first.name), status: 200)),
+            ("dates=20261118", .ok(try variant("VERSION-TOMORROW", original: first.name), status: 200)),
+        ])
+        let perDay = LeagueQuery(sport: .basketball, leagueSlug: "nba", dates: .perDay)
+        let now = Date(timeIntervalSince1970: 1_794_934_800)
+        for _ in 0..<20 {
+            let result = await ESPNScheduleClient(loader: loader).fetch([perDay], now: now, calendar: calendar)
+            #expect(result.games.first { $0.id == first.id }?.name == "VERSION-TODAY")
+        }
+        #expect(await loader.requested.count == 40)
+    }
 }
