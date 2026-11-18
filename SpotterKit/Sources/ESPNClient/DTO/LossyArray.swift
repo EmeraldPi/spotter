@@ -9,16 +9,19 @@ struct LossyArray<Element: Decodable>: Decodable {
         }
         var result: [Element] = []
         while !container.isAtEnd {
-            if let element = try? container.decode(Element.self) {
-                result.append(element)
-            } else {
-                _ = try? container.decode(Discard.self)
+            // Attempt never throws, so the container always advances exactly one element.
+            if let attempt = try? container.decode(Attempt.self), let value = attempt.value {
+                result.append(value)
             }
         }
         elements = result
     }
 
-    private struct Discard: Decodable {
-        init(from decoder: any Decoder) throws {}
+    private struct Attempt: Decodable {
+        let value: Element?
+
+        init(from decoder: any Decoder) throws {
+            value = try? Element(from: decoder)
+        }
     }
 }

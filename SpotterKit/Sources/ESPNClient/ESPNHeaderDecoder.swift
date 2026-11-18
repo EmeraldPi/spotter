@@ -8,7 +8,6 @@ public enum ESPNHeaderDecoder {
             let sports = response.sports
         else { throw ESPNError.badResponse }
 
-        var seen = Set<String>()
         var games: [Game] = []
         for sportDTO in sports.elements {
             guard let sport = sportDTO.slug.flatMap(Sport.init(rawValue:)) else { continue }
@@ -17,14 +16,11 @@ public enum ESPNHeaderDecoder {
                 let league = ESPNGameBuilder.makeLeague(
                     sport: sport, slug: slug, name: leagueDTO.name, abbreviation: leagueDTO.abbreviation)
                 for event in leagueDTO.events?.elements ?? [] {
-                    guard let game = makeGame(event, league: league), seen.insert(game.id).inserted else {
-                        continue
-                    }
-                    games.append(game)
+                    if let game = makeGame(event, league: league) { games.append(game) }
                 }
             }
         }
-        return games
+        return ESPNGameBuilder.mergeDuplicates(games)
     }
 
     private static func makeGame(_ event: HeaderEventDTO, league: League) -> Game? {

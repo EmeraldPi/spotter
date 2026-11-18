@@ -19,6 +19,25 @@ struct ESPNCompetitorFields {
 
 /// Applies the mapping rules common to both ESPN endpoints.
 enum ESPNGameBuilder {
+    /// Merges rows sharing one event id (UFC and tennis list one row per bout/match): the earliest row's start
+    /// date, and the last row's competitors, names and status (the main event). Order of first appearance is kept.
+    static func mergeDuplicates(_ games: [Game]) -> [Game] {
+        var order: [String] = []
+        var groups: [String: [Game]] = [:]
+        for game in games {
+            if groups[game.id] == nil { order.append(game.id) }
+            groups[game.id, default: []].append(game)
+        }
+        return order.compactMap { id in
+            guard let rows = groups[id], let last = rows.last else { return nil }
+            guard let earliest = rows.map(\.startDate).min(), earliest != last.startDate else { return last }
+            return Game(
+                id: last.id, league: last.league, startDate: earliest, name: last.name,
+                shortName: last.shortName, status: last.status, away: last.away, home: last.home,
+                broadcasts: last.broadcasts)
+        }
+    }
+
     static func makeLeague(sport: Sport, slug: String, name: String?, abbreviation: String?) -> League {
         let name = nonEmpty(name) ?? slug
         return League(

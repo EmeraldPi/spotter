@@ -12,13 +12,11 @@ public enum ESPNScoreboardDecoder {
 
         let league = ESPNGameBuilder.makeLeague(
             sport: sport, slug: slug, name: leagueDTO.name, abbreviation: leagueDTO.abbreviation)
-        var seen = Set<String>()
         var games: [Game] = []
         for event in events.elements {
-            guard let game = makeGame(event, league: league), seen.insert(game.id).inserted else { continue }
-            games.append(game)
+            if let game = makeGame(event, league: league) { games.append(game) }
         }
-        return games
+        return ESPNGameBuilder.mergeDuplicates(games)
     }
 
     private static func makeGame(_ event: ScoreboardEventDTO, league: League) -> Game? {
