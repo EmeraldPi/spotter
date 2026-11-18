@@ -71,6 +71,26 @@ struct JSONFileStoreTests {
         }
     }
 
+    @Test func fractionalSecondsRoundTrip() async throws {
+        try await withTempDirectory { dir in
+            let fetched = Date(timeIntervalSince1970: 1_795_000_000.123)
+            let store = JSONFileStore<ScheduleSnapshot>(fileURL: dir.appending(path: "s.json"))
+            try await store.save(ScheduleSnapshot(fetchedAt: fetched, games: []))
+            let loaded = try #require(try await store.load())
+            #expect(abs(loaded.fetchedAt.timeIntervalSince(fetched)) <= 0.001)
+        }
+    }
+
+    @Test func decodesDatesWithoutFractionalSeconds() async throws {
+        try await withTempDirectory { dir in
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let url = dir.appending(path: "s.json")
+            try Data(#"{"fetchedAt":"2026-11-17T20:00:00Z","games":[]}"#.utf8).write(to: url)
+            let loaded = try #require(try await JSONFileStore<ScheduleSnapshot>(fileURL: url).load())
+            #expect(loaded.fetchedAt == Date(timeIntervalSince1970: 1_794_945_600))
+        }
+    }
+
     @Test func locationsAreNamedFiles() {
         #expect(StorageLocation.preferencesFile.lastPathComponent == "preferences.json")
         #expect(StorageLocation.scheduleCacheFile.lastPathComponent == "schedule.json")
