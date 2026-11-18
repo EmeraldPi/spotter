@@ -1,0 +1,101 @@
+# AGENTS.md — Spotter
+
+Guide for every agent (and human) working in this repo. Read it fully before changing anything.
+
+## What Spotter is
+
+A free, open-source iPhone/iPad app (tvOS later) that lists sports games on **today and tomorrow** from ESPN's unofficial API, matches each game to the user's own IPTV channels (M3U or Xtream Codes, XMLTV guides) by **Broadcast network**, **Guide listing**, or **Channel name**, and plays streams with **AetherEngine**, including a 4-tile **Multiview**.
+
+- Design (source of truth): `docs/superpowers/specs/2026-11-17-spotter-design.md`
+- Roadmap (phases): `docs/superpowers/plans/2026-11-17-spotter-roadmap.md`
+- Current phase plan: see **Status** below.
+
+## Status
+
+| Phase | Plan | State |
+|---|---|---|
+| 1 Foundation + Schedule | `docs/superpowers/plans/2026-11-17-phase-1-foundation-schedule.md` | Not started |
+| 2 IPTV Sources | to be written at start of phase | — |
+| 3 Matching + Game page | to be written at start of phase | — |
+| 4 Playback + Multiview | to be written at start of phase | — |
+| 5 Search, Settings, About | to be written at start of phase | — |
+| 6 Hardening + release readiness | to be written at start of phase | — |
+| 7 tvOS | needs its own design pass | — |
+
+Update this table (and the plan checkboxes) as tasks land. Record notable decisions and gotchas in **Decision log** / **Gotchas** below in the same commit that introduces them.
+
+## Hard rules
+
+1. **No Rivulet code.** Rivulet (`github.com/l984-451/Rivulet`) is PolyForm Noncommercial; Spotter is GPL-3.0. You may *read* Rivulet to understand an approach. Never copy, paste, or closely paraphrase its code, and never open it side by side while writing the equivalent file. Write from the spec and Apple/AetherEngine docs.
+2. **AetherEngine from its docs only.** Integrate from `docs/api.md` in the AetherEngine repo. Do not copy its `Examples/`. Product `AetherEngine` only; no `AetherEngineSMB`; no optional traits. Keep FFmpeg frameworks dynamically linked. If you ever patch the engine, those changes must be published under LGPL.
+3. **No data leaves the device** except requests to ESPN, the user's IPTV/EPG servers, and ESPN logo URLs. No analytics, no crash SDKs, no backend.
+4. **Secrets in Keychain only** (Xtream passwords, credential-bearing URLs). Never log them; redact in errors.
+5. **No new third-party dependencies** without asking the project owner.
+6. **Out of scope forever:** Xtream VOD/series, DVR/recording/catch-up, full EPG grid guide. Don't add hooks for them.
+7. **Shared code stays platform-neutral.** Nothing in `SpotterKit` imports UIKit (tvOS reuses it).
+
+## Layout
+
+```
+Spotter.xcodeproj         iOS app project (file-system-synchronized groups — add files on disk, not in pbxproj)
+Spotter/                  iOS/iPadOS SwiftUI app target
+SpotterKit/               local Swift package: SpotterModels, ESPNClient, IPTVKit, Matching, Storage, Playback
+SpotterKit/Tests/         Swift Testing suites + Fixtures/ (recorded ESPN JSON, M3U, Xtream JSON, XMLTV)
+docs/superpowers/         specs/ and plans/
+scripts/                  build/test helpers
+```
+
+## Commands
+
+```bash
+# Package unit tests (fast, no simulator) — run before every commit touching SpotterKit
+swift test --package-path SpotterKit
+
+# Build the app for the simulator
+xcodebuild -project Spotter.xcodeproj -scheme Spotter \
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' build
+
+# Or both, as CI does:
+scripts/test.sh
+```
+
+Toolchain: Xcode 27.2, Swift 6.4, Swift 6 language mode, strict concurrency. Deployment target iOS 26.0.
+
+## Code conventions
+
+Follow the repo-level Swift/SwiftUI guide (Senior iOS Engineer rules: `@Observable` + `@MainActor` stores, `@State`/`@Environment` injection, async/await, `foregroundStyle`, `clipShape(.rect(cornerRadius:))`, `Tab` API, `navigationDestination(for:)`, FormatStyle not Formatters, Dynamic Type, no `GeometryReader` when a modern alternative works, no `AnyView`, no GCD, `Task.sleep(for:)`, `localizedStandardContains` for user filtering). Additionally:
+
+- One type per file; folders by feature (`Spotter/Features/Games/…`, `Spotter/Features/Sources/…`).
+- Views are small structs; no computed-property sub-views.
+- Decoding of ESPN/Xtream JSON is tolerant: optional fields, unknown enum cases map to `.unknown`, numbers-as-strings accepted.
+- Tests use Swift Testing (`@Test`, `#expect`) with fixtures; **no live network in unit tests**.
+- Commit after each task with a conventional message (`feat:`, `fix:`, `test:`, `docs:`, `chore:`).
+
+## Agent workflow (Superpowers)
+
+- New feature/behavior → `brainstorming` → spec → `writing-plans` → `subagent-driven-development`.
+- Bugs → `systematic-debugging`. Before claiming done → `verification-before-completion`.
+- Each phase gets its own plan file, written at the start of that phase from what earlier phases actually produced.
+
+**Model assignments**
+| Role | Model |
+|---|---|
+| Coding subagents | `claude-agent/sonnet` (Sonnet 5.5) |
+| Research subagents | `opencode-go/muse-spark-1.3-contributor` |
+| Reviewer subagents | `openai/gpt-6-luna#max` (max reasoning) |
+
+Relevant skills for this project: `swiftui-patterns`, `swiftui-liquid-glass`, `swiftui-navigation`, `swiftui-layout-components`, `swift-concurrency`, `swift-codable`, `swift-testing`, `ios-networking`, `swift-security`, `ios-accessibility`, `ios-simulator-skill`, `app-store-review` (phase 6).
+
+## Decision log
+
+- 2026-11-17 — License GPL-3.0 (v3 only) + App Store/DRM exception, adapted from Sodalite. Clean-room implementation (no Rivulet code).
+- 2026-11-17 — Architecture: Xcode project + local package `SpotterKit`; iPhone/iPad first, tvOS second.
+- 2026-11-17 — Small persistent data (favorites, hidden leagues, league order, sources, overrides) stored as Codable JSON files via `JSONFileStore` actor (not SwiftData) — keeps `SpotterKit` testable without an app.
+- 2026-11-17 — v1 sport coverage: team sports + head-to-head individual sports (tennis, MMA). Racing and golf (many competitors) are deferred.
+
+## Gotchas
+
+- **ESPN header endpoint**: `https://site.web.api.espn.com/apis/v2/scoreboard/header?sport=<s>&league=<l>&dates=<yyyyMMdd>-<yyyyMMdd>` works for every league tested (nba, nfl, nhl, mlb, eng.1, ufc, f1). `sport=<s>` **without** `league` returns HTTP 400 for every sport except `soccer`, where it lists all soccer leagues with events in range. No parameters at all returns a curated "top events" mix that ignores dates. No special User-Agent needed.
+- ESPN event fields used: `id`, `date` (ISO8601 UTC), `name`, `shortName`, `status` (`pre`/`in`/`post`), `fullStatus.type.{state,shortDetail,detail}`, `period`, `clock`, `competitors[]` (`homeAway`, `displayName`, `name`, `abbreviation`, `location`, `color`, `alternateColor`, `score`, `logo`, `logoDark`), `broadcasts[]` (`name`, `shortName`, `callLetters`, `slug`, `type` "TV"/"Streaming", `isNational`, `priority`). `broadcasts` may be absent.
+- **AetherEngine** is a `@MainActor ObservableObject` (Combine). Wrap it in an `@Observable` controller; don't spread `ObservableObject` into app code. Multiview: one engine per tile, one `.primary` and others `sharedOutputRole: .secondary`, set `logTag` before `load()`, audio switching = `volume`, always `stop()` every engine before releasing. Subscribe to `liveSourceReset` before the first live load.
+- **Xtream connection caps**: a panel at its connection limit answers with a short text body; AetherEngine surfaces `.sourceRateLimited` (509). Multiview tiles from the same Xtream account may hit this — show a clear message.
