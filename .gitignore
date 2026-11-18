@@ -1,0 +1,88 @@
+# -----------------------------------------------------------------------------
+# Xcode
+# -----------------------------------------------------------------------------
+
+# User settings (schemes, breakpoints, window state)
+xcuserdata/
+*.xcuserstate
+
+# Xcode 8 and earlier
+*.xcscmblueprint
+*.xccheckout
+
+# Xcode 3 and earlier
+build/
+DerivedData/
+*.moved-aside
+*.pbxuser
+!default.pbxuser
+*.mode1v3
+!default.mode1v3
+*.mode2v3
+!default.mode2v3
+*.perspectivev3
+!default.perspectivev3
+
+# Build intermediates
+*.hmap
+*.index/
+*.xcpackageplugin
+
+# App packaging
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Playgrounds
+timeline.xctimeline
+playground.xcworkspace
+
+# -----------------------------------------------------------------------------
+# Swift Package Manager
+# -----------------------------------------------------------------------------
+.build/
+Packages/
+
+# NOTE: *.xcodeproj is intentionally NOT ignored. For an iOS app the .xcodeproj
+# is the project itself and must be committed (unlike SPM-generated projects).
+
+# -----------------------------------------------------------------------------
+# Dependency managers
+# -----------------------------------------------------------------------------
+
+# CocoaPods
+Pods/
+
+# Carthage
+Carthage/Checkouts/
+Carthage/Build/
+
+# -----------------------------------------------------------------------------
+# fastlane
+# -----------------------------------------------------------------------------
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/screenshots/**/*.png
+fastlane/test_output
+
+# -----------------------------------------------------------------------------
+# Superpowers plugin (local state, not shared source)
+# -----------------------------------------------------------------------------
+.superpowers/
+.worktrees/
+
+# docs/superpowers/ holds design and plan documents and is intentionally kept.
+
+# -----------------------------------------------------------------------------
+# Agent skills
+# -----------------------------------------------------------------------------
+# .agents/ is intentionally TRACKED — it contains curated, project-specific
+# skills. Do not add a rule that ignores it.
+
+# -----------------------------------------------------------------------------
+# macOS
+# -----------------------------------------------------------------------------
+.DS_Store
+.AppleDouble
+.LSOverride
+*.swp
