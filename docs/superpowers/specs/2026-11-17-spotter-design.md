@@ -1,7 +1,7 @@
 # Spotter — Design
 
 Date: 2026-11-17
-Status: Draft, awaiting approval
+Status: Approved 2026-11-17
 
 ## 1. Intent
 
@@ -24,9 +24,11 @@ Distribution: free, open source (public GitHub repo), possibly published on the 
 **Non-goals (v1, kept on a "later" list)**
 - tvOS app (phase 2, after iOS works end to end).
 - Game-start notifications, Live Activities, widgets, Picture in Picture, Siri/Shortcuts, iCloud sync.
-- VOD / series content from Xtream (ignored; live channels only).
-- DVR/recording, catch-up, or a full EPG grid guide.
 - AirPlay video beyond what AetherEngine provides by default (Sodalite, built on AetherEngine, does support AirPlay, so this can be added later).
+
+**Out of scope permanently (not planned for any version)**
+- VOD / series content from Xtream — Spotter handles live channels only.
+- DVR/recording, catch-up, or a full EPG grid guide.
 
 **Anti-goals (would be a failure even if it "works")**
 - Copying code from Rivulet (license incompatibility — see §4).
