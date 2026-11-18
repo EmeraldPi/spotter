@@ -1,0 +1,24 @@
+// swift-tools-version: 6.2
+import PackageDescription
+
+let package = Package(
+    name: "SpotterKit",
+    platforms: [.iOS(.v26), .tvOS(.v26), .macOS(.v26)],
+    products: [
+        .library(name: "SpotterModels", targets: ["SpotterModels"]),
+        .library(name: "ESPNClient", targets: ["ESPNClient"]),
+        .library(name: "SpotterFeed", targets: ["SpotterFeed"]),
+        .library(name: "Storage", targets: ["Storage"]),
+    ],
+    targets: [
+        .target(name: "SpotterModels"),
+        .target(name: "ESPNClient", dependencies: ["SpotterModels"]),
+        .target(name: "SpotterFeed", dependencies: ["SpotterModels"]),
+        .target(name: "Storage", dependencies: ["SpotterModels"]),
+        .testTarget(name: "SpotterModelsTests", dependencies: ["SpotterModels"]),
+        .testTarget(name: "ESPNClientTests", dependencies: ["ESPNClient"], resources: [.copy("Fixtures")]),
+        .testTarget(name: "SpotterFeedTests", dependencies: ["SpotterFeed"]),
+        .testTarget(name: "StorageTests", dependencies: ["Storage"]),
+    ],
+    swiftLanguageModes: [.v6]
+)
