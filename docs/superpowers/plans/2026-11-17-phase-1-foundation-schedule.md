@@ -17,7 +17,7 @@
 - AetherEngine: `https://github.com/superuser404notfound/AetherEngine`, **exact version 7.70.0**, product `AetherEngine` only, no traits.
 - No third-party dependencies other than AetherEngine.
 - Nothing in `SpotterKit` imports UIKit.
-- ESPN requests: the 13-query / 14-request catalog in Task 6 (header endpoint per league or sport-wide discovery for soccer, hockey, baseball, MMA, tennis; site/v2 scoreboard per day for college football). Always `limit=500`; `groups=50` only for college basketball. Never call header without `league` for football or basketball (HTTP 400). Never use the no-parameter header (curated, incomplete).
+- ESPN requests: the 11-query / 13-request catalog in Task 6 (header endpoint per league or sport-wide discovery for soccer, hockey, baseball, MMA, tennis; site/v2 scoreboard per day for college football). Always `limit=500`; `groups=50` only for college basketball. Never call header without `league` for football or basketball (HTTP 400). Never use the no-parameter header (curated, incomplete).
 - Today/Tomorrow are **device-local calendar days**.
 - Featured: live games first, then upcoming games with a favorite team; sorted by start time; **max 10**; hidden leagues excluded unless a favorite team plays. Final games never appear in Featured (interpretation of spec §6.1: ESPN gives no end time).
 - The header endpoint already carries `broadcasts`, so the spec §6.1 per-league scoreboard fallback is not built in Phase 1; revisit only if a league turns out to lack broadcasts.
@@ -226,7 +226,7 @@ public actor ESPNScheduleClient {
   public func fetch(_ queries: [LeagueQuery], now: Date, calendar: Calendar) async -> ScheduleFetchResult
 }
 ```
-- **`LeagueCatalog.defaultQueries` (13 queries, 14 requests), in this order:**
+- **`LeagueCatalog.defaultQueries` (11 queries, 13 requests), in this order:**
   1. soccer · nil · header · range — discovery (all soccer leagues)
   2. hockey · nil · header · range — discovery (NHL, college hockey, PWHL)
   3. baseball · nil · header · range — discovery
@@ -249,7 +249,7 @@ public actor ESPNScheduleClient {
   - `collegeBasketballAddsGroups50`; `nonBasketballNeverHasGroups` (iterate `defaultQueries`).
   - `perDayProducesTodayAndTomorrow`: tennis → two URLs with `dates=20261117` and `dates=20261118`; CFB → two `site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?dates=…&limit=500` URLs.
   - `usesDeviceTimeZoneForDates`: instant `2026-11-17T04:30:00Z` → `America/New_York` (local 2026-11-16 23:30) range `20261115-20261118`; `Asia/Tokyo` (local 2026-11-17 13:30) range `20261116-20261119`.
-  - `defaultCatalogIsFourteenRequests`: total URL count over `defaultQueries` == 14.
+  - `defaultCatalogIsThirteenRequests`: `defaultQueries.count == 11`; total URL count over `defaultQueries` == 13.
   - `pollQueryMapping`: `soccer/eng.1` → header · `eng.1` · range; `football/college-football` → siteScoreboard perDay; `tennis/atp` → tennis discovery perDay.
   - `partialFailureKeepsOtherLeagues`: stub returns `header-nba.json` for nba, HTTP 400 for nfl → games non-empty, `failedQueries == [nfl]`, `isCompleteFailure == false`. *(Review Focus 2)*
   - `allFailIsCompleteFailure`.
@@ -257,7 +257,7 @@ public actor ESPNScheduleClient {
 - [ ] **Step 2:** `swift test --package-path SpotterKit --filter ESPNClientTests` → new tests FAIL.
 - [ ] **Step 3: Implement** the types above.
 - [ ] **Step 4:** same command → PASS.
-- [ ] **Step 5: Commit** `feat(espn): fetch schedule with 14-request catalog, per-league live polling and partial-failure handling`
+- [ ] **Step 5: Commit** `feat(espn): fetch schedule with 13-request catalog, per-league live polling and partial-failure handling`
 
 ---
 
@@ -366,7 +366,7 @@ public struct ScheduleSnapshot: Codable, Sendable, Equatable { public let fetche
   func load() async; func toggleFavorite(_ team: FavoriteTeam); func setHidden(_ hidden: Bool, leagueID: String)   // each mutation saves
 }
 ```
-- [ ] **Step 1: Implement** the two stores. Typical live poll is 1–7 requests, not 14. Polling task is cancelled when `setLiveContentVisible(false)` or on deinit; only one polling task at a time.
+- [ ] **Step 1: Implement** the two stores. Typical live poll is 1–7 requests, not 13. Polling task is cancelled when `setLiveContentVisible(false)` or on deinit; only one polling task at a time.
 - [ ] **Step 2: Verify** `scripts/test.sh` → package tests pass, `** BUILD SUCCEEDED **`, no concurrency warnings in the build log (`grep -c "warning:"` on the xcodebuild output for `Spotter/` files → 0).
 - [ ] **Step 3: Commit** `feat(app): add schedule and preferences stores with caching and live polling`
 
