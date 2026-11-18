@@ -17,7 +17,7 @@
 - AetherEngine: `https://github.com/superuser404notfound/AetherEngine`, **exact version 7.70.0**, product `AetherEngine` only, no traits.
 - No third-party dependencies other than AetherEngine.
 - Nothing in `SpotterKit` imports UIKit.
-- ESPN endpoint: `https://site.web.api.espn.com/apis/v2/scoreboard/header?sport=<sport>&league=<league>&dates=<yyyyMMdd>-<yyyyMMdd>`; soccer additionally queried with `sport=soccer` and no `league` (discovery). Never call without `league` for other sports (HTTP 400).
+- ESPN requests: the 13-query / 14-request catalog in Task 6 (header endpoint per league or sport-wide discovery for soccer, hockey, baseball, MMA, tennis; site/v2 scoreboard per day for college football). Always `limit=500`; `groups=50` only for college basketball. Never call header without `league` for football or basketball (HTTP 400). Never use the no-parameter header (curated, incomplete).
 - Today/Tomorrow are **device-local calendar days**.
 - Featured: live games first, then upcoming games with a favorite team; sorted by start time; **max 10**; hidden leagues excluded unless a favorite team plays. Final games never appear in Featured (interpretation of spec §6.1: ESPN gives no end time).
 - The header endpoint already carries `broadcasts`, so the spec §6.1 per-league scoreboard fallback is not built in Phase 1; revisit only if a league turns out to lack broadcasts.
@@ -45,8 +45,9 @@ scripts/test.sh                           swift test + xcodebuild (Task 1)
 SpotterKit/Package.swift                  (Task 2)
 SpotterKit/Sources/SpotterModels/         Sport, League, TeamKey, Competitor, GameState, GameStatus,
                                           BroadcastMedium, Broadcast, Game, FavoriteTeam, Preferences (Task 4)
-SpotterKit/Sources/ESPNClient/            HTTPDataLoading, LeagueQuery, LeagueCatalog, ScheduleRequestBuilder,
-                                          DTO/*.swift, ESPNHeaderDecoder, ScheduleFetchResult, ESPNScheduleClient (Tasks 5–6)
+SpotterKit/Sources/ESPNClient/            DTO/*.swift, ESPNHeaderDecoder, ESPNScoreboardDecoder, ESPNError, HTTPDataLoading,
+                                          ScheduleEndpoint, QueryDates, LeagueQuery, LeagueCatalog, ScheduleRequestBuilder,
+                                          ScheduleFetchResult, ESPNScheduleClient (Tasks 5–6)
 SpotterKit/Sources/SpotterFeed/           ScheduleDay, FeedFilter, LeagueRow, HomeFeed, HomeFeedBuilder, RefreshPolicy (Task 7)
 SpotterKit/Sources/Storage/               JSONFileStore, StorageLocation, ScheduleSnapshot (Task 8)
 SpotterKit/Tests/<Target>Tests/           one suite per target; Fixtures/ under ESPNClientTests
@@ -127,7 +128,7 @@ struct TeamKey { let leagueID: String; let teamID: String }
 struct Competitor { let key: TeamKey; let displayName: String; let shortName: String; let abbreviation: String; let location: String?; let colorHex: String?; let alternateColorHex: String?; let logoURL: URL?; let logoDarkURL: URL?; let score: String?; let isHome: Bool }
 enum GameState: String { case scheduled, live, final, unknown }   // from ESPN "pre" / "in" / "post" / other
 struct GameStatus { let state: GameState; let shortDetail: String; let detail: String }
-enum BroadcastMedium: String { case tv, streaming, unknown }
+enum BroadcastMedium: String { case tv, streaming, web, unknown }
 struct Broadcast { let name: String; let shortName: String; let callLetters: String?; let slug: String?; let medium: BroadcastMedium; let isNational: Bool; let priority: Int }
 struct Game: Identifiable { let id: String /* ESPN event id */; let league: League; let startDate: Date; let name: String; let shortName: String; let status: GameStatus; let away: Competitor; let home: Competitor; let broadcasts: [Broadcast]
   var isLive: Bool; var nationalBroadcasts: [Broadcast]; var localBroadcasts: [Broadcast]   // both sorted by priority
@@ -149,76 +150,114 @@ struct Preferences: Equatable { var favoriteTeams: [FavoriteTeam] = []; var hidd
 
 ---
 
-### Task 5: ESPN header decoding with recorded fixtures
+### Task 5: ESPN decoding (header + site scoreboard) with recorded fixtures
 
 **Files:**
-- Create in `SpotterKit/Sources/ESPNClient/DTO/`: `HeaderResponseDTO.swift` (sports → leagues → events), `EventDTO.swift`, `CompetitorDTO.swift`, `BroadcastDTO.swift`, `LossyArray.swift` (decodes arrays skipping elements that fail)
-- Create: `SpotterKit/Sources/ESPNClient/ESPNHeaderDecoder.swift`
-- Create fixtures in `SpotterKit/Tests/ESPNClientTests/Fixtures/`: `header-nba.json`, `header-nfl.json`, `header-nhl.json`, `header-soccer-discovery.json`, `header-ufc.json`, `header-f1.json`, `header-edge-cases.json`
-- Test: `SpotterKit/Tests/ESPNClientTests/ESPNHeaderDecoderTests.swift`
+- Create in `SpotterKit/Sources/ESPNClient/DTO/`: `HeaderResponseDTO.swift` (sports → leagues → events), `HeaderEventDTO.swift`, `HeaderCompetitorDTO.swift`, `HeaderBroadcastDTO.swift`, `ScoreboardResponseDTO.swift` (site/v2: leagues + events → competitions), `ScoreboardEventDTO.swift`, `ScoreboardCompetitorDTO.swift`, `GeoBroadcastDTO.swift`, `LossyArray.swift` (decodes arrays skipping elements that fail), `FlexibleString.swift` (string-or-number)
+- Create: `SpotterKit/Sources/ESPNClient/ESPNHeaderDecoder.swift`, `ESPNScoreboardDecoder.swift`, `ESPNError.swift`
+- Create fixtures in `SpotterKit/Tests/ESPNClientTests/Fixtures/`: `header-nba.json`, `header-nfl.json`, `header-mcbb-groups50.json`, `header-soccer-discovery.json`, `header-hockey-discovery.json`, `header-tennis-day.json`, `header-mma-discovery.json`, `scoreboard-cfb.json`, `header-edge-cases.json`
+- Test: `SpotterKit/Tests/ESPNClientTests/ESPNHeaderDecoderTests.swift`, `ESPNScoreboardDecoderTests.swift`
 
 **Interfaces:**
-- Consumes: SpotterModels types (Task 4).
-- Produces: `public enum ESPNHeaderDecoder { public static func decode(_ data: Data) throws -> [Game] }` — throws only when the top level is not a `{"sports": [...]}` object (e.g. ESPN's `{"code":400,...}` error body → throws `ESPNError.badResponse`). `public enum ESPNError: Error, Equatable { case badResponse, http(status: Int) }`.
+- Consumes: SpotterModels types (Task 4). Add `case web` to `BroadcastMedium` (F1 and others use `"Web"`).
+- Produces:
+```swift
+public enum ESPNError: Error, Equatable { case badResponse, http(status: Int) }
+public enum ESPNHeaderDecoder { public static func decode(_ data: Data) throws -> [Game] }       // site.web.api …/apis/v2/scoreboard/header
+public enum ESPNScoreboardDecoder { public static func decode(_ data: Data, sport: Sport) throws -> [Game] }  // site.api …/apis/site/v2/sports/{sport}/{league}/scoreboard
+```
+Both throw `ESPNError.badResponse` only when the top level is not the expected object (e.g. ESPN's `{"code":400,...}` body).
 
-Mapping rules (decoder decides nothing else):
-- `League.id = "\(sport.slug)/\(league.slug)"`; league `name`, `abbreviation` from the league object; sports whose slug is not a `Sport` case are skipped.
-- `status`: `"pre"→.scheduled`, `"in"→.live`, `"post"→.final`, else `.unknown`; `shortDetail`/`detail` from `fullStatus.type`, falling back to `summary`, then `""`.
+Shared mapping rules (decoders decide nothing else):
+- `League.id = "\(sport.rawValue)/\(league.slug)"`; header: sports whose slug is not a `Sport` case are skipped; header: a sport with no `leagues` key → `[]` (tennis/MMA do this when idle).
+- `status`: `"pre"→.scheduled`, `"in"→.live`, `"post"→.final`, else `.unknown`; `shortDetail`/`detail` from `fullStatus.type` (header) or `status.type` (scoreboard), falling back to header `summary`, then `""`.
 - `date` parsed as ISO8601 with or without fractional seconds and with or without seconds (`2026-11-18T01:00Z` and `2026-11-18T01:00:00Z` both occur); unparseable → skip event.
 - Exactly two competitors required, else skip event. `isHome` from `homeAway == "home"`; if `homeAway` missing, first competitor is away, second home.
-- `TeamKey(leagueID: league.id, teamID: competitor.id)`; `shortName` = `name` ?? `abbreviation` ?? `displayName`.
-- `broadcasts` missing → `[]`; `type` `"TV"→.tv`, `"Streaming"→.streaming`, else `.unknown`; `isNational` missing → `false`; `priority` missing → `Int.max`.
-- All string-or-number fields (`id`, `score`) accept both JSON strings and numbers.
+- `TeamKey(leagueID: league.id, teamID: competitor.id)`; `shortName` = `name` ?? `shortDisplayName` ?? `abbreviation` ?? `displayName` (header's `shortDisplayName` is null; site/v2 nests team fields under `competitor.team`).
+- Header broadcasts: `broadcasts` missing or `null` → `[]` (eng.1 and other non-US-rights leagues return `null`); `type` matched case-insensitively `"tv"→.tv`, `"streaming"→.streaming`, `"web"→.web`, else `.unknown`; `isNational` missing → `false`; `priority` missing → `Int.max`.
+- Scoreboard broadcasts come from `competitions[0].geoBroadcasts[]`: `name`/`shortName` = `media.shortName`, medium from `type.shortName`, `isNational = market.type` equals `"National"` (case-insensitive); `priority` = array index. If `geoBroadcasts` is absent, fall back to `competitions[0].broadcasts[]` (`names[]` each → one broadcast, `isNational = market == "national"`).
+- String-or-number fields (`id`, `score`) accept both.
+- Events sharing one `id` within a response (UFC/tennis list per-bout rows under one event id): keep the **first** row. Verify against `header-mma-discovery.json` that the first row is the main event; if not, note the observed rule in AGENTS.md Gotchas and keep "first".
 
-- [ ] **Step 1: Record fixtures** with `curl -s` (no auth needed) for the URLs below using **dates = today…tomorrow** at time of recording, then pretty-print. Trim each to ≤ 6 events to keep files small, keeping at least one `pre`, one `in` or `post`, one with national and local broadcasts, one with no broadcasts. Write `header-edge-cases.json` by hand: a basketball/nba league with (a) an event missing `broadcasts`, `score`, `logo`, `color`; (b) an event with `status: "delayed"`; (c) an event with one competitor; (d) an event with `id` as a number; (e) an event with `date: "2026-11-18T01:00Z"`.
-  - `...header?sport=basketball&league=nba&dates=…`, `sport=football&league=nfl`, `sport=hockey&league=nhl`, `sport=soccer` (discovery), `sport=mma&league=ufc`, `sport=racing&league=f1`.
+- [ ] **Step 1: Record fixtures** with `curl -s` (no auth) using **dates = today…tomorrow** at time of recording (tennis and CFB: one day only), then pretty-print. Trim each to ≤ 6 events (≤ 3 leagues for discovery files), keeping at least one `pre`, one `in` or `post`, one with national and local broadcasts, one with no/null broadcasts. URLs (all append `&limit=500`):
+  - `header?sport=basketball&league=nba&dates=…`, `header?sport=football&league=nfl&dates=…`, `header?sport=basketball&league=mens-college-basketball&dates=…&groups=50`, `header?sport=soccer&dates=…`, `header?sport=hockey&dates=…`, `header?sport=tennis&dates=<one day>`, `header?sport=mma&dates=…`
+  - `https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?dates=<one day>&limit=500`
+  - Write `header-edge-cases.json` by hand: a basketball/nba league with (a) an event missing `broadcasts`, `score`, `logo`, `color`; (b) `broadcasts: null`; (c) `status: "delayed"`; (d) one competitor; (e) `id` as a number; (f) `date: "2026-11-18T01:00Z"`; (g) two rows with the same `id`; (h) a broadcast with `"type": "Web"`.
 - [ ] **Step 2: Write failing tests**
-  - `decodesNBAFixture`: count > 0; every game `league.id == "basketball/nba"`; at least one game has non-empty `broadcasts`; first game's `home.isHome == true` and `away.isHome == false`.
-  - `decodesSoccerDiscoveryAcrossLeagues`: games span ≥ 2 distinct `league.id`s, all prefixed `soccer/`.
-  - `skipsF1RacesWithoutTwoCompetitors`: `header-f1.json` → `[]` (or only events that do have two competitors).
-  - `edgeCases`: (a) decodes with `broadcasts == []`, `home.score == nil`, `home.logoURL == nil`; (b) `status.state == .unknown`; (c) absent; (d) `id == "<the number as string>"`; (e) `startDate` equals `2026-11-18T01:00:00Z`.
-  - `errorBodyThrowsBadResponse`: `{"code":400,"message":"x"}` → throws `ESPNError.badResponse`.
-- [ ] **Step 3:** `swift test --package-path SpotterKit --filter ESPNHeaderDecoderTests` → FAIL.
-- [ ] **Step 4: Implement** DTOs (all fields optional), `LossyArray`, and `ESPNHeaderDecoder` per the mapping rules.
+  - `decodesNBAFixture`: count > 0; every game `league.id == "basketball/nba"`; at least one game has non-empty `broadcasts`; `home.isHome == true`, `away.isHome == false`.
+  - `decodesDiscoveryAcrossLeagues`: soccer and hockey fixtures each yield ≥ 2 distinct `league.id`s, prefixed `soccer/` / `hockey/`.
+  - `idleSportWithoutLeaguesKeyIsEmpty`: `{"sports":[{"slug":"tennis",...}]}` with no `leagues` → `[]`.
+  - `edgeCases`: (a) `broadcasts == []`, `home.score == nil`, `home.logoURL == nil`; (b) `broadcasts == []`; (c) `status.state == .unknown`; (d) absent; (e) `id == "<number as string>"`; (f) `startDate == 2026-11-18T01:00:00Z`; (g) one game for that id; (h) `medium == .web`.
+  - `scoreboardDecodesCFB`: count > 0; `league.id == "football/college-football"`; a game with geoBroadcasts has a national broadcast with non-empty `shortName`; team `abbreviation`, `logoURL` populated.
+  - `errorBodyThrowsBadResponse` (both decoders): `{"code":400,"message":"x"}` → `ESPNError.badResponse`.
+- [ ] **Step 3:** `swift test --package-path SpotterKit --filter ESPNClientTests` → FAIL.
+- [ ] **Step 4: Implement** DTOs (all fields optional), `LossyArray`, `FlexibleString`, both decoders.
 - [ ] **Step 5:** same command → PASS.
-- [ ] **Step 6: Commit** `feat(espn): decode ESPN scoreboard header into games with recorded fixtures`
+- [ ] **Step 6: Commit** `feat(espn): decode ESPN header and scoreboard responses with recorded fixtures`
 
 ---
 
-### Task 6: ESPN schedule client (league catalog, requests, concurrency, dedupe)
+### Task 6: ESPN schedule client (query catalog, requests, live polling subset, dedupe)
 
 **Files:**
-- Create in `SpotterKit/Sources/ESPNClient/`: `HTTPDataLoading.swift`, `LeagueQuery.swift`, `LeagueCatalog.swift`, `ScheduleRequestBuilder.swift`, `ScheduleFetchResult.swift`, `ESPNScheduleClient.swift`
-- Test: `SpotterKit/Tests/ESPNClientTests/ScheduleRequestBuilderTests.swift`, `ESPNScheduleClientTests.swift` (with a `StubLoader` test double in the test target)
+- Create in `SpotterKit/Sources/ESPNClient/`: `HTTPDataLoading.swift`, `ScheduleEndpoint.swift`, `QueryDates.swift`, `LeagueQuery.swift`, `LeagueCatalog.swift`, `ScheduleRequestBuilder.swift`, `ScheduleFetchResult.swift`, `ESPNScheduleClient.swift`
+- Test: `SpotterKit/Tests/ESPNClientTests/ScheduleRequestBuilderTests.swift`, `LeagueCatalogTests.swift`, `ESPNScheduleClientTests.swift` (with a `StubLoader` test double that records requested URLs)
 
 **Interfaces:**
-- Consumes: `ESPNHeaderDecoder.decode(_:)`, `ESPNError` (Task 5).
+- Consumes: `ESPNHeaderDecoder`, `ESPNScoreboardDecoder`, `ESPNError` (Task 5).
 - Produces:
 ```swift
 public protocol HTTPDataLoading: Sendable { func data(from url: URL) async throws -> (Data, URLResponse) }
-public struct URLSessionLoader: HTTPDataLoading { public init(session: URLSession = .shared) }   // 15 s request timeout
-public struct LeagueQuery: Sendable, Hashable { public let sport: Sport; public let leagueSlug: String? }   // nil = discovery (soccer only)
-public enum LeagueCatalog { public static let defaultQueries: [LeagueQuery] }
-public enum ScheduleRequestBuilder { public static func url(for query: LeagueQuery, from: Date, through: Date, calendar: Calendar) -> URL }
+public struct URLSessionLoader: HTTPDataLoading { public init(session: URLSession = .shared) }   // 15 s timeout
+public enum ScheduleEndpoint: Sendable, Hashable { case header, siteScoreboard }
+public enum QueryDates: Sendable, Hashable { case range, perDay }   // range: one call yesterday…day-after-tomorrow; perDay: one call per local day (today, tomorrow)
+public struct LeagueQuery: Sendable, Hashable {
+  public let sport: Sport; public let leagueSlug: String?   // nil = sport-wide discovery
+  public let endpoint: ScheduleEndpoint; public let dates: QueryDates; public let groups: String?
+}
+public enum LeagueCatalog {
+  public static let defaultQueries: [LeagueQuery]
+  public static func pollQuery(for league: League) -> LeagueQuery
+}
+public enum ScheduleRequestBuilder { public static func urls(for query: LeagueQuery, now: Date, calendar: Calendar) -> [URL] }
 public struct ScheduleFetchResult: Sendable { public let games: [Game]; public let failedQueries: [LeagueQuery]; public var isCompleteFailure: Bool }
-public actor ESPNScheduleClient { public init(loader: any HTTPDataLoading = URLSessionLoader(), queries: [LeagueQuery] = LeagueCatalog.defaultQueries)
-  public func fetchSchedule(now: Date, calendar: Calendar) async -> ScheduleFetchResult }
+public actor ESPNScheduleClient {
+  public init(loader: any HTTPDataLoading = URLSessionLoader())
+  public func fetch(_ queries: [LeagueQuery], now: Date, calendar: Calendar) async -> ScheduleFetchResult
+}
 ```
-- `LeagueCatalog.defaultQueries`, in this order: football/nfl, football/college-football, basketball/nba, basketball/wnba, basketball/mens-college-basketball, basketball/womens-college-basketball, hockey/nhl, baseball/mlb, soccer/(nil), soccer/eng.1, soccer/esp.1, soccer/ger.1, soccer/ita.1, soccer/fra.1, soccer/usa.1, soccer/uefa.champions, mma/ufc, tennis/atp, tennis/wta.
-- Date range sent to ESPN: **local yesterday through local day after tomorrow** (`yyyyMMdd-yyyyMMdd`, formatted with `Date.FormatStyle` / `.verbatim` in `calendar.timeZone`, never `DateFormatter`). The wider range covers ESPN's own day boundaries; precise day filtering happens in `SpotterFeed`.
-- `fetchSchedule` runs all queries concurrently in a `TaskGroup`; a query fails if the loader throws, status ≠ 200 (`ESPNError.http`), or decoding throws. Games deduplicated by `id` (first occurrence wins), sorted by `startDate`. `isCompleteFailure == (games.isEmpty && failedQueries.count == queries.count)`.
+- **`LeagueCatalog.defaultQueries` (13 queries, 14 requests), in this order:**
+  1. soccer · nil · header · range — discovery (all soccer leagues)
+  2. hockey · nil · header · range — discovery (NHL, college hockey, PWHL)
+  3. baseball · nil · header · range — discovery
+  4. mma · nil · header · range — discovery
+  5. football · nfl · header · range
+  6. football · college-football · **siteScoreboard · perDay** (header truncates CFB to ~24 games; site/v2 accepts single dates only)
+  7. basketball · nba · header · range
+  8. basketball · wnba · header · range
+  9. basketball · mens-college-basketball · header · range · **groups "50"**
+  10. basketball · womens-college-basketball · header · range · **groups "50"**
+  11. tennis · nil · header · **perDay** (2-day ranges return 0 events)
+  Racing and golf are deferred (AGENTS.md decision log). Basketball and football have no discovery (HTTP 400).
+- **`ScheduleRequestBuilder.urls`:** header → `https://site.web.api.espn.com/apis/v2/scoreboard/header?sport=…[&league=…]&dates=…[&groups=…]&limit=500`; siteScoreboard → `https://site.api.espn.com/apis/site/v2/sports/{sport}/{league}/scoreboard?dates=yyyyMMdd&limit=500`. `range` → one URL `dates=<local yesterday>-<local day after tomorrow>`; `perDay` → two URLs, `dates=<local today>` and `dates=<local tomorrow>`. Dates formatted in `calendar.timeZone` with `Date.FormatStyle`/`Date.VerbatimFormatStyle`, never `DateFormatter`. Never set `groups` on non-basketball queries (`groups=50` returns 0 CFB games).
+- **`pollQuery(for:)`** (used for 30 s live polls of only the leagues that need it): college-football → its siteScoreboard perDay query; mens/womens college basketball → their groups-50 query; tennis leagues → tennis discovery perDay; every other league → `header · <league slug> · range` (single-league header works for discovery-found leagues like `eng.1`, `nhl`).
+- **`fetch`:** all URLs of all queries run concurrently in a `TaskGroup`; a query fails if any of its URLs throws, returns status ≠ 200 (`ESPNError.http`), or fails decoding. Header responses → `ESPNHeaderDecoder`; siteScoreboard → `ESPNScoreboardDecoder(sport:)`. Games deduplicated by `id` (first occurrence in catalog order wins), sorted by `startDate`. `isCompleteFailure == (games.isEmpty && failedQueries.count == queries.count)`.
 
 - [ ] **Step 1: Write failing tests**
-  - `buildsLeagueURL`: query nba, now = 2026-11-17 12:00 America/New_York → URL equals `https://site.web.api.espn.com/apis/v2/scoreboard/header?sport=basketball&league=nba&dates=20261116-20261119`.
-  - `buildsSoccerDiscoveryURLWithoutLeague`: no `league` query item.
-  - `usesDeviceTimeZoneForDates`: instant `2026-11-17T04:30:00Z` → with `America/New_York` (local 2026-11-16 23:30) `dates=20261115-20261118`; with `Asia/Tokyo` (local 2026-11-17 13:30) `dates=20261116-20261119`.
-  - `partialFailureKeepsOtherLeagues`: stub returns `header-nba.json` for nba, HTTP 400 body for nfl → games non-empty, `failedQueries == [nfl]`, `isCompleteFailure == false`.
+  - `headerRangeURL`: nba query, now = 2026-11-17 12:00 America/New_York → exactly `["https://site.web.api.espn.com/apis/v2/scoreboard/header?sport=basketball&league=nba&dates=20261116-20261119&limit=500"]`.
+  - `discoveryURLHasNoLeague`: soccer discovery → no `league` item.
+  - `collegeBasketballAddsGroups50`; `nonBasketballNeverHasGroups` (iterate `defaultQueries`).
+  - `perDayProducesTodayAndTomorrow`: tennis → two URLs with `dates=20261117` and `dates=20261118`; CFB → two `site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?dates=…&limit=500` URLs.
+  - `usesDeviceTimeZoneForDates`: instant `2026-11-17T04:30:00Z` → `America/New_York` (local 2026-11-16 23:30) range `20261115-20261118`; `Asia/Tokyo` (local 2026-11-17 13:30) range `20261116-20261119`.
+  - `defaultCatalogIsFourteenRequests`: total URL count over `defaultQueries` == 14.
+  - `pollQueryMapping`: `soccer/eng.1` → header · `eng.1` · range; `football/college-football` → siteScoreboard perDay; `tennis/atp` → tennis discovery perDay.
+  - `partialFailureKeepsOtherLeagues`: stub returns `header-nba.json` for nba, HTTP 400 for nfl → games non-empty, `failedQueries == [nfl]`, `isCompleteFailure == false`. *(Review Focus 2)*
   - `allFailIsCompleteFailure`.
-  - `deduplicatesAcrossDiscoveryAndLeague`: stub returns the same fixture event under `soccer/(nil)` and `soccer/eng.1` → that event id appears once.
+  - `deduplicatesAcrossQueries`: same event id returned by soccer discovery and by a `soccer/eng.1` poll query → appears once. *(Review Focus 4)*
 - [ ] **Step 2:** `swift test --package-path SpotterKit --filter ESPNClientTests` → new tests FAIL.
 - [ ] **Step 3: Implement** the types above.
 - [ ] **Step 4:** same command → PASS.
-- [ ] **Step 5: Commit** `feat(espn): fetch schedule across league catalog with partial-failure handling`
+- [ ] **Step 5: Commit** `feat(espn): fetch schedule with 14-request catalog, per-league live polling and partial-failure handling`
 
 ---
 
@@ -314,9 +353,11 @@ public struct ScheduleSnapshot: Codable, Sendable, Equatable { public let fetche
   private(set) var games: [Game]; private(set) var lastFetch: Date?; private(set) var isRefreshing: Bool
   private(set) var refreshProblem: String?     // "Couldn't reach ESPN. Showing schedule from <relative time>." on complete failure; "Some leagues couldn't load." on partial
   func start() async            // loads cache, then refreshes
-  func refresh() async          // fetch, merge, save snapshot; keeps old games on complete failure
+  func refresh() async          // client.fetch(LeagueCatalog.defaultQueries); replace games, save snapshot; keeps old games on complete failure
+  func refreshLive() async      // client.fetch(Set(leagues needing a poll).map(LeagueCatalog.pollQuery)); merges returned games by id into `games` (other leagues untouched)
   func handleScenePhase(_ phase: ScenePhase) async   // .active + RefreshPolicy.shouldRefreshOnForeground → refresh
-  func setLiveContentVisible(_ visible: Bool)        // starts/stops a polling Task using RefreshPolicy.pollInterval and Task.sleep(for:)
+  func setLiveContentVisible(_ visible: Bool)        // starts/stops a polling Task: every RefreshPolicy.pollInterval it calls refreshLive()
+  // "leagues needing a poll" = leagues with a game today that is .live, or .scheduled starting within 15 min; none → skip the request this tick
   func game(id: String) -> Game?
 }
 @MainActor @Observable final class PreferencesStore {
@@ -325,7 +366,7 @@ public struct ScheduleSnapshot: Codable, Sendable, Equatable { public let fetche
   func load() async; func toggleFavorite(_ team: FavoriteTeam); func setHidden(_ hidden: Bool, leagueID: String)   // each mutation saves
 }
 ```
-- [ ] **Step 1: Implement** the two stores. Polling task is cancelled when `setLiveContentVisible(false)` or on deinit; only one polling task at a time.
+- [ ] **Step 1: Implement** the two stores. Typical live poll is 1–7 requests, not 14. Polling task is cancelled when `setLiveContentVisible(false)` or on deinit; only one polling task at a time.
 - [ ] **Step 2: Verify** `scripts/test.sh` → package tests pass, `** BUILD SUCCEEDED **`, no concurrency warnings in the build log (`grep -c "warning:"` on the xcodebuild output for `Spotter/` files → 0).
 - [ ] **Step 3: Commit** `feat(app): add schedule and preferences stores with caching and live polling`
 
