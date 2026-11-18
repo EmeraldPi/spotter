@@ -1,0 +1,912 @@
+{
+    "sports": [
+        {
+            "id": "70",
+            "uid": "s:70",
+            "guid": "2512ac76-a335-39cb-af51-b9afffc6571d",
+            "name": "Ice Hockey",
+            "slug": "hockey",
+            "leagues": [
+                {
+                    "id": "90",
+                    "uid": "s:70~l:90",
+                    "name": "National Hockey League",
+                    "abbreviation": "NHL",
+                    "shortName": "NHL",
+                    "slug": "nhl",
+                    "tag": "nhl",
+                    "isTournament": false,
+                    "events": [
+                        {
+                            "id": "401892739",
+                            "uid": "s:70~l:90~e:401892739~c:401892739",
+                            "guid": "bb40e24c-a119-3c8b-9cc1-246d07f9d2a1",
+                            "date": "2026-11-19T00:30:00Z",
+                            "timeValid": true,
+                            "recent": false,
+                            "name": "Boston Bruins at Detroit Red Wings",
+                            "shortName": "BOS @ DET",
+                            "gamecastAvailable": false,
+                            "playByPlayAvailable": false,
+                            "commentaryAvailable": false,
+                            "wallclockAvailable": false,
+                            "fauxcastAvailable": true,
+                            "onWatch": false,
+                            "competitionId": "401892739",
+                            "location": "Little Caesars Arena",
+                            "season": 2027,
+                            "seasonStartDate": "2026-09-15T07:00:00Z",
+                            "seasonEndDate": "2027-04-11T06:59:00Z",
+                            "seasonType": "2",
+                            "playoff": false,
+                            "seasonTypeHasGroups": false,
+                            "group": {
+                                "groupId": "2",
+                                "name": "Regular Season",
+                                "abbreviation": "reg",
+                                "shortName": "reg"
+                            },
+                            "link": "https://www.espn.com/nhl/game/_/gameId/401892739/bruins-red-wings",
+                            "status": "pre",
+                            "summary": "11/18 - 7:30 PM EST",
+                            "period": 0,
+                            "clock": "0:00",
+                            "broadcasts": [
+                                {
+                                    "typeId": 1,
+                                    "priority": 1,
+                                    "type": "TV",
+                                    "isNational": true,
+                                    "broadcasterId": 498,
+                                    "broadcastId": 498,
+                                    "name": "TNT",
+                                    "shortName": "TNT",
+                                    "callLetters": "TNT",
+                                    "station": "TNT",
+                                    "lang": "en",
+                                    "region": "us",
+                                    "slug": "tnt"
+                                }
+                            ],
+                            "broadcast": "TNT",
+                            "fullStatus": {
+                                "clock": 0.0,
+                                "displayClock": "0:00",
+                                "period": 0,
+                                "type": {
+                                    "id": "1",
+                                    "name": "STATUS_SCHEDULED",
+                                    "state": "pre",
+                                    "completed": false,
+                                    "description": "Scheduled",
+                                    "detail": "Wed, November 18th at 7:30 PM EST",
+                                    "shortDetail": "11/18 - 7:30 PM EST"
+                                }
+                            },
+                            "competitors": [
+                                {
+                                    "id": "1",
+                                    "guid": "585503ab-1462-2afe-7a70-aafea4f6b1b6",
+                                    "uid": "s:70~l:90~t:1",
+                                    "type": "team",
+                                    "order": 1,
+                                    "homeAway": "away",
+                                    "winner": false,
+                                    "displayName": "Boston Bruins",
+                                    "name": "Bruins",
+                                    "abbreviation": "BOS",
+                                    "location": "Boston",
+                                    "color": "231f20",
+                                    "alternateColor": "fdb71a",
+                                    "score": "",
+                                    "record": "13-7-1, 27 PTS",
+                                    "group": "32",
+                                    "shortenedRecord": "13-7-1",
+                                    "logo": "https://a.espncdn.com/i/teamlogos/nhl/500/scoreboard/bos.png",
+                                    "logoDark": "https://a.espncdn.com/i/teamlogos/nhl/500-dark/scoreboard/bos.png",
+                                    "goalieSummary": []
+                                },
+                                {
+                                    "id": "5",
+                                    "guid": "285ae6e1-8408-88cf-50ad-1a1e7be66658",
+                                    "uid": "s:70~l:90~t:5",
+                                    "type": "team",
+                                    "order": 0,
+                                    "homeAway": "home",
+                                    "winner": false,
+                                    "displayName": "Detroit Red Wings",
+                                    "name": "Red Wings",
+                                    "abbreviation": "DET",
+                                    "location": "Detroit",
+                                    "color": "e30526",
+                                    "alternateColor": "ffffff",
+                                    "score": "",
+                                    "record": "8-10-3, 19 PTS",
+                                    "group": "32",
+                                    "shortenedRecord": "8-10-3",
+                                    "logo": "https://a.espncdn.com/i/teamlogos/nhl/500/scoreboard/det.png",
+                                    "logoDark": "https://a.espncdn.com/i/teamlogos/nhl/500-dark/scoreboard/det.png",
+                                    "goalieSummary": []
+                                }
+                            ],
+                            "neutralSite": false,
+                            "pccEventId": "401892739",
+                            "onDisneyNetwork": false
+                        },
+                        {
+                            "id": "401892728",
+                            "uid": "s:70~l:90~e:401892728~c:401892728",
+                            "guid": "23a52d55-91b1-3bf0-8031-01e926e90314",
+                            "date": "2026-11-18T00:00:00Z",
+                            "timeValid": true,
+                            "recent": true,
+                            "name": "Los Angeles Kings at Boston Bruins",
+                            "shortName": "LA @ BOS",
+                            "gamecastAvailable": true,
+                            "playByPlayAvailable": true,
+                            "commentaryAvailable": false,
+                            "wallclockAvailable": true,
+                            "fauxcastAvailable": true,
+                            "onWatch": true,
+                            "competitionId": "401892728",
+                            "location": "TD Garden",
+                            "season": 2027,
+                            "seasonStartDate": "2026-09-15T07:00:00Z",
+                            "seasonEndDate": "2027-04-11T06:59:00Z",
+                            "seasonType": "2",
+                            "playoff": false,
+                            "seasonTypeHasGroups": false,
+                            "group": {
+                                "groupId": "2",
+                                "name": "Regular Season",
+                                "abbreviation": "reg",
+                                "shortName": "reg"
+                            },
+                            "link": "https://www.espn.com/nhl/game/_/gameId/401892728/kings-bruins",
+                            "status": "post",
+                            "summary": "Final",
+                            "period": 3,
+                            "clock": "0:00",
+                            "broadcasts": [
+                                {
+                                    "typeId": 4,
+                                    "priority": 1,
+                                    "type": "Streaming",
+                                    "isNational": true,
+                                    "broadcasterId": 755,
+                                    "broadcastId": 755,
+                                    "name": "ESPN+",
+                                    "shortName": "ESPN+",
+                                    "callLetters": "ESPN+",
+                                    "station": "ESPN+",
+                                    "lang": "en",
+                                    "region": "us",
+                                    "slug": "espnplus"
+                                },
+                                {
+                                    "typeId": 1,
+                                    "priority": 2,
+                                    "type": "TV",
+                                    "isNational": false,
+                                    "broadcasterId": 1451,
+                                    "broadcastId": 1451,
+                                    "name": "ABTV",
+                                    "shortName": "ABTV",
+                                    "callLetters": "ABTV",
+                                    "station": "ABTV",
+                                    "lang": "en",
+                                    "region": "us",
+                                    "slug": "abtv"
+                                },
+                                {
+                                    "typeId": 1,
+                                    "priority": 3,
+                                    "type": "TV",
+                                    "isNational": false,
+                                    "broadcasterId": 388,
+                                    "broadcastId": 388,
+                                    "name": "New England Sports Network",
+                                    "shortName": "NESN",
+                                    "callLetters": "NESN",
+                                    "station": "New England Sports Network",
+                                    "lang": "en",
+                                    "region": "us",
+                                    "slug": "new-england-sports-network"
+                                }
+                            ],
+                            "broadcast": "ESPN+",
+                            "fullStatus": {
+                                "clock": 0.0,
+                                "displayClock": "0:00",
+                                "period": 3,
+                                "displayPeriod": "3rd",
+                                "type": {
+                                    "id": "3",
+                                    "name": "STATUS_FINAL",
+                                    "state": "post",
+                                    "completed": true,
+                                    "description": "Final",
+                                    "detail": "Final",
+                                    "shortDetail": "Final"
+                                }
+                            },
+                            "competitors": [
+                                {
+                                    "id": "8",
+                                    "guid": "47ce4014-1c1f-c67f-bfe6-ec95d5f57a87",
+                                    "uid": "s:70~l:90~t:8",
+                                    "type": "team",
+                                    "order": 1,
+                                    "homeAway": "away",
+                                    "winner": true,
+                                    "displayName": "Los Angeles Kings",
+                                    "name": "Kings",
+                                    "abbreviation": "LA",
+                                    "location": "Los Angeles",
+                                    "color": "121212",
+                                    "alternateColor": "a2aaad",
+                                    "score": "3",
+                                    "record": "6-11-2, 14 PTS",
+                                    "group": "30",
+                                    "shortenedRecord": "6-11-2",
+                                    "logo": "https://a.espncdn.com/i/teamlogos/nhl/500/scoreboard/la.png",
+                                    "logoDark": "https://a.espncdn.com/i/teamlogos/nhl/500-dark/scoreboard/la.png",
+                                    "goalieSummary": [
+                                        {
+                                            "displayValue": "0 GA, 29 SV, 1.000 SV%",
+                                            "athlete": {
+                                                "id": "2610321",
+                                                "displayName": "Darcy Kuemper",
+                                                "shortName": "D. Kuemper",
+                                                "fullName": "Darcy Kuemper",
+                                                "lastName": "Kuemper",
+                                                "jersey": "35",
+                                                "team": {
+                                                    "id": "8"
+                                                },
+                                                "position": "G"
+                                            }
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "1",
+                                    "guid": "585503ab-1462-2afe-7a70-aafea4f6b1b6",
+                                    "uid": "s:70~l:90~t:1",
+                                    "type": "team",
+                                    "order": 0,
+                                    "homeAway": "home",
+                                    "winner": false,
+                                    "displayName": "Boston Bruins",
+                                    "name": "Bruins",
+                                    "abbreviation": "BOS",
+                                    "location": "Boston",
+                                    "color": "231f20",
+                                    "alternateColor": "fdb71a",
+                                    "score": "0",
+                                    "record": "13-7-1, 27 PTS",
+                                    "group": "32",
+                                    "shortenedRecord": "13-7-1",
+                                    "logo": "https://a.espncdn.com/i/teamlogos/nhl/500/scoreboard/bos.png",
+                                    "logoDark": "https://a.espncdn.com/i/teamlogos/nhl/500-dark/scoreboard/bos.png",
+                                    "goalieSummary": [
+                                        {
+                                            "displayValue": "2 GA, 19 SV, .905 SV%",
+                                            "athlete": {
+                                                "id": "4392765",
+                                                "displayName": "Michael DiPietro",
+                                                "shortName": "M. DiPietro",
+                                                "fullName": "Michael DiPietro",
+                                                "lastName": "DiPietro",
+                                                "jersey": "30",
+                                                "team": {
+                                                    "id": "1"
+                                                },
+                                                "position": "G"
+                                            }
+                                        }
+                                    ]
+                                }
+                            ],
+                            "neutralSite": false,
+                            "pccEventId": "401892728",
+                            "onDisneyNetwork": true,
+                            "video": {
+                                "id": 50516548,
+                                "dataSourceIdentifier": "4b4f8ff71214f",
+                                "cerebroId": "6afd1443f1fa1079197379ac",
+                                "pccId": "3d13b452-7aa9-4550-ae73-285e47a634c8",
+                                "source": "espn",
+                                "headline": "Los Angeles Kings vs. Boston Bruins: Game Highlights",
+                                "shortHeadline": "Los Angeles Kings vs. Boston Bruins: Game Highlights",
+                                "caption": "Los Angeles Kings vs. Boston Bruins: Game Highlights",
+                                "title": "Los Angeles Kings vs. Boston Bruins: Game Highlights",
+                                "description": "Los Angeles Kings vs. Boston Bruins: Game Highlights",
+                                "shortDescription": "Los Angeles Kings vs. Boston Bruins: Game Highlights",
+                                "lastModified": "2026-11-18T02:58:22Z",
+                                "originalPublishDate": "2026-11-18T02:58:11Z",
+                                "premium": false,
+                                "syndicatable": true,
+                                "duration": 79,
+                                "videoRatio": "16:9,9:16",
+                                "timeRestrictions": {
+                                    "embargoDate": "2026-11-18T02:58:04Z",
+                                    "expirationDate": "2027-07-31T04:00:00Z"
+                                },
+                                "deviceRestrictions": {
+                                    "devices": [
+                                        "settop",
+                                        "tablet",
+                                        "handset",
+                                        "ipad",
+                                        "desktop"
+                                    ],
+                                    "type": "whitelist"
+                                },
+                                "geoRestrictions": {
+                                    "countries": [
+                                        "PR",
+                                        "PY",
+                                        "HU",
+                                        "AG",
+                                        "ZA",
+                                        "AI",
+                                        "IT",
+                                        "AO",
+                                        "AR",
+                                        "AS",
+                                        "ZM",
+                                        "RE",
+                                        "AU",
+                                        "AW",
+                                        "RO",
+                                        "ZW",
+                                        "BB",
+                                        "JM",
+                                        "BE",
+                                        "BF",
+                                        "RW",
+                                        "BI",
+                                        "BJ",
+                                        "BM",
+                                        "BO",
+                                        "BQ",
+                                        "BR",
+                                        "SC",
+                                        "BS",
+                                        "SD",
+                                        "BW",
+                                        "SL",
+                                        "SM",
+                                        "KE",
+                                        "SN",
+                                        "SO",
+                                        "SR",
+                                        "SS",
+                                        "ST",
+                                        "CD",
+                                        "KM",
+                                        "KN",
+                                        "CF",
+                                        "CG",
+                                        "SX",
+                                        "CI",
+                                        "SZ",
+                                        "CL",
+                                        "CM",
+                                        "CO",
+                                        "KY",
+                                        "TC",
+                                        "TD",
+                                        "CU",
+                                        "TG",
+                                        "CV",
+                                        "CY",
+                                        "LC",
+                                        "TR",
+                                        "TT",
+                                        "LR",
+                                        "DJ",
+                                        "TZ",
+                                        "LS",
+                                        "UG",
+                                        "UM",
+                                        "MG",
+                                        "EC",
+                                        "US",
+                                        "ML",
+                                        "MP",
+                                        "UY",
+                                        "MQ",
+                                        "MR",
+                                        "MS",
+                                        "MT",
+                                        "MU",
+                                        "MW",
+                                        "VA",
+                                        "ER",
+                                        "MZ",
+                                        "VC",
+                                        "ES",
+                                        "ET",
+                                        "VE",
+                                        "VG",
+                                        "NA",
+                                        "VI",
+                                        "NE",
+                                        "NG",
+                                        "NL",
+                                        "NZ",
+                                        "GA",
+                                        "GD",
+                                        "GF",
+                                        "GH",
+                                        "GM",
+                                        "GN",
+                                        "GP",
+                                        "GQ",
+                                        "GR",
+                                        "GU",
+                                        "GW",
+                                        "GY",
+                                        "PE"
+                                    ],
+                                    "type": "whitelist"
+                                },
+                                "gameId": 401892728,
+                                "plays": [
+                                    {
+                                        "id": 401892728000003350
+                                    }
+                                ],
+                                "thumbnail": "https://espnmedia-cdn.akamaized.net/espn/media/common/wsc/2026/1118/c50c2efe-f161-4897-b8f9-996a5165d2af/c50c2efe-f161-4897-b8f9-996a5165d2af.jpg",
+                                "images": [
+                                    {
+                                        "name": "Poster Image",
+                                        "caption": "",
+                                        "alt": "",
+                                        "credit": "",
+                                        "height": 324,
+                                        "width": 576,
+                                        "url": "https://espnmedia-cdn.akamaized.net/espn/media/common/wsc/2026/1118/c50c2efe-f161-4897-b8f9-996a5165d2af/c50c2efe-f161-4897-b8f9-996a5165d2af.jpg"
+                                    }
+                                ],
+                                "posterImages": {
+                                    "default": {
+                                        "href": "https://espnmedia-cdn.akamaized.net/espn/media/common/wsc/2026/1118/c50c2efe-f161-4897-b8f9-996a5165d2af/c50c2efe-f161-4897-b8f9-996a5165d2af_default.jpg",
+                                        "width": 576,
+                                        "height": 324
+                                    },
+                                    "firstFrame": {
+                                        "href": "https://cmp-espn.media.dssott.com/opp/img/espn/wsc/2026/1118/c50c2efe-f161-4897-b8f9-996a5165d2af/c50c2efe-f161-4897-b8f9-996a5165d2af/thumb-1-w720-h406-f4.jpg"
+                                    },
+                                    "full": {
+                                        "href": "https://espnmedia-cdn.akamaized.net/espn/media/common/wsc/2026/1118/c50c2efe-f161-4897-b8f9-996a5165d2af/c50c2efe-f161-4897-b8f9-996a5165d2af.jpg"
+                                    },
+                                    "square": {
+                                        "href": "https://espnmedia-cdn.akamaized.net/espn/media/common/wsc/2026/1118/c50c2efe-f161-4897-b8f9-996a5165d2af/c50c2efe-f161-4897-b8f9-996a5165d2af_1x1.jpg"
+                                    },
+                                    "vertical": {
+                                        "href": "https://espnmedia-cdn.akamaized.net/espn/media/common/wsc/2026/1118/c50c2efe-f161-4897-b8f9-996a5165d2af/c50c2efe-f161-4897-b8f9-996a5165d2af_9x16.jpg"
+                                    },
+                                    "verticalFirstFrame": {
+                                        "href": "https://cmp-espn.media.dssott.com/opp/img/espn/9x16/wsc/2026/1118/c50c2efe-f161-4897-b8f9-996a5165d2af/c50c2efe-f161-4897-b8f9-996a5165d2af/thumb-1-w406-h720-f4.jpg"
+                                    },
+                                    "wide": {
+                                        "href": "https://espnmedia-cdn.akamaized.net/espn/media/common/wsc/2026/1118/c50c2efe-f161-4897-b8f9-996a5165d2af/c50c2efe-f161-4897-b8f9-996a5165d2af_5x2.jpg"
+                                    }
+                                },
+                                "categories": [
+                                    {
+                                        "id": 190567,
+                                        "type": "athlete",
+                                        "uid": "s:70~l:90~a:4392765",
+                                        "guid": "df3d5a11-166e-db17-4395-546667990350",
+                                        "description": "Michael DiPietro",
+                                        "sportId": 90,
+                                        "athleteId": 4392765,
+                                        "athlete": {
+                                            "id": 4392765,
+                                            "description": "Michael DiPietro"
+                                        }
+                                    },
+                                    {
+                                        "id": 596815,
+                                        "type": "athlete",
+                                        "uid": "s:70~l:90~a:4997131",
+                                        "guid": "81ecd6fc-ad7d-39e1-8333-f042d8eea84b",
+                                        "description": "Andre Lee",
+                                        "sportId": 90,
+                                        "athleteId": 4997131,
+                                        "athlete": {
+                                            "id": 4997131,
+                                            "description": "Andre Lee"
+                                        }
+                                    },
+                                    {
+                                        "id": 711821,
+                                        "type": "editorialindicator",
+                                        "guid": "f3e05446-8d07-3064-a239-c10c32884ea2",
+                                        "description": "SC4U - Full Highlight"
+                                    },
+                                    {
+                                        "id": 78635,
+                                        "type": "athlete",
+                                        "uid": "s:70~l:90~a:5774",
+                                        "guid": "c4c50084-29f2-1195-f1b6-dbf50d9bd351",
+                                        "description": "Erik Gustafsson",
+                                        "sportId": 90,
+                                        "athleteId": 5774,
+                                        "athlete": {
+                                            "id": 5774,
+                                            "description": "Erik Gustafsson"
+                                        }
+                                    },
+                                    {
+                                        "id": 711824,
+                                        "type": "editorialindicator",
+                                        "guid": "d348c764-47d9-3e31-bd75-d39dfde52c26",
+                                        "description": "SC4U  - Eligible"
+                                    },
+                                    {
+                                        "id": 9580,
+                                        "type": "league",
+                                        "uid": "s:70~l:90",
+                                        "guid": "1a5f0227-a13e-396c-8cea-8961bc288666",
+                                        "description": "NHL",
+                                        "sportId": 90,
+                                        "leagueId": 90,
+                                        "league": {
+                                            "id": 90,
+                                            "description": "NHL",
+                                            "abbreviation": "NHL"
+                                        }
+                                    },
+                                    {
+                                        "id": 112765,
+                                        "type": "athlete",
+                                        "uid": "s:70~l:90~a:2610321",
+                                        "guid": "7830da48-62e7-b5e1-a58c-2ec2c677e568",
+                                        "description": "Darcy Kuemper",
+                                        "sportId": 90,
+                                        "athleteId": 2610321,
+                                        "athlete": {
+                                            "id": 2610321,
+                                            "description": "Darcy Kuemper"
+                                        }
+                                    },
+                                    {
+                                        "id": 6365,
+                                        "type": "team",
+                                        "uid": "s:70~l:90~t:8",
+                                        "guid": "47ce4014-1c1f-c67f-bfe6-ec95d5f57a87",
+                                        "description": "Los Angeles Kings",
+                                        "sportId": 90,
+                                        "teamId": 8,
+                                        "team": {
+                                            "id": 8,
+                                            "description": "Los Angeles Kings",
+                                            "abbreviation": "LA",
+                                            "shortDisplayName": "Kings"
+                                        }
+                                    },
+                                    {
+                                        "id": 78364,
+                                        "type": "athlete",
+                                        "uid": "s:70~l:90~a:5560",
+                                        "guid": "2296ea60-09fe-e114-74e5-2821d598c493",
+                                        "description": "Mats Zuccarello",
+                                        "sportId": 90,
+                                        "athleteId": 5560,
+                                        "athlete": {
+                                            "id": 5560,
+                                            "description": "Mats Zuccarello"
+                                        }
+                                    },
+                                    {
+                                        "id": 711828,
+                                        "type": "editorialindicator",
+                                        "guid": "b14f9e1f-2d2c-3b10-b39d-d781f4c4aba7",
+                                        "description": "4 Star Rating"
+                                    },
+                                    {
+                                        "id": 5855,
+                                        "type": "team",
+                                        "uid": "s:70~l:90~t:1",
+                                        "guid": "585503ab-1462-2afe-7a70-aafea4f6b1b6",
+                                        "description": "Boston Bruins",
+                                        "sportId": 90,
+                                        "teamId": 1,
+                                        "team": {
+                                            "id": 1,
+                                            "description": "Boston Bruins",
+                                            "abbreviation": "BOS",
+                                            "shortDisplayName": "Bruins"
+                                        }
+                                    },
+                                    {
+                                        "id": 12026,
+                                        "type": "league",
+                                        "guid": "3c90a369-2936-4554-8370-3c2776a84280",
+                                        "description": "Fantasy NHL",
+                                        "sportId": 0,
+                                        "leagueId": 3100,
+                                        "league": {
+                                            "id": 3100,
+                                            "description": "Fantasy NHL"
+                                        }
+                                    },
+                                    {
+                                        "type": "event",
+                                        "uid": "s:70~l:90~e:401892728",
+                                        "guid": "23a52d55-91b1-3bf0-8031-01e926e90314",
+                                        "description": "Los Angeles Kings @ Boston Bruins",
+                                        "eventId": 401892728,
+                                        "event": {
+                                            "id": 401892728,
+                                            "sport": "hockey",
+                                            "league": "nhl",
+                                            "description": "Los Angeles Kings @ Boston Bruins"
+                                        }
+                                    }
+                                ],
+                                "ad": {
+                                    "bundle": "sportscenter",
+                                    "sport": "nhl"
+                                },
+                                "contributingPartner": "wsc",
+                                "contributingSystem": "wsc",
+                                "tracking": {
+                                    "coverageType": "Final Game Highlight",
+                                    "leagueName": "NHL",
+                                    "program": "NHL",
+                                    "sportName": "hockey",
+                                    "trackingId": "dm_20261118_NHL_los_angeles_kings_vs_boston_bruins_game_highlights",
+                                    "trackingName": "NHL_One-Play (Los Angeles Kings vs. Boston Bruins: Game Highlights) 2026/11/18 ESHEET"
+                                }
+                            }
+                        }
+                    ]
+                },
+                {
+                    "id": "91",
+                    "uid": "s:70~l:91",
+                    "name": "NCAA Men's Ice Hockey",
+                    "abbreviation": "NCAAH",
+                    "shortName": "NCAA Men's Hockey",
+                    "slug": "mens-college-hockey",
+                    "tag": "mens-college-hockey",
+                    "isTournament": false,
+                    "events": [
+                        {
+                            "id": "401904713",
+                            "uid": "s:70~l:91~e:401904713~c:401904713",
+                            "guid": "c8d352ed-26ad-3e23-9aa6-2de085a0d8a1",
+                            "date": "2026-11-19T00:00:00Z",
+                            "timeValid": true,
+                            "recent": false,
+                            "name": "Quinnipiac Bobcats at Boston University Terriers",
+                            "shortName": "QUIN @ BU",
+                            "gamecastAvailable": false,
+                            "playByPlayAvailable": false,
+                            "commentaryAvailable": false,
+                            "wallclockAvailable": false,
+                            "fauxcastAvailable": false,
+                            "onWatch": true,
+                            "competitionId": "401904713",
+                            "season": 2027,
+                            "seasonStartDate": "2026-09-01T07:00:00Z",
+                            "seasonEndDate": "2027-03-24T06:59:00Z",
+                            "seasonType": "2",
+                            "playoff": false,
+                            "seasonTypeHasGroups": false,
+                            "group": {
+                                "groupId": "2",
+                                "name": "Regular Season",
+                                "abbreviation": "reg",
+                                "shortName": "reg"
+                            },
+                            "link": "https://www.espn.com/mens-college-hockey/video?gameId=401904713",
+                            "status": "pre",
+                            "summary": "11/18 - 7:00 PM EST",
+                            "period": 0,
+                            "clock": "0:00",
+                            "broadcasts": [
+                                {
+                                    "typeId": 4,
+                                    "priority": 1,
+                                    "type": "Streaming",
+                                    "isNational": true,
+                                    "broadcasterId": 755,
+                                    "broadcastId": 755,
+                                    "name": "ESPN+",
+                                    "shortName": "ESPN+",
+                                    "callLetters": "ESPN+",
+                                    "station": "ESPN+",
+                                    "lang": "en",
+                                    "region": "us",
+                                    "slug": "espnplus"
+                                }
+                            ],
+                            "broadcast": "ESPN+",
+                            "fullStatus": {
+                                "clock": 0.0,
+                                "displayClock": "0:00",
+                                "period": 0,
+                                "type": {
+                                    "id": "1",
+                                    "name": "STATUS_SCHEDULED",
+                                    "state": "pre",
+                                    "completed": false,
+                                    "description": "Scheduled",
+                                    "detail": "Wed, November 18th at 7:00 PM EST",
+                                    "shortDetail": "11/18 - 7:00 PM EST"
+                                }
+                            },
+                            "competitors": [
+                                {
+                                    "id": "2514",
+                                    "guid": "22342cdb-c671-309d-a493-2b5e9c212474",
+                                    "uid": "s:70~l:91~t:2514",
+                                    "type": "team",
+                                    "order": 1,
+                                    "homeAway": "away",
+                                    "winner": false,
+                                    "displayName": "Quinnipiac Bobcats",
+                                    "name": "Quinnipiac",
+                                    "abbreviation": "QUIN",
+                                    "location": "Quinnipiac",
+                                    "score": "",
+                                    "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/2514.png",
+                                    "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2514.png",
+                                    "rank": 8,
+                                    "goalieSummary": []
+                                },
+                                {
+                                    "id": "104",
+                                    "guid": "0dcae7b4-46d1-3ba5-92f3-eb8bb9eaed8c",
+                                    "uid": "s:70~l:91~t:104",
+                                    "type": "team",
+                                    "order": 0,
+                                    "homeAway": "home",
+                                    "winner": false,
+                                    "displayName": "Boston University Terriers",
+                                    "name": "Boston University",
+                                    "abbreviation": "BU",
+                                    "location": "Boston University",
+                                    "score": "",
+                                    "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/104.png",
+                                    "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/104.png",
+                                    "rank": 13,
+                                    "goalieSummary": []
+                                }
+                            ],
+                            "neutralSite": false,
+                            "pccEventId": "401904713",
+                            "onDisneyNetwork": true
+                        }
+                    ]
+                },
+                {
+                    "id": "92",
+                    "uid": "s:70~l:92",
+                    "name": "NCAA Women's Hockey",
+                    "abbreviation": "CWHOC",
+                    "shortName": "NCAA Women's Hockey",
+                    "slug": "womens-college-hockey",
+                    "tag": "womens-college-hockey",
+                    "isTournament": false,
+                    "events": [
+                        {
+                            "id": "401904203",
+                            "uid": "s:70~l:92~e:401904203~c:401904203",
+                            "guid": "a89e9d40-d39b-367f-a7bd-9f7be0975569",
+                            "date": "2026-11-17T23:00:00Z",
+                            "timeValid": true,
+                            "recent": true,
+                            "name": "Colgate Raiders at Syracuse Orange",
+                            "shortName": "COLG @ SYR",
+                            "gamecastAvailable": false,
+                            "playByPlayAvailable": false,
+                            "commentaryAvailable": false,
+                            "wallclockAvailable": false,
+                            "fauxcastAvailable": false,
+                            "onWatch": false,
+                            "competitionId": "401904203",
+                            "season": 2027,
+                            "seasonStartDate": "2026-09-01T07:00:00Z",
+                            "seasonEndDate": "2027-03-10T07:59:00Z",
+                            "seasonType": "2",
+                            "playoff": false,
+                            "seasonTypeHasGroups": false,
+                            "group": {
+                                "groupId": "2",
+                                "name": "Regular Season",
+                                "abbreviation": "reg",
+                                "shortName": "reg"
+                            },
+                            "link": "https://www.espn.com/womens-college-hockey/video?gameId=401904203",
+                            "status": "post",
+                            "summary": "Final",
+                            "period": 3,
+                            "clock": "0:00",
+                            "broadcasts": [
+                                {
+                                    "typeId": 4,
+                                    "priority": 1,
+                                    "type": "Streaming",
+                                    "isNational": false,
+                                    "broadcasterId": 857,
+                                    "broadcastId": 857,
+                                    "name": "FloSports",
+                                    "shortName": "FloSports",
+                                    "callLetters": "FloSports",
+                                    "station": "FloSports",
+                                    "lang": "en",
+                                    "region": "us",
+                                    "slug": "flosports"
+                                }
+                            ],
+                            "broadcast": "",
+                            "fullStatus": {
+                                "clock": 0.0,
+                                "displayClock": "0:00",
+                                "period": 3,
+                                "displayPeriod": "3rd",
+                                "type": {
+                                    "id": "3",
+                                    "name": "STATUS_FINAL",
+                                    "state": "post",
+                                    "completed": true,
+                                    "description": "Final",
+                                    "detail": "Final",
+                                    "shortDetail": "Final"
+                                }
+                            },
+                            "competitors": [
+                                {
+                                    "id": "2142",
+                                    "guid": "9d2c0674-9915-32d0-8737-962fdddd219f",
+                                    "uid": "s:70~l:92~t:2142",
+                                    "type": "team",
+                                    "order": 1,
+                                    "homeAway": "away",
+                                    "winner": true,
+                                    "displayName": "Colgate Raiders",
+                                    "name": "Colgate",
+                                    "abbreviation": "COLG",
+                                    "location": "Colgate",
+                                    "score": "3",
+                                    "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/2142.png",
+                                    "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2142.png",
+                                    "rank": 10,
+                                    "goalieSummary": []
+                                },
+                                {
+                                    "id": "183",
+                                    "guid": "83b82722-93d2-3803-94b7-78967ca8b3bb",
+                                    "uid": "s:70~l:92~t:183",
+                                    "type": "team",
+                                    "order": 0,
+                                    "homeAway": "home",
+                                    "winner": false,
+                                    "displayName": "Syracuse Orange",
+                                    "name": "Syracuse",
+                                    "abbreviation": "SYR",
+                                    "location": "Syracuse",
+                                    "score": "2",
+                                    "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/183.png",
+                                    "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/183.png",
+                                    "goalieSummary": []
+                                }
+                            ],
+                            "neutralSite": false,
+                            "pccEventId": "401904203",
+                            "onDisneyNetwork": false
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}

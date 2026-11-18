@@ -1,0 +1,397 @@
+{
+    "sports": [
+        {
+            "id": "850",
+            "uid": "s:850",
+            "guid": "aa07e63d-cf6e-3705-9c8d-8d5208e6af14",
+            "name": "Tennis",
+            "slug": "tennis",
+            "leagues": [
+                {
+                    "id": "851",
+                    "uid": "s:850~l:851",
+                    "name": "ATP",
+                    "abbreviation": "ATP",
+                    "shortName": "ATP",
+                    "slug": "atp",
+                    "tag": "atp",
+                    "isTournament": false,
+                    "events": [
+                        {
+                            "id": "339-2026",
+                            "uid": "s:850~l:851~e:339-2026~c:187522",
+                            "guid": "875006c6-d8aa-3373-a4cc-47cddc477dcc",
+                            "date": "2026-11-18T10:30:00Z",
+                            "timeValid": true,
+                            "recent": false,
+                            "name": "Nitto ATP Finals",
+                            "shortName": "Nitto ATP Finals",
+                            "competitionType": {
+                                "id": "3",
+                                "slug": "mens-doubles",
+                                "text": "Men's Doubles"
+                            },
+                            "gamecastAvailable": false,
+                            "playByPlayAvailable": false,
+                            "commentaryAvailable": false,
+                            "wallclockAvailable": false,
+                            "fauxcastAvailable": false,
+                            "onWatch": false,
+                            "competitionId": "187522",
+                            "location": "Turin, Italy",
+                            "season": 2026,
+                            "purse": 0.0,
+                            "round": 15,
+                            "seasonStartDate": "2026-01-01T08:00:00Z",
+                            "seasonEndDate": "2027-01-01T07:59:00Z",
+                            "seasonType": "2",
+                            "seasonTypeHasGroups": false,
+                            "major": false,
+                            "group": {
+                                "groupId": "2",
+                                "name": "Regular Season",
+                                "abbreviation": "reg",
+                                "shortName": "reg"
+                            },
+                            "link": "https://www.espn.com/tennis/scoreboard/tournament/_/eventId/339-2026/competitionType/3",
+                            "status": "pre",
+                            "summary": "11/18 - 5:30 AM EST",
+                            "period": 1,
+                            "fullStatus": {
+                                "period": 1,
+                                "displayPeriod": "1st",
+                                "type": {
+                                    "id": "1",
+                                    "name": "STATUS_SCHEDULED",
+                                    "state": "pre",
+                                    "completed": false,
+                                    "description": "Scheduled",
+                                    "detail": "Wed, November 18th at 5:30 AM EST",
+                                    "shortDetail": "11/18 - 5:30 AM EST"
+                                }
+                            },
+                            "competitors": [
+                                {
+                                    "id": "2293-2699",
+                                    "uid": "s:850~l:851~t:2293-2699",
+                                    "type": "team",
+                                    "order": 1,
+                                    "homeAway": "home",
+                                    "winner": false,
+                                    "displayName": "C. Harrison / N. Skupski",
+                                    "name": "C. Harrison / N. Skupski",
+                                    "abbreviation": "C. Harrison / N. Skupski",
+                                    "tournamentSeed": 2,
+                                    "logo": "",
+                                    "logoDark": "",
+                                    "rank": 2
+                                },
+                                {
+                                    "id": "279-3548",
+                                    "uid": "s:850~l:851~t:279-3548",
+                                    "type": "team",
+                                    "order": 2,
+                                    "homeAway": "away",
+                                    "winner": false,
+                                    "displayName": "S. Bolelli / A. Vavassori",
+                                    "name": "S. Bolelli / A. Vavassori",
+                                    "abbreviation": "S. Bolelli / A. Vavassori",
+                                    "tournamentSeed": 5,
+                                    "logo": "",
+                                    "logoDark": "",
+                                    "rank": 5
+                                }
+                            ],
+                            "pccEventId": "100225733",
+                            "onDisneyNetwork": false
+                        },
+                        {
+                            "id": "339-2026",
+                            "uid": "s:850~l:851~e:339-2026~c:187509",
+                            "guid": "44fc2ca1-b49b-34f2-95a3-2fa1f9ac5e9e",
+                            "date": "2026-11-18T13:00:00Z",
+                            "timeValid": true,
+                            "recent": false,
+                            "name": "Nitto ATP Finals",
+                            "shortName": "Nitto ATP Finals",
+                            "competitionType": {
+                                "id": "1",
+                                "slug": "mens-singles",
+                                "text": "Men's Singles"
+                            },
+                            "gamecastAvailable": false,
+                            "playByPlayAvailable": false,
+                            "commentaryAvailable": false,
+                            "wallclockAvailable": false,
+                            "fauxcastAvailable": false,
+                            "onWatch": false,
+                            "competitionId": "187509",
+                            "location": "Turin, Italy",
+                            "season": 2026,
+                            "purse": 0.0,
+                            "round": 15,
+                            "seasonStartDate": "2026-01-01T08:00:00Z",
+                            "seasonEndDate": "2027-01-01T07:59:00Z",
+                            "seasonType": "2",
+                            "seasonTypeHasGroups": false,
+                            "major": false,
+                            "group": {
+                                "groupId": "2",
+                                "name": "Regular Season",
+                                "abbreviation": "reg",
+                                "shortName": "reg"
+                            },
+                            "link": "https://www.espn.com/tennis/scoreboard/tournament/_/eventId/339-2026/competitionType/1",
+                            "status": "pre",
+                            "summary": "11/18 - 8:00 AM EST",
+                            "period": 1,
+                            "fullStatus": {
+                                "period": 1,
+                                "displayPeriod": "1st",
+                                "type": {
+                                    "id": "1",
+                                    "name": "STATUS_SCHEDULED",
+                                    "state": "pre",
+                                    "completed": false,
+                                    "description": "Scheduled",
+                                    "detail": "Wed, November 18th at 8:00 AM EST",
+                                    "shortDetail": "11/18 - 8:00 AM EST"
+                                }
+                            },
+                            "competitors": [
+                                {
+                                    "id": "3782",
+                                    "uid": "s:850~a:3782",
+                                    "type": "athlete",
+                                    "order": 1,
+                                    "homeAway": "home",
+                                    "winner": false,
+                                    "displayName": "Carlos Alcaraz",
+                                    "name": "Carlos Alcaraz",
+                                    "abbreviation": "C. Alcaraz",
+                                    "tournamentSeed": 2,
+                                    "logo": "https://a.espncdn.com/i/teamlogos/countries/500/esp.png",
+                                    "firstName": "Carlos",
+                                    "lastName": "Alcaraz",
+                                    "middleName": "",
+                                    "shortName": "C. Alcaraz",
+                                    "rank": 2
+                                },
+                                {
+                                    "id": "2383",
+                                    "uid": "s:850~a:2383",
+                                    "type": "athlete",
+                                    "order": 2,
+                                    "homeAway": "away",
+                                    "winner": false,
+                                    "displayName": "Daniil Medvedev",
+                                    "name": "Daniil Medvedev",
+                                    "abbreviation": "D. Medvedev",
+                                    "tournamentSeed": 4,
+                                    "logo": "https://a.espncdn.com/i/teamlogos/countries/500/rus.png",
+                                    "firstName": "Daniil",
+                                    "lastName": "Medvedev",
+                                    "middleName": "",
+                                    "shortName": "D. Medvedev",
+                                    "rank": 4
+                                }
+                            ],
+                            "pccEventId": "100225723",
+                            "onDisneyNetwork": false
+                        }
+                    ]
+                },
+                {
+                    "id": "900",
+                    "uid": "s:850~l:900",
+                    "name": "WTA",
+                    "abbreviation": "WTA",
+                    "shortName": "WTA",
+                    "slug": "wta",
+                    "tag": "wta",
+                    "isTournament": false,
+                    "events": [
+                        {
+                            "id": "904-2026",
+                            "uid": "s:850~l:900~e:904-2026~c:187537",
+                            "guid": "c048910b-e5be-3619-8c11-e4c5cbfbfd51",
+                            "date": "2026-11-18T14:30:00Z",
+                            "timeValid": true,
+                            "recent": false,
+                            "name": "LP Open by IND",
+                            "shortName": "LP Open by IND",
+                            "competitionType": {
+                                "id": "4",
+                                "slug": "womens-doubles",
+                                "text": "Women's Doubles"
+                            },
+                            "gamecastAvailable": false,
+                            "playByPlayAvailable": false,
+                            "commentaryAvailable": false,
+                            "wallclockAvailable": false,
+                            "fauxcastAvailable": false,
+                            "onWatch": false,
+                            "competitionId": "187537",
+                            "location": "Colina, Chile",
+                            "season": 2026,
+                            "purse": 0.0,
+                            "round": 5,
+                            "seasonStartDate": "2026-01-01T08:00:00Z",
+                            "seasonEndDate": "2027-01-01T07:59:00Z",
+                            "seasonType": "2",
+                            "seasonTypeHasGroups": false,
+                            "major": false,
+                            "group": {
+                                "groupId": "2",
+                                "name": "Regular Season",
+                                "abbreviation": "reg",
+                                "shortName": "reg"
+                            },
+                            "link": "https://www.espn.com/tennis/scoreboard/tournament/_/eventId/904-2026/competitionType/4",
+                            "status": "pre",
+                            "summary": "11/18 - 9:30 AM EST",
+                            "period": 1,
+                            "fullStatus": {
+                                "period": 1,
+                                "displayPeriod": "1st",
+                                "type": {
+                                    "id": "1",
+                                    "name": "STATUS_SCHEDULED",
+                                    "state": "pre",
+                                    "completed": false,
+                                    "description": "Scheduled",
+                                    "detail": "Wed, November 18th at 9:30 AM EST",
+                                    "shortDetail": "11/18 - 9:30 AM EST"
+                                }
+                            },
+                            "competitors": [
+                                {
+                                    "id": "3042-5626",
+                                    "uid": "s:850~l:900~t:3042-5626",
+                                    "type": "team",
+                                    "order": 1,
+                                    "homeAway": "home",
+                                    "winner": false,
+                                    "displayName": "V. Strakhova / A. Tikhonova",
+                                    "name": "V. Strakhova / A. Tikhonova",
+                                    "abbreviation": "V. Strakhova / A. Tikhonova",
+                                    "tournamentSeed": 1,
+                                    "logo": "",
+                                    "logoDark": "",
+                                    "rank": 1
+                                },
+                                {
+                                    "id": "4546-6209",
+                                    "uid": "s:850~l:900~t:4546-6209",
+                                    "type": "team",
+                                    "order": 2,
+                                    "homeAway": "away",
+                                    "winner": false,
+                                    "displayName": "I. Burillo Escorihuela / A. Zolotareva",
+                                    "name": "I. Burillo Escorihuela / A. Zolotareva",
+                                    "abbreviation": "I. Burillo Escorihuela / A. Zolotareva",
+                                    "logo": "",
+                                    "logoDark": ""
+                                }
+                            ],
+                            "pccEventId": "100226020",
+                            "onDisneyNetwork": false
+                        },
+                        {
+                            "id": "904-2026",
+                            "uid": "s:850~l:900~e:904-2026~c:186805",
+                            "guid": "22db8558-28f5-3f66-82ad-8c5065c3e8e5",
+                            "date": "2026-11-18T14:30:00Z",
+                            "timeValid": true,
+                            "recent": false,
+                            "name": "LP Open by IND",
+                            "shortName": "LP Open by IND",
+                            "competitionType": {
+                                "id": "2",
+                                "slug": "womens-singles",
+                                "text": "Women's Singles"
+                            },
+                            "gamecastAvailable": false,
+                            "playByPlayAvailable": false,
+                            "commentaryAvailable": false,
+                            "wallclockAvailable": false,
+                            "fauxcastAvailable": false,
+                            "onWatch": false,
+                            "competitionId": "186805",
+                            "location": "Colina, Chile",
+                            "season": 2026,
+                            "purse": 0.0,
+                            "round": 2,
+                            "seasonStartDate": "2026-01-01T08:00:00Z",
+                            "seasonEndDate": "2027-01-01T07:59:00Z",
+                            "seasonType": "2",
+                            "seasonTypeHasGroups": false,
+                            "major": false,
+                            "group": {
+                                "groupId": "2",
+                                "name": "Regular Season",
+                                "abbreviation": "reg",
+                                "shortName": "reg"
+                            },
+                            "link": "https://www.espn.com/tennis/scoreboard/tournament/_/eventId/904-2026/competitionType/2",
+                            "status": "pre",
+                            "summary": "11/18 - 9:30 AM EST",
+                            "period": 1,
+                            "fullStatus": {
+                                "period": 1,
+                                "displayPeriod": "1st",
+                                "type": {
+                                    "id": "1",
+                                    "name": "STATUS_SCHEDULED",
+                                    "state": "pre",
+                                    "completed": false,
+                                    "description": "Scheduled",
+                                    "detail": "Wed, November 18th at 9:30 AM EST",
+                                    "shortDetail": "11/18 - 9:30 AM EST"
+                                }
+                            },
+                            "competitors": [
+                                {
+                                    "id": "12957",
+                                    "uid": "s:850~a:12957",
+                                    "type": "athlete",
+                                    "order": 1,
+                                    "homeAway": "home",
+                                    "winner": false,
+                                    "displayName": "Guiomar Maristany Zuleta De Reales",
+                                    "name": "Guiomar Maristany Zuleta De Reales",
+                                    "abbreviation": "G. Maristany Zuleta De Reales",
+                                    "tournamentSeed": 5,
+                                    "logo": "https://a.espncdn.com/i/teamlogos/countries/500/esp.png",
+                                    "firstName": "Guiomar",
+                                    "lastName": "Maristany Zuleta De Reales",
+                                    "middleName": "",
+                                    "shortName": "G. Maristany Zuleta De Reales",
+                                    "rank": 5
+                                },
+                                {
+                                    "id": "14562",
+                                    "uid": "s:850~a:14562",
+                                    "type": "athlete",
+                                    "order": 2,
+                                    "homeAway": "away",
+                                    "winner": false,
+                                    "displayName": "Sofia Costoulas",
+                                    "name": "Sofia Costoulas",
+                                    "abbreviation": "S. Costoulas",
+                                    "logo": "https://a.espncdn.com/i/teamlogos/countries/500/bel.png",
+                                    "firstName": "Sofia",
+                                    "lastName": "Costoulas",
+                                    "middleName": "",
+                                    "shortName": "S. Costoulas"
+                                }
+                            ],
+                            "pccEventId": "100223636",
+                            "onDisneyNetwork": false
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}

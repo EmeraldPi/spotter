@@ -1,0 +1,85 @@
+import Foundation
+import SpotterModels
+
+/// Source-neutral competitor fields shared by the header and scoreboard decoders.
+struct ESPNCompetitorFields {
+    var id: String?
+    var homeAway: String?
+    var displayName: String?
+    var name: String?
+    var shortDisplayName: String?
+    var abbreviation: String?
+    var location: String?
+    var color: String?
+    var alternateColor: String?
+    var score: String?
+    var logo: String?
+    var logoDark: String?
+}
+
+/// Applies the mapping rules common to both ESPN endpoints.
+enum ESPNGameBuilder {
+    static func makeLeague(sport: Sport, slug: String, name: String?, abbreviation: String?) -> League {
+        let name = nonEmpty(name) ?? slug
+        return League(
+            id: "\(sport.rawValue)/\(slug)", sport: sport, slug: slug, name: name,
+            abbreviation: nonEmpty(abbreviation) ?? name)
+    }
+
+    static func makeGame(
+        id: String?, league: League, date: String?, name: String?, shortName: String?, state: String?,
+        shortDetail: String?, detail: String?, competitors: [ESPNCompetitorFields], broadcasts: [Broadcast]
+    ) -> Game? {
+        guard let id = nonEmpty(id), let startDate = ESPNDateParser.parse(date), competitors.count == 2 else {
+            return nil
+        }
+        let hasHomeAway = competitors.allSatisfy { $0.homeAway != nil }
+        let homeIndex: Int
+        if hasHomeAway {
+            guard let index = competitors.firstIndex(where: { $0.homeAway?.lowercased() == "home" }) else {
+                return nil
+            }
+            homeIndex = index
+        } else {
+            homeIndex = 1
+        }
+        guard let home = makeCompetitor(competitors[homeIndex], league: league, isHome: true),
+            let away = makeCompetitor(competitors[1 - homeIndex], league: league, isHome: false)
+        else { return nil }
+        let title = nonEmpty(name) ?? "\(away.displayName) at \(home.displayName)"
+        return Game(
+            id: id, league: league, startDate: startDate, name: title,
+            shortName: nonEmpty(shortName) ?? title,
+            status: GameStatus(
+                state: GameState(espnState: state), shortDetail: shortDetail ?? "", detail: detail ?? ""),
+            away: away, home: home, broadcasts: broadcasts)
+    }
+
+    static func makeCompetitor(_ fields: ESPNCompetitorFields, league: League, isHome: Bool) -> Competitor? {
+        guard let teamID = nonEmpty(fields.id) else { return nil }
+        let displayName =
+            nonEmpty(fields.displayName) ?? nonEmpty(fields.name) ?? nonEmpty(fields.abbreviation) ?? ""
+        let shortName =
+            nonEmpty(fields.name) ?? nonEmpty(fields.shortDisplayName) ?? nonEmpty(fields.abbreviation)
+            ?? displayName
+        return Competitor(
+            key: TeamKey(leagueID: league.id, teamID: teamID), displayName: displayName, shortName: shortName,
+            abbreviation: nonEmpty(fields.abbreviation) ?? shortName, location: nonEmpty(fields.location),
+            colorHex: hex(fields.color), alternateColorHex: hex(fields.alternateColor),
+            logoURL: url(fields.logo), logoDarkURL: url(fields.logoDark), score: nonEmpty(fields.score),
+            isHome: isHome)
+    }
+
+    static func nonEmpty(_ string: String?) -> String? {
+        guard let string, !string.isEmpty else { return nil }
+        return string
+    }
+
+    private static func hex(_ string: String?) -> String? {
+        nonEmpty(string.map { $0.hasPrefix("#") ? String($0.dropFirst()) : $0 })
+    }
+
+    private static func url(_ string: String?) -> URL? {
+        nonEmpty(string).flatMap { URL(string: $0) }
+    }
+}

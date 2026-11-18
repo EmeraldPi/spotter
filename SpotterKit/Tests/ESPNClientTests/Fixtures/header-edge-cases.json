@@ -1,0 +1,335 @@
+{
+  "sports": [
+    {
+      "slug": "basketball",
+      "name": "Basketball",
+      "leagues": [
+        {
+          "slug": "nba",
+          "name": "National Basketball Association",
+          "abbreviation": "NBA",
+          "events": [
+            {
+              "id": "1001",
+              "date": "2026-11-18T00:00:00Z",
+              "name": "A at B",
+              "shortName": "A @ B",
+              "status": "pre",
+              "summary": "7:00 PM",
+              "competitors": [
+                {
+                  "id": "1",
+                  "homeAway": "away",
+                  "displayName": "Aaa Team",
+                  "name": "Aaa",
+                  "abbreviation": "AAA",
+                  "location": "Aaa"
+                },
+                {
+                  "id": "2",
+                  "homeAway": "home",
+                  "displayName": "Bbb Team",
+                  "name": "Bbb",
+                  "abbreviation": "BBB",
+                  "location": "Bbb"
+                }
+              ]
+            },
+            {
+              "id": "1002",
+              "date": "2026-11-18T00:00:00Z",
+              "name": "A at B",
+              "shortName": "A @ B",
+              "status": "pre",
+              "summary": "7:00 PM",
+              "competitors": [
+                {
+                  "id": "3",
+                  "homeAway": "away",
+                  "displayName": "Ccc Team",
+                  "name": "Ccc",
+                  "abbreviation": "CCC",
+                  "location": "Ccc",
+                  "color": "112233",
+                  "alternateColor": "445566",
+                  "score": "10",
+                  "logo": "https://a.espncdn.com/x.png",
+                  "logoDark": "https://a.espncdn.com/xd.png"
+                },
+                {
+                  "id": "4",
+                  "homeAway": "home",
+                  "displayName": "Ddd Team",
+                  "name": "Ddd",
+                  "abbreviation": "DDD",
+                  "location": "Ddd",
+                  "color": "112233",
+                  "alternateColor": "445566",
+                  "score": "10",
+                  "logo": "https://a.espncdn.com/x.png",
+                  "logoDark": "https://a.espncdn.com/xd.png"
+                }
+              ],
+              "broadcasts": null
+            },
+            {
+              "id": "1003",
+              "date": "2026-11-18T00:00:00Z",
+              "name": "A at B",
+              "shortName": "A @ B",
+              "status": "delayed",
+              "summary": "7:00 PM",
+              "competitors": [
+                {
+                  "id": "5",
+                  "homeAway": "away",
+                  "displayName": "Eee Team",
+                  "name": "Eee",
+                  "abbreviation": "EEE",
+                  "location": "Eee",
+                  "color": "112233",
+                  "alternateColor": "445566",
+                  "score": "10",
+                  "logo": "https://a.espncdn.com/x.png",
+                  "logoDark": "https://a.espncdn.com/xd.png"
+                },
+                {
+                  "id": "6",
+                  "homeAway": "home",
+                  "displayName": "Fff Team",
+                  "name": "Fff",
+                  "abbreviation": "FFF",
+                  "location": "Fff",
+                  "color": "112233",
+                  "alternateColor": "445566",
+                  "score": "10",
+                  "logo": "https://a.espncdn.com/x.png",
+                  "logoDark": "https://a.espncdn.com/xd.png"
+                }
+              ],
+              "fullStatus": {
+                "type": {
+                  "state": "delayed",
+                  "shortDetail": "Delayed",
+                  "detail": "Delayed by weather"
+                }
+              }
+            },
+            {
+              "id": "1004",
+              "date": "2026-11-18T00:00:00Z",
+              "name": "A at B",
+              "shortName": "A @ B",
+              "status": "pre",
+              "summary": "7:00 PM",
+              "competitors": [
+                {
+                  "id": "7",
+                  "homeAway": "away",
+                  "displayName": "Ggg Team",
+                  "name": "Ggg",
+                  "abbreviation": "GGG",
+                  "location": "Ggg",
+                  "color": "112233",
+                  "alternateColor": "445566",
+                  "score": "10",
+                  "logo": "https://a.espncdn.com/x.png",
+                  "logoDark": "https://a.espncdn.com/xd.png"
+                }
+              ]
+            },
+            {
+              "id": 1005,
+              "date": "2026-11-18T00:00:00Z",
+              "name": "A at B",
+              "shortName": "A @ B",
+              "status": "pre",
+              "summary": "7:00 PM",
+              "competitors": [
+                {
+                  "id": 8,
+                  "homeAway": "away",
+                  "displayName": "Hhh Team",
+                  "name": "Hhh",
+                  "abbreviation": "HHH",
+                  "location": "Hhh",
+                  "color": "112233",
+                  "alternateColor": "445566",
+                  "score": "10",
+                  "logo": "https://a.espncdn.com/x.png",
+                  "logoDark": "https://a.espncdn.com/xd.png"
+                },
+                {
+                  "id": 9,
+                  "homeAway": "home",
+                  "displayName": "Iii Team",
+                  "name": "Iii",
+                  "abbreviation": "III",
+                  "location": "Iii",
+                  "color": "112233",
+                  "alternateColor": "445566",
+                  "score": "10",
+                  "logo": "https://a.espncdn.com/x.png",
+                  "logoDark": "https://a.espncdn.com/xd.png"
+                }
+              ]
+            },
+            {
+              "id": "1006",
+              "date": "2026-11-18T01:00Z",
+              "name": "A at B",
+              "shortName": "A @ B",
+              "status": "pre",
+              "summary": "7:00 PM",
+              "competitors": [
+                {
+                  "id": "10",
+                  "homeAway": "away",
+                  "displayName": "Jjj Team",
+                  "name": "Jjj",
+                  "abbreviation": "JJJ",
+                  "location": "Jjj",
+                  "color": "112233",
+                  "alternateColor": "445566",
+                  "score": "10",
+                  "logo": "https://a.espncdn.com/x.png",
+                  "logoDark": "https://a.espncdn.com/xd.png"
+                },
+                {
+                  "id": "11",
+                  "homeAway": "home",
+                  "displayName": "Kkk Team",
+                  "name": "Kkk",
+                  "abbreviation": "KKK",
+                  "location": "Kkk",
+                  "color": "112233",
+                  "alternateColor": "445566",
+                  "score": "10",
+                  "logo": "https://a.espncdn.com/x.png",
+                  "logoDark": "https://a.espncdn.com/xd.png"
+                }
+              ]
+            },
+            {
+              "id": "1007",
+              "date": "2026-11-18T02:00:00Z",
+              "name": "First row",
+              "shortName": "A @ B",
+              "status": "pre",
+              "summary": "7:00 PM",
+              "competitors": [
+                {
+                  "id": "12",
+                  "homeAway": "away",
+                  "displayName": "Lll Team",
+                  "name": "Lll",
+                  "abbreviation": "LLL",
+                  "location": "Lll",
+                  "color": "112233",
+                  "alternateColor": "445566",
+                  "score": "10",
+                  "logo": "https://a.espncdn.com/x.png",
+                  "logoDark": "https://a.espncdn.com/xd.png"
+                },
+                {
+                  "id": "13",
+                  "homeAway": "home",
+                  "displayName": "Mmm Team",
+                  "name": "Mmm",
+                  "abbreviation": "MMM",
+                  "location": "Mmm",
+                  "color": "112233",
+                  "alternateColor": "445566",
+                  "score": "10",
+                  "logo": "https://a.espncdn.com/x.png",
+                  "logoDark": "https://a.espncdn.com/xd.png"
+                }
+              ]
+            },
+            {
+              "id": "1007",
+              "date": "2026-11-18T03:00:00Z",
+              "name": "Second row",
+              "shortName": "A @ B",
+              "status": "pre",
+              "summary": "7:00 PM",
+              "competitors": [
+                {
+                  "id": "14",
+                  "homeAway": "away",
+                  "displayName": "Nnn Team",
+                  "name": "Nnn",
+                  "abbreviation": "NNN",
+                  "location": "Nnn",
+                  "color": "112233",
+                  "alternateColor": "445566",
+                  "score": "10",
+                  "logo": "https://a.espncdn.com/x.png",
+                  "logoDark": "https://a.espncdn.com/xd.png"
+                },
+                {
+                  "id": "15",
+                  "homeAway": "home",
+                  "displayName": "Ooo Team",
+                  "name": "Ooo",
+                  "abbreviation": "OOO",
+                  "location": "Ooo",
+                  "color": "112233",
+                  "alternateColor": "445566",
+                  "score": "10",
+                  "logo": "https://a.espncdn.com/x.png",
+                  "logoDark": "https://a.espncdn.com/xd.png"
+                }
+              ]
+            },
+            {
+              "id": "1008",
+              "date": "2026-11-18T02:30:00Z",
+              "name": "A at B",
+              "shortName": "A @ B",
+              "status": "pre",
+              "summary": "7:00 PM",
+              "competitors": [
+                {
+                  "id": "16",
+                  "homeAway": "away",
+                  "displayName": "Ppp Team",
+                  "name": "Ppp",
+                  "abbreviation": "PPP",
+                  "location": "Ppp",
+                  "color": "112233",
+                  "alternateColor": "445566",
+                  "score": "10",
+                  "logo": "https://a.espncdn.com/x.png",
+                  "logoDark": "https://a.espncdn.com/xd.png"
+                },
+                {
+                  "id": "17",
+                  "homeAway": "home",
+                  "displayName": "Qqq Team",
+                  "name": "Qqq",
+                  "abbreviation": "QQQ",
+                  "location": "Qqq",
+                  "color": "112233",
+                  "alternateColor": "445566",
+                  "score": "10",
+                  "logo": "https://a.espncdn.com/x.png",
+                  "logoDark": "https://a.espncdn.com/xd.png"
+                }
+              ],
+              "broadcasts": [
+                {
+                  "type": "Web",
+                  "name": "Some Web Stream",
+                  "shortName": "SWS",
+                  "isNational": true,
+                  "priority": 1
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

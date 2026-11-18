@@ -1,0 +1,913 @@
+{
+    "sports": [
+        {
+            "id": "600",
+            "uid": "s:600",
+            "guid": "119cfa41-71d4-39bf-a790-6273a52b0259",
+            "name": "Soccer",
+            "slug": "soccer",
+            "leagues": [
+                {
+                    "id": "19267",
+                    "uid": "s:600~l:19267",
+                    "name": "Concacaf Nations League",
+                    "abbreviation": "Concacaf Nations League",
+                    "shortName": "Concacaf Nations League",
+                    "slug": "concacaf.nations.league",
+                    "tag": "concacaf.nations.league",
+                    "isTournament": true,
+                    "events": [
+                        {
+                            "id": "401929763",
+                            "uid": "s:600~l:19267~e:401929763~c:401929763",
+                            "guid": "f8d5d2cf-f899-3296-ae2d-19a981b4d39b",
+                            "date": "2026-11-18T02:30:00Z",
+                            "timeValid": true,
+                            "recent": true,
+                            "name": "2026-27 Concacaf Nations League",
+                            "shortName": "2026-27 Concacaf Nations League",
+                            "gamecastAvailable": true,
+                            "playByPlayAvailable": true,
+                            "commentaryAvailable": true,
+                            "wallclockAvailable": true,
+                            "fauxcastAvailable": false,
+                            "onWatch": false,
+                            "competitionId": "401929763",
+                            "location": "Estadio BBVA",
+                            "season": 2026,
+                            "seasonStartDate": "2026-07-01T04:00:00Z",
+                            "seasonEndDate": "2026-12-01T04:59:00Z",
+                            "seasonType": "2",
+                            "playoff": false,
+                            "seasonTypeHasGroups": false,
+                            "group": {
+                                "groupId": "2",
+                                "name": "Quarterfinals",
+                                "abbreviation": "Quarterfinals",
+                                "shortName": "Quarterfinals"
+                            },
+                            "altGameNote": "Concacaf Nations League, Quarterfinals - 2nd Leg",
+                            "leg": {
+                                "text": "2nd Leg",
+                                "value": 2,
+                                "displayValue": "2nd Leg"
+                            },
+                            "link": "https://www.espn.com/soccer/match/_/gameId/401929763",
+                            "status": "in",
+                            "summary": "90'+1'",
+                            "period": 2,
+                            "clock": "90'+1'",
+                            "addedClock": 60.0,
+                            "note": "2nd Leg - Tied on aggregate",
+                            "fullStatus": {
+                                "clock": 5400.0,
+                                "addedClock": 60.0,
+                                "displayClock": "90'+1'",
+                                "period": 2,
+                                "displayPeriod": "2nd",
+                                "type": {
+                                    "id": "26",
+                                    "name": "STATUS_SECOND_HALF",
+                                    "state": "in",
+                                    "completed": false,
+                                    "description": "Second Half",
+                                    "detail": "90'+1'",
+                                    "shortDetail": "90'+1'"
+                                }
+                            },
+                            "competitors": [
+                                {
+                                    "id": "1038",
+                                    "guid": "852d7575-6653-80e5-627f-83735542a41c",
+                                    "uid": "s:600~t:1038",
+                                    "type": "team",
+                                    "order": 1,
+                                    "homeAway": "away",
+                                    "winner": false,
+                                    "form": "WDWLW",
+                                    "displayName": "Jamaica",
+                                    "name": "Jamaica",
+                                    "abbreviation": "JAM",
+                                    "location": "Jamaica",
+                                    "color": "348b42",
+                                    "alternateColor": "f9e032",
+                                    "score": "0",
+                                    "isNational": true,
+                                    "uniform": {
+                                        "type": "home",
+                                        "color": "ffd660"
+                                    },
+                                    "record": "0-0",
+                                    "aggregateScore": 3.0,
+                                    "logo": "https://a.espncdn.com/i/teamlogos/countries/500/jam.png",
+                                    "logoDark": "https://a.espncdn.com/i/teamlogos/countries/500-dark/jam.png",
+                                    "goalieSummary": [
+                                        {
+                                            "displayValue": "1 GA, 2 SV",
+                                            "athlete": {
+                                                "id": "255294",
+                                                "displayName": "Jahmali Waite",
+                                                "shortName": "J. Waite",
+                                                "fullName": "Jahmali Waite",
+                                                "lastName": "Waite",
+                                                "jersey": "23",
+                                                "team": {
+                                                    "id": "1038"
+                                                },
+                                                "position": "G"
+                                            }
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "203",
+                                    "guid": "9e213fae-5b9d-d331-8b4b-33abdaf57b4f",
+                                    "uid": "s:600~t:203",
+                                    "type": "team",
+                                    "order": 0,
+                                    "homeAway": "home",
+                                    "winner": false,
+                                    "form": "LLLDD",
+                                    "displayName": "Mexico",
+                                    "name": "Mexico",
+                                    "abbreviation": "MEX",
+                                    "location": "Mexico",
+                                    "color": "006847",
+                                    "alternateColor": "000000",
+                                    "score": "1",
+                                    "isNational": true,
+                                    "uniform": {
+                                        "type": "home",
+                                        "color": "076948",
+                                        "alternateColor": "ffffff"
+                                    },
+                                    "record": "0-0",
+                                    "aggregateScore": 3.0,
+                                    "logo": "https://a.espncdn.com/i/teamlogos/countries/500/mex.png",
+                                    "logoDark": "https://a.espncdn.com/i/teamlogos/countries/500-dark/mex.png",
+                                    "goalieSummary": [
+                                        {
+                                            "displayValue": "0 GA, 0 SV",
+                                            "athlete": {
+                                                "id": "290899",
+                                                "displayName": "Raúl Rangel",
+                                                "shortName": "R. Rangel",
+                                                "fullName": "Raúl Rangel",
+                                                "lastName": "Rangel",
+                                                "jersey": "1",
+                                                "team": {
+                                                    "id": "203"
+                                                },
+                                                "position": "G"
+                                            }
+                                        }
+                                    ],
+                                    "scoringSummary": [
+                                        {
+                                            "displayValue": "1 G",
+                                            "athlete": {
+                                                "id": "117977",
+                                                "displayName": "Jesús Corona",
+                                                "shortName": "J. Corona",
+                                                "fullName": "Jesús Corona",
+                                                "jersey": "17",
+                                                "team": {
+                                                    "id": "203"
+                                                },
+                                                "position": "LF"
+                                            }
+                                        }
+                                    ]
+                                }
+                            ],
+                            "neutralSite": false,
+                            "conferenceCompetition": false,
+                            "pccEventId": "401929763",
+                            "onDisneyNetwork": false
+                        },
+                        {
+                            "id": "401929703",
+                            "uid": "s:600~l:19267~e:401929703~c:401929703",
+                            "guid": "7fe06f73-382d-3f35-a0a0-1440a51dc9b6",
+                            "date": "2026-11-18T03:00:00Z",
+                            "timeValid": true,
+                            "recent": true,
+                            "name": "2026-27 Concacaf Nations League",
+                            "shortName": "2026-27 Concacaf Nations League",
+                            "gamecastAvailable": true,
+                            "playByPlayAvailable": true,
+                            "commentaryAvailable": true,
+                            "wallclockAvailable": true,
+                            "fauxcastAvailable": false,
+                            "onWatch": false,
+                            "competitionId": "401929703",
+                            "location": "Estadio Nacional de Fútbol",
+                            "season": 2026,
+                            "seasonStartDate": "2026-07-01T04:00:00Z",
+                            "seasonEndDate": "2026-12-01T04:59:00Z",
+                            "seasonType": "3",
+                            "playoff": true,
+                            "seasonTypeHasGroups": false,
+                            "group": {
+                                "groupId": "3",
+                                "name": "Gold Cup Play-In Prelims",
+                                "abbreviation": "Gold Cup Play-In Prelims",
+                                "shortName": "Gold Cup Play-In Prelims"
+                            },
+                            "altGameNote": "Concacaf Nations League, Gold Cup Play-In Prelims - 2nd Leg",
+                            "leg": {
+                                "text": "2nd Leg",
+                                "value": 2,
+                                "displayValue": "2nd Leg"
+                            },
+                            "link": "https://www.espn.com/soccer/match/_/gameId/401929703",
+                            "status": "in",
+                            "summary": "57'",
+                            "period": 2,
+                            "clock": "57'",
+                            "addedClock": 0.0,
+                            "note": "2nd Leg - Nicaragua lead 3-1 on aggregate",
+                            "broadcasts": [
+                                {
+                                    "typeId": 1,
+                                    "priority": 1,
+                                    "type": "TV",
+                                    "isNational": true,
+                                    "broadcasterId": 661,
+                                    "broadcastId": 661,
+                                    "name": "Fox Sports 1",
+                                    "shortName": "FS1",
+                                    "callLetters": "FS1",
+                                    "lang": "en",
+                                    "region": "us",
+                                    "slug": ""
+                                }
+                            ],
+                            "broadcast": "FS1",
+                            "fullStatus": {
+                                "clock": 3420.0,
+                                "addedClock": 0.0,
+                                "displayClock": "57'",
+                                "period": 2,
+                                "displayPeriod": "2nd",
+                                "type": {
+                                    "id": "2",
+                                    "name": "STATUS_IN_PROGRESS",
+                                    "state": "in",
+                                    "completed": false,
+                                    "description": "In Progress",
+                                    "detail": "57'",
+                                    "shortDetail": "57'"
+                                }
+                            },
+                            "competitors": [
+                                {
+                                    "id": "2655",
+                                    "guid": "65840cde-b7c9-d9a4-4a1e-665fb5f9158e",
+                                    "uid": "s:600~t:2655",
+                                    "type": "team",
+                                    "order": 1,
+                                    "homeAway": "away",
+                                    "winner": false,
+                                    "form": "LWWWW",
+                                    "displayName": "Montserrat",
+                                    "name": "Montserrat",
+                                    "abbreviation": "MSR",
+                                    "location": "Montserrat",
+                                    "color": "012169",
+                                    "alternateColor": "C8102E",
+                                    "score": "0",
+                                    "isNational": true,
+                                    "uniform": {
+                                        "type": "away",
+                                        "color": "ff0000"
+                                    },
+                                    "record": "0-0",
+                                    "aggregateScore": 1.0,
+                                    "logo": "https://a.espncdn.com/i/teamlogos/countries/500/msr.png",
+                                    "logoDark": "https://a.espncdn.com/i/teamlogos/countries/500-dark/msr.png",
+                                    "goalieSummary": [
+                                        {
+                                            "displayValue": "1 GA, 2 SV",
+                                            "athlete": {
+                                                "id": "385116",
+                                                "displayName": "Trent Carter-Rodgers",
+                                                "shortName": "T. Carter-Rodgers",
+                                                "fullName": "Trent Carter-Rodgers",
+                                                "lastName": "Carter-Rodgers",
+                                                "jersey": "1",
+                                                "team": {
+                                                    "id": "2655"
+                                                },
+                                                "position": "G"
+                                            }
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "2658",
+                                    "guid": "642b43e3-d825-cf55-0c35-812aa7ade7db",
+                                    "uid": "s:600~t:2658",
+                                    "type": "team",
+                                    "order": 0,
+                                    "homeAway": "home",
+                                    "winner": false,
+                                    "form": "WLLLL",
+                                    "displayName": "Nicaragua",
+                                    "name": "Nicaragua",
+                                    "abbreviation": "NCA",
+                                    "location": "Nicaragua",
+                                    "color": "333ebd",
+                                    "alternateColor": "000000",
+                                    "score": "1",
+                                    "isNational": true,
+                                    "uniform": {
+                                        "type": "home",
+                                        "color": "ffffff"
+                                    },
+                                    "record": "0-0",
+                                    "aggregateScore": 3.0,
+                                    "logo": "https://a.espncdn.com/i/teamlogos/countries/500/nca.png",
+                                    "logoDark": "https://a.espncdn.com/i/teamlogos/countries/500-dark/nca.png",
+                                    "goalieSummary": [
+                                        {
+                                            "displayValue": "0 GA, 1 SV",
+                                            "athlete": {
+                                                "id": "258344",
+                                                "displayName": "Brandón Mayorga",
+                                                "shortName": "B. Mayorga",
+                                                "fullName": "Brandón Mayorga",
+                                                "lastName": "Mayorga",
+                                                "jersey": "1",
+                                                "team": {
+                                                    "id": "2658"
+                                                },
+                                                "position": "G"
+                                            }
+                                        }
+                                    ],
+                                    "scoringSummary": [
+                                        {
+                                            "displayValue": "1 G",
+                                            "athlete": {
+                                                "id": "328474",
+                                                "displayName": "Widman Talavera",
+                                                "shortName": "W. Talavera",
+                                                "fullName": "Widman Talavera",
+                                                "jersey": "20",
+                                                "team": {
+                                                    "id": "2658"
+                                                },
+                                                "position": "AM"
+                                            }
+                                        }
+                                    ]
+                                }
+                            ],
+                            "neutralSite": false,
+                            "conferenceCompetition": false,
+                            "pccEventId": "401929703",
+                            "onDisneyNetwork": false
+                        }
+                    ]
+                },
+                {
+                    "id": "2395",
+                    "uid": "s:600~l:2395",
+                    "name": "UEFA Nations League",
+                    "abbreviation": "UEFA Nations League",
+                    "shortName": "UEFA Nations League",
+                    "slug": "uefa.nations",
+                    "tag": "uefa.nations",
+                    "isTournament": true,
+                    "events": [
+                        {
+                            "id": "401861196",
+                            "uid": "s:600~l:2395~e:401861196~c:401861196",
+                            "guid": "b8d1847b-1401-310a-ad53-fc8107933f9f",
+                            "date": "2026-11-17T19:45:00Z",
+                            "timeValid": true,
+                            "recent": false,
+                            "name": "2026-27 UEFA Nations League",
+                            "shortName": "2026-27 UEFA Nations League",
+                            "gamecastAvailable": true,
+                            "playByPlayAvailable": true,
+                            "commentaryAvailable": true,
+                            "wallclockAvailable": true,
+                            "fauxcastAvailable": false,
+                            "onWatch": false,
+                            "competitionId": "401861196",
+                            "location": "Bilino Polje Stadium",
+                            "season": 2026,
+                            "seasonStartDate": "2026-06-01T04:00:00Z",
+                            "seasonEndDate": "2026-11-19T04:59:00Z",
+                            "seasonType": "1",
+                            "playoff": false,
+                            "seasonTypeHasGroups": true,
+                            "group": {
+                                "groupId": "1",
+                                "name": "Group B4",
+                                "abbreviation": "Group B4",
+                                "shortName": "Group B4"
+                            },
+                            "altGameNote": "UEFA Nations League, Group B4",
+                            "link": "https://www.espn.com/soccer/match/_/gameId/401861196/romania-bosnia-herzegovina",
+                            "status": "post",
+                            "summary": "FT",
+                            "period": 2,
+                            "clock": "90'+6'",
+                            "addedClock": 360.0,
+                            "fullStatus": {
+                                "clock": 5400.0,
+                                "addedClock": 360.0,
+                                "displayClock": "90'+6'",
+                                "period": 2,
+                                "displayPeriod": "2nd",
+                                "type": {
+                                    "id": "28",
+                                    "name": "STATUS_FULL_TIME",
+                                    "state": "post",
+                                    "completed": true,
+                                    "description": "Full Time",
+                                    "detail": "FT",
+                                    "shortDetail": "FT"
+                                }
+                            },
+                            "competitors": [
+                                {
+                                    "id": "473",
+                                    "guid": "878c1326-c43e-bd15-d2eb-e5dbb1cc4cda",
+                                    "uid": "s:600~t:473",
+                                    "type": "team",
+                                    "order": 1,
+                                    "homeAway": "away",
+                                    "winner": false,
+                                    "advance": false,
+                                    "form": "LWLLL",
+                                    "displayName": "Romania",
+                                    "name": "Romania",
+                                    "abbreviation": "ROU",
+                                    "location": "Romania",
+                                    "color": "fcd116",
+                                    "alternateColor": "ce1126",
+                                    "score": "1",
+                                    "isNational": true,
+                                    "uniform": {
+                                        "type": "home",
+                                        "color": "ffff00"
+                                    },
+                                    "record": "1-0-5, 3 pts",
+                                    "group": "8",
+                                    "logo": "https://a.espncdn.com/i/teamlogos/countries/500/rom.png",
+                                    "logoDark": "https://a.espncdn.com/i/teamlogos/countries/500-dark/rom.png",
+                                    "goalieSummary": [
+                                        {
+                                            "displayValue": "2 GA, 4 SV",
+                                            "athlete": {
+                                                "id": "303833",
+                                                "displayName": "Otto Hindrich",
+                                                "shortName": "O. Hindrich",
+                                                "fullName": "Otto Hindrich",
+                                                "lastName": "Hindrich",
+                                                "jersey": "12",
+                                                "team": {
+                                                    "id": "473"
+                                                },
+                                                "position": "G"
+                                            }
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "452",
+                                    "guid": "abbea89c-2330-e78a-7e12-11490d6d7b49",
+                                    "uid": "s:600~t:452",
+                                    "type": "team",
+                                    "order": 0,
+                                    "homeAway": "home",
+                                    "winner": true,
+                                    "advance": true,
+                                    "form": "WLWDW",
+                                    "displayName": "Bosnia-Herzegovina",
+                                    "name": "Bosnia-Herz",
+                                    "abbreviation": "BIH",
+                                    "location": "Bosnia-Herzegovina",
+                                    "color": "112855",
+                                    "alternateColor": "ffffff",
+                                    "score": "2",
+                                    "isNational": true,
+                                    "uniform": {
+                                        "type": "home",
+                                        "color": "022c6c"
+                                    },
+                                    "record": "3-2-1, 11 pts",
+                                    "group": "8",
+                                    "logo": "https://a.espncdn.com/i/teamlogos/countries/500/bih.png",
+                                    "logoDark": "https://a.espncdn.com/i/teamlogos/countries/500-dark/bih.png",
+                                    "goalieSummary": [
+                                        {
+                                            "displayValue": "1 GA, 5 SV",
+                                            "athlete": {
+                                                "id": "258757",
+                                                "displayName": "Martin Zlomislic",
+                                                "shortName": "M. Zlomislic",
+                                                "fullName": "Martin Zlomislic",
+                                                "lastName": "Zlomislic",
+                                                "jersey": "22",
+                                                "team": {
+                                                    "id": "452"
+                                                },
+                                                "position": "G"
+                                            }
+                                        }
+                                    ]
+                                }
+                            ],
+                            "neutralSite": false,
+                            "conferenceCompetition": false,
+                            "pccEventId": "401861196",
+                            "onDisneyNetwork": false
+                        },
+                        {
+                            "id": "401861194",
+                            "uid": "s:600~l:2395~e:401861194~c:401861194",
+                            "guid": "1302116f-c09f-35ff-8dc8-e7770d908c77",
+                            "date": "2026-11-17T19:45:00Z",
+                            "timeValid": true,
+                            "recent": false,
+                            "name": "2026-27 UEFA Nations League",
+                            "shortName": "2026-27 UEFA Nations League",
+                            "gamecastAvailable": true,
+                            "playByPlayAvailable": true,
+                            "commentaryAvailable": true,
+                            "wallclockAvailable": true,
+                            "fauxcastAvailable": false,
+                            "onWatch": false,
+                            "competitionId": "401861194",
+                            "location": "Parken Stadium",
+                            "season": 2026,
+                            "seasonStartDate": "2026-06-01T04:00:00Z",
+                            "seasonEndDate": "2026-11-19T04:59:00Z",
+                            "seasonType": "1",
+                            "playoff": false,
+                            "seasonTypeHasGroups": true,
+                            "group": {
+                                "groupId": "1",
+                                "name": "Group A4",
+                                "abbreviation": "Group A4",
+                                "shortName": "Group A4"
+                            },
+                            "altGameNote": "UEFA Nations League, Group A4",
+                            "link": "https://www.espn.com/soccer/match/_/gameId/401861194/norway-denmark",
+                            "status": "post",
+                            "summary": "FT",
+                            "period": 2,
+                            "clock": "90'+9'",
+                            "addedClock": 540.0,
+                            "broadcasts": [
+                                {
+                                    "typeId": 1,
+                                    "priority": 1,
+                                    "type": "TV",
+                                    "isNational": true,
+                                    "broadcasterId": 661,
+                                    "broadcastId": 661,
+                                    "name": "Fox Sports 1",
+                                    "shortName": "FS1",
+                                    "callLetters": "FS1",
+                                    "lang": "en",
+                                    "region": "us",
+                                    "slug": ""
+                                }
+                            ],
+                            "broadcast": "FS1",
+                            "fullStatus": {
+                                "clock": 5400.0,
+                                "addedClock": 540.0,
+                                "displayClock": "90'+9'",
+                                "period": 2,
+                                "displayPeriod": "2nd",
+                                "type": {
+                                    "id": "28",
+                                    "name": "STATUS_FULL_TIME",
+                                    "state": "post",
+                                    "completed": true,
+                                    "description": "Full Time",
+                                    "detail": "FT",
+                                    "shortDetail": "FT"
+                                }
+                            },
+                            "competitors": [
+                                {
+                                    "id": "464",
+                                    "guid": "2fceb68b-55e5-2028-6ca3-42869377b23e",
+                                    "uid": "s:600~t:464",
+                                    "type": "team",
+                                    "order": 1,
+                                    "homeAway": "away",
+                                    "winner": true,
+                                    "advance": true,
+                                    "form": "WWLLL",
+                                    "displayName": "Norway",
+                                    "name": "Norway",
+                                    "abbreviation": "NOR",
+                                    "location": "Norway",
+                                    "color": "C8102E",
+                                    "alternateColor": "C8102E",
+                                    "score": "3",
+                                    "isNational": true,
+                                    "uniform": {
+                                        "type": "third",
+                                        "color": "ffffff"
+                                    },
+                                    "record": "3-0-3, 9 pts",
+                                    "group": "4",
+                                    "logo": "https://a.espncdn.com/i/teamlogos/countries/500/nor.png",
+                                    "logoDark": "https://a.espncdn.com/i/teamlogos/countries/500-dark/nor.png",
+                                    "goalieSummary": [
+                                        {
+                                            "displayValue": "2 GA, 2 SV",
+                                            "athlete": {
+                                                "id": "193610",
+                                                "displayName": "Ørjan Nyland",
+                                                "shortName": "Ø. Nyland",
+                                                "fullName": "Ørjan Nyland",
+                                                "lastName": "Nyland",
+                                                "jersey": "1",
+                                                "team": {
+                                                    "id": "464"
+                                                },
+                                                "position": "G"
+                                            }
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "479",
+                                    "guid": "23dd2d21-d64c-2f6e-92e8-bf5e6ea92048",
+                                    "uid": "s:600~t:479",
+                                    "type": "team",
+                                    "order": 0,
+                                    "homeAway": "home",
+                                    "winner": false,
+                                    "advance": false,
+                                    "form": "LWWLW",
+                                    "displayName": "Denmark",
+                                    "name": "Denmark",
+                                    "abbreviation": "DEN",
+                                    "location": "Denmark",
+                                    "color": "d02a3e",
+                                    "alternateColor": "ffffff",
+                                    "score": "2",
+                                    "isNational": true,
+                                    "uniform": {
+                                        "type": "fourth",
+                                        "color": "000000",
+                                        "alternateColor": "a72e30"
+                                    },
+                                    "record": "3-0-3, 9 pts",
+                                    "group": "4",
+                                    "logo": "https://a.espncdn.com/i/teamlogos/countries/500/den.png",
+                                    "logoDark": "https://a.espncdn.com/i/teamlogos/countries/500-dark/den.png",
+                                    "goalieSummary": [
+                                        {
+                                            "displayValue": "3 GA, 3 SV",
+                                            "athlete": {
+                                                "id": "281564",
+                                                "displayName": "Mads Hermansen",
+                                                "shortName": "M. Hermansen",
+                                                "fullName": "Mads Hermansen",
+                                                "lastName": "Hermansen",
+                                                "jersey": "16",
+                                                "team": {
+                                                    "id": "479"
+                                                },
+                                                "position": "G"
+                                            }
+                                        }
+                                    ]
+                                }
+                            ],
+                            "neutralSite": false,
+                            "conferenceCompetition": false,
+                            "pccEventId": "401861194",
+                            "onDisneyNetwork": false
+                        }
+                    ]
+                },
+                {
+                    "id": "3922",
+                    "uid": "s:600~l:3922",
+                    "name": "International Friendly",
+                    "abbreviation": "Men's International Friendly",
+                    "shortName": "Men's International Friendly",
+                    "slug": "fifa.friendly",
+                    "tag": "fifa.friendly",
+                    "isTournament": false,
+                    "events": [
+                        {
+                            "id": "401933879",
+                            "uid": "s:600~l:3922~e:401933879~c:401933879",
+                            "guid": "a1f86727-2cc6-34bc-8bb0-1a7533fb54b6",
+                            "date": "2026-11-17T05:30:00Z",
+                            "timeValid": true,
+                            "recent": false,
+                            "name": "2026 International Friendly",
+                            "shortName": "2026 International Friendly",
+                            "gamecastAvailable": true,
+                            "playByPlayAvailable": true,
+                            "commentaryAvailable": false,
+                            "wallclockAvailable": false,
+                            "fauxcastAvailable": false,
+                            "onWatch": false,
+                            "competitionId": "401933879",
+                            "location": "Stade Louis Ganivet",
+                            "season": 2026,
+                            "seasonStartDate": "2026-01-01T05:00:00Z",
+                            "seasonEndDate": "2027-01-01T04:59:00Z",
+                            "seasonType": "1",
+                            "playoff": false,
+                            "seasonTypeHasGroups": false,
+                            "group": {
+                                "groupId": "1",
+                                "name": "2026 International Friendly",
+                                "abbreviation": "2026 Int. Friendly",
+                                "shortName": "2026 Int. Friendly"
+                            },
+                            "altGameNote": "Men's International Friendly",
+                            "link": "https://www.espn.com/soccer/match/_/gameId/401933879/cook-islands-tahiti",
+                            "status": "post",
+                            "summary": "FT",
+                            "period": 2,
+                            "clock": "90'",
+                            "addedClock": 0.0,
+                            "fullStatus": {
+                                "clock": 5400.0,
+                                "addedClock": 0.0,
+                                "displayClock": "90'",
+                                "period": 2,
+                                "displayPeriod": "2nd",
+                                "type": {
+                                    "id": "28",
+                                    "name": "STATUS_FULL_TIME",
+                                    "state": "post",
+                                    "completed": true,
+                                    "description": "Full Time",
+                                    "detail": "FT",
+                                    "shortDetail": "FT"
+                                }
+                            },
+                            "competitors": [
+                                {
+                                    "id": "4884",
+                                    "guid": "cf4e64c1-4f72-2d56-769a-2c0c32bcf8a2",
+                                    "uid": "s:600~t:4884",
+                                    "type": "team",
+                                    "order": 1,
+                                    "homeAway": "away",
+                                    "winner": false,
+                                    "form": "DLWLL",
+                                    "displayName": "Cook Islands",
+                                    "name": "Cook Isl",
+                                    "abbreviation": "COK",
+                                    "location": "Cook Islands",
+                                    "color": "00205B",
+                                    "alternateColor": "EF3340",
+                                    "score": "3",
+                                    "isNational": true,
+                                    "record": "0-0",
+                                    "logo": "https://a.espncdn.com/i/teamlogos/countries/500/cok.png",
+                                    "logoDark": "https://a.espncdn.com/i/teamlogos/countries/500-dark/cok.png"
+                                },
+                                {
+                                    "id": "4863",
+                                    "guid": "db5423f9-6057-37b5-027a-fb4b6c0c5a7c",
+                                    "uid": "s:600~t:4863",
+                                    "type": "team",
+                                    "order": 0,
+                                    "homeAway": "home",
+                                    "winner": false,
+                                    "form": "DWLWL",
+                                    "displayName": "Tahiti",
+                                    "name": "Tahiti",
+                                    "abbreviation": "TAH",
+                                    "location": "Tahiti",
+                                    "score": "3",
+                                    "isNational": true,
+                                    "record": "0-0",
+                                    "logo": "https://a.espncdn.com/i/teamlogos/countries/500/tah.png",
+                                    "logoDark": "https://a.espncdn.com/i/teamlogos/countries/500-dark/tah.png"
+                                }
+                            ],
+                            "neutralSite": false,
+                            "conferenceCompetition": false,
+                            "pccEventId": "401933879",
+                            "onDisneyNetwork": false
+                        },
+                        {
+                            "id": "401930237",
+                            "uid": "s:600~l:3922~e:401930237~c:401930237",
+                            "guid": "4a6d0896-510f-36b8-a199-eceace3db859",
+                            "date": "2026-11-17T06:00:00Z",
+                            "timeValid": true,
+                            "recent": false,
+                            "name": "2026 International Friendly",
+                            "shortName": "2026 International Friendly",
+                            "gamecastAvailable": true,
+                            "playByPlayAvailable": true,
+                            "commentaryAvailable": false,
+                            "wallclockAvailable": false,
+                            "fauxcastAvailable": false,
+                            "onWatch": false,
+                            "competitionId": "401930237",
+                            "location": "Zhaoqing New District Sports Cen",
+                            "season": 2026,
+                            "seasonStartDate": "2026-01-01T05:00:00Z",
+                            "seasonEndDate": "2027-01-01T04:59:00Z",
+                            "seasonType": "1",
+                            "playoff": false,
+                            "seasonTypeHasGroups": false,
+                            "group": {
+                                "groupId": "1",
+                                "name": "2026 International Friendly",
+                                "abbreviation": "2026 Int. Friendly",
+                                "shortName": "2026 Int. Friendly"
+                            },
+                            "altGameNote": "Men's International Friendly",
+                            "link": "https://www.espn.com/soccer/match/_/gameId/401930237/yemen-malaysia",
+                            "status": "post",
+                            "summary": "FT",
+                            "period": 2,
+                            "clock": "90'",
+                            "addedClock": 0.0,
+                            "fullStatus": {
+                                "clock": 5400.0,
+                                "addedClock": 0.0,
+                                "displayClock": "90'",
+                                "period": 2,
+                                "displayPeriod": "2nd",
+                                "type": {
+                                    "id": "28",
+                                    "name": "STATUS_FULL_TIME",
+                                    "state": "post",
+                                    "completed": true,
+                                    "description": "Full Time",
+                                    "detail": "FT",
+                                    "shortDetail": "FT"
+                                }
+                            },
+                            "competitors": [
+                                {
+                                    "id": "6014",
+                                    "guid": "172e1779-0392-6781-adfb-5501a1843c79",
+                                    "uid": "s:600~t:6014",
+                                    "type": "team",
+                                    "order": 1,
+                                    "homeAway": "away",
+                                    "winner": false,
+                                    "form": "LLWLL",
+                                    "displayName": "Yemen",
+                                    "name": "Yemen",
+                                    "abbreviation": "YEM",
+                                    "location": "Yemen",
+                                    "color": "CE1126",
+                                    "alternateColor": "000000",
+                                    "score": "1",
+                                    "isNational": true,
+                                    "record": "0-0",
+                                    "logo": "https://a.espncdn.com/i/teamlogos/countries/500/yem.png",
+                                    "logoDark": "https://a.espncdn.com/i/teamlogos/countries/500-dark/yem.png"
+                                },
+                                {
+                                    "id": "2405",
+                                    "guid": "8369cae4-cf48-c1ea-e5e8-f8a2a7b056ea",
+                                    "uid": "s:600~t:2405",
+                                    "type": "team",
+                                    "order": 0,
+                                    "homeAway": "home",
+                                    "winner": true,
+                                    "form": "WLLLW",
+                                    "displayName": "Malaysia",
+                                    "name": "Malaysia",
+                                    "abbreviation": "MAS",
+                                    "location": "Malaysia",
+                                    "color": "ffd933",
+                                    "alternateColor": "23449c",
+                                    "score": "2",
+                                    "isNational": true,
+                                    "record": "0-0",
+                                    "logo": "https://a.espncdn.com/i/teamlogos/countries/500/mas.png",
+                                    "logoDark": "https://a.espncdn.com/i/teamlogos/countries/500-dark/mas.png"
+                                }
+                            ],
+                            "neutralSite": false,
+                            "conferenceCompetition": false,
+                            "pccEventId": "401930237",
+                            "onDisneyNetwork": false
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}

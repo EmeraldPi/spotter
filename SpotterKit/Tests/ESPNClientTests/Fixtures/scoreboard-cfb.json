@@ -1,0 +1,907 @@
+{
+    "leagues": [
+        {
+            "id": "23",
+            "uid": "s:20~l:23",
+            "name": "NCAA - Football",
+            "abbreviation": "NCAAF",
+            "midsizeName": "NCAA Football",
+            "slug": "college-football",
+            "season": {
+                "year": 2026,
+                "startDate": "2026-02-01T08:00Z",
+                "endDate": "2027-01-28T07:59Z",
+                "displayName": "2026",
+                "type": {
+                    "id": "2",
+                    "type": 2,
+                    "name": "Regular Season",
+                    "abbreviation": "reg"
+                }
+            },
+            "calendarType": "list",
+            "calendarIsWhitelist": true,
+            "calendarStartDate": "2026-02-01T08:00Z",
+            "calendarEndDate": "2027-01-28T07:59Z"
+        }
+    ],
+    "events": [
+        {
+            "id": "401856866",
+            "uid": "s:20~l:23~e:401856866",
+            "date": "2026-11-21T17:00Z",
+            "name": "BYU Cougars at Kansas Jayhawks",
+            "shortName": "BYU @ KU",
+            "season": {
+                "year": 2026,
+                "type": 2,
+                "slug": "regular-season"
+            },
+            "week": {
+                "number": 12
+            },
+            "competitions": [
+                {
+                    "id": "401856866",
+                    "uid": "s:20~l:23~e:401856866~c:401856866",
+                    "date": "2026-11-21T17:00Z",
+                    "type": {
+                        "id": "1",
+                        "abbreviation": "STD"
+                    },
+                    "timeValid": true,
+                    "dateValid": true,
+                    "neutralSite": false,
+                    "conferenceCompetition": true,
+                    "playByPlayAvailable": false,
+                    "recent": false,
+                    "competitors": [
+                        {
+                            "id": "2305",
+                            "uid": "s:20~l:23~t:2305",
+                            "type": "team",
+                            "order": 0,
+                            "homeAway": "home",
+                            "team": {
+                                "id": "2305",
+                                "uid": "s:20~l:23~t:2305",
+                                "location": "Kansas",
+                                "name": "Jayhawks",
+                                "abbreviation": "KU",
+                                "displayName": "Kansas Jayhawks",
+                                "shortDisplayName": "Kansas",
+                                "color": "0051ba",
+                                "alternateColor": "e8000d",
+                                "isActive": true,
+                                "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/2305.png",
+                                "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2305.png",
+                                "conferenceId": "4"
+                            },
+                            "score": "0",
+                            "curatedRank": {
+                                "current": 99
+                            },
+                            "statistics": []
+                        },
+                        {
+                            "id": "252",
+                            "uid": "s:20~l:23~t:252",
+                            "type": "team",
+                            "order": 1,
+                            "homeAway": "away",
+                            "team": {
+                                "id": "252",
+                                "uid": "s:20~l:23~t:252",
+                                "location": "BYU",
+                                "name": "Cougars",
+                                "abbreviation": "BYU",
+                                "displayName": "BYU Cougars",
+                                "shortDisplayName": "BYU",
+                                "color": "0047ba",
+                                "alternateColor": "002e5d",
+                                "isActive": true,
+                                "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/252.png",
+                                "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/252.png",
+                                "conferenceId": "4"
+                            },
+                            "score": "0",
+                            "curatedRank": {
+                                "current": 10
+                            },
+                            "statistics": []
+                        }
+                    ],
+                    "status": {
+                        "clock": 0.0,
+                        "displayClock": "0:00",
+                        "period": 0,
+                        "type": {
+                            "id": "1",
+                            "name": "STATUS_SCHEDULED",
+                            "state": "pre",
+                            "completed": false,
+                            "description": "Scheduled",
+                            "detail": "Sat, November 21st at 12:00 PM EST",
+                            "shortDetail": "11/21 - 12:00 PM EST"
+                        }
+                    },
+                    "broadcasts": [
+                        {
+                            "market": "national",
+                            "names": [
+                                "ABC"
+                            ]
+                        }
+                    ],
+                    "startDate": "2026-11-21T17:00Z",
+                    "broadcast": "ABC",
+                    "geoBroadcasts": [
+                        {
+                            "type": {
+                                "id": "1",
+                                "shortName": "TV"
+                            },
+                            "market": {
+                                "id": "1",
+                                "type": "National"
+                            },
+                            "media": {
+                                "shortName": "ABC",
+                                "logo": "https://a.espncdn.com/guid/2acff74d-269f-36ac-96eb-9c66f8ba52ff/logos/default.png",
+                                "darkLogo": "https://a.espncdn.com/guid/2acff74d-269f-36ac-96eb-9c66f8ba52ff/logos/default-dark.png"
+                            },
+                            "lang": "en",
+                            "region": "us"
+                        }
+                    ]
+                }
+            ],
+            "status": {
+                "clock": 0.0,
+                "displayClock": "0:00",
+                "period": 0,
+                "type": {
+                    "id": "1",
+                    "name": "STATUS_SCHEDULED",
+                    "state": "pre",
+                    "completed": false,
+                    "description": "Scheduled",
+                    "detail": "Sat, November 21st at 12:00 PM EST",
+                    "shortDetail": "11/21 - 12:00 PM EST"
+                }
+            }
+        },
+        {
+            "id": "401858310",
+            "uid": "s:20~l:23~e:401858310",
+            "date": "2026-11-21T17:00Z",
+            "name": "Wake Forest Demon Deacons at Georgia Tech Yellow Jackets",
+            "shortName": "WAKE @ GT",
+            "season": {
+                "year": 2026,
+                "type": 2,
+                "slug": "regular-season"
+            },
+            "week": {
+                "number": 12
+            },
+            "competitions": [
+                {
+                    "id": "401858310",
+                    "uid": "s:20~l:23~e:401858310~c:401858310",
+                    "date": "2026-11-21T17:00Z",
+                    "type": {
+                        "id": "1",
+                        "abbreviation": "STD"
+                    },
+                    "timeValid": true,
+                    "dateValid": true,
+                    "neutralSite": false,
+                    "conferenceCompetition": true,
+                    "playByPlayAvailable": false,
+                    "recent": false,
+                    "competitors": [
+                        {
+                            "id": "59",
+                            "uid": "s:20~l:23~t:59",
+                            "type": "team",
+                            "order": 0,
+                            "homeAway": "home",
+                            "team": {
+                                "id": "59",
+                                "uid": "s:20~l:23~t:59",
+                                "location": "Georgia Tech",
+                                "name": "Yellow Jackets",
+                                "abbreviation": "GT",
+                                "displayName": "Georgia Tech Yellow Jackets",
+                                "shortDisplayName": "Georgia Tech",
+                                "color": "b3a369",
+                                "alternateColor": "ffffff",
+                                "isActive": true,
+                                "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/59.png",
+                                "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/59.png",
+                                "conferenceId": "1"
+                            },
+                            "score": "0",
+                            "curatedRank": {
+                                "current": 99
+                            },
+                            "statistics": []
+                        },
+                        {
+                            "id": "154",
+                            "uid": "s:20~l:23~t:154",
+                            "type": "team",
+                            "order": 1,
+                            "homeAway": "away",
+                            "team": {
+                                "id": "154",
+                                "uid": "s:20~l:23~t:154",
+                                "location": "Wake Forest",
+                                "name": "Demon Deacons",
+                                "abbreviation": "WAKE",
+                                "displayName": "Wake Forest Demon Deacons",
+                                "shortDisplayName": "Wake Forest",
+                                "color": "ceb888",
+                                "alternateColor": "2c2a29",
+                                "isActive": true,
+                                "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/154.png",
+                                "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/154.png",
+                                "conferenceId": "1"
+                            },
+                            "score": "0",
+                            "curatedRank": {
+                                "current": 11
+                            },
+                            "statistics": []
+                        }
+                    ],
+                    "status": {
+                        "clock": 0.0,
+                        "displayClock": "0:00",
+                        "period": 0,
+                        "type": {
+                            "id": "1",
+                            "name": "STATUS_SCHEDULED",
+                            "state": "pre",
+                            "completed": false,
+                            "description": "Scheduled",
+                            "detail": "Sat, November 21st at 12:00 PM EST",
+                            "shortDetail": "11/21 - 12:00 PM EST"
+                        }
+                    },
+                    "broadcasts": [
+                        {
+                            "market": "national",
+                            "names": [
+                                "ESPN"
+                            ]
+                        }
+                    ],
+                    "startDate": "2026-11-21T17:00Z",
+                    "broadcast": "ESPN",
+                    "geoBroadcasts": [
+                        {
+                            "type": {
+                                "id": "1",
+                                "shortName": "TV"
+                            },
+                            "market": {
+                                "id": "1",
+                                "type": "National"
+                            },
+                            "media": {
+                                "shortName": "ESPN",
+                                "logo": "https://a.espncdn.com/guid/335fd2d2-97b9-336b-81ee-573eb6bdcffc/logos/default.png",
+                                "darkLogo": ""
+                            },
+                            "lang": "en",
+                            "region": "us"
+                        }
+                    ]
+                }
+            ],
+            "status": {
+                "clock": 0.0,
+                "displayClock": "0:00",
+                "period": 0,
+                "type": {
+                    "id": "1",
+                    "name": "STATUS_SCHEDULED",
+                    "state": "pre",
+                    "completed": false,
+                    "description": "Scheduled",
+                    "detail": "Sat, November 21st at 12:00 PM EST",
+                    "shortDetail": "11/21 - 12:00 PM EST"
+                }
+            }
+        },
+        {
+            "id": "401858531",
+            "uid": "s:20~l:23~e:401858531",
+            "date": "2026-11-21T17:00Z",
+            "name": "Ohio State Buckeyes at Nebraska Cornhuskers",
+            "shortName": "OSU @ NEB",
+            "season": {
+                "year": 2026,
+                "type": 2,
+                "slug": "regular-season"
+            },
+            "week": {
+                "number": 12
+            },
+            "competitions": [
+                {
+                    "id": "401858531",
+                    "uid": "s:20~l:23~e:401858531~c:401858531",
+                    "date": "2026-11-21T17:00Z",
+                    "type": {
+                        "id": "1",
+                        "abbreviation": "STD"
+                    },
+                    "timeValid": true,
+                    "dateValid": true,
+                    "neutralSite": false,
+                    "conferenceCompetition": true,
+                    "playByPlayAvailable": false,
+                    "recent": false,
+                    "competitors": [
+                        {
+                            "id": "158",
+                            "uid": "s:20~l:23~t:158",
+                            "type": "team",
+                            "order": 0,
+                            "homeAway": "home",
+                            "team": {
+                                "id": "158",
+                                "uid": "s:20~l:23~t:158",
+                                "location": "Nebraska",
+                                "name": "Cornhuskers",
+                                "abbreviation": "NEB",
+                                "displayName": "Nebraska Cornhuskers",
+                                "shortDisplayName": "Nebraska",
+                                "color": "e31937",
+                                "alternateColor": "ffffff",
+                                "isActive": true,
+                                "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/158.png",
+                                "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/158.png",
+                                "conferenceId": "5"
+                            },
+                            "score": "0",
+                            "curatedRank": {
+                                "current": 99
+                            },
+                            "statistics": []
+                        },
+                        {
+                            "id": "194",
+                            "uid": "s:20~l:23~t:194",
+                            "type": "team",
+                            "order": 1,
+                            "homeAway": "away",
+                            "team": {
+                                "id": "194",
+                                "uid": "s:20~l:23~t:194",
+                                "location": "Ohio State",
+                                "name": "Buckeyes",
+                                "abbreviation": "OSU",
+                                "displayName": "Ohio State Buckeyes",
+                                "shortDisplayName": "Ohio State",
+                                "color": "ba0c2f",
+                                "alternateColor": "a8adb4",
+                                "isActive": true,
+                                "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/194.png",
+                                "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/194.png",
+                                "conferenceId": "5"
+                            },
+                            "score": "0",
+                            "curatedRank": {
+                                "current": 14
+                            },
+                            "statistics": []
+                        }
+                    ],
+                    "status": {
+                        "clock": 0.0,
+                        "displayClock": "0:00",
+                        "period": 0,
+                        "type": {
+                            "id": "1",
+                            "name": "STATUS_SCHEDULED",
+                            "state": "pre",
+                            "completed": false,
+                            "description": "Scheduled",
+                            "detail": "Sat, November 21st at 12:00 PM EST",
+                            "shortDetail": "11/21 - 12:00 PM EST"
+                        }
+                    },
+                    "broadcasts": [
+                        {
+                            "market": "national",
+                            "names": [
+                                "Fox"
+                            ]
+                        }
+                    ],
+                    "startDate": "2026-11-21T17:00Z",
+                    "broadcast": "Fox",
+                    "geoBroadcasts": [
+                        {
+                            "type": {
+                                "id": "1",
+                                "shortName": "TV"
+                            },
+                            "market": {
+                                "id": "1",
+                                "type": "National"
+                            },
+                            "media": {
+                                "shortName": "Fox"
+                            },
+                            "lang": "en",
+                            "region": "us"
+                        }
+                    ]
+                }
+            ],
+            "status": {
+                "clock": 0.0,
+                "displayClock": "0:00",
+                "period": 0,
+                "type": {
+                    "id": "1",
+                    "name": "STATUS_SCHEDULED",
+                    "state": "pre",
+                    "completed": false,
+                    "description": "Scheduled",
+                    "detail": "Sat, November 21st at 12:00 PM EST",
+                    "shortDetail": "11/21 - 12:00 PM EST"
+                }
+            }
+        },
+        {
+            "id": "401856748",
+            "uid": "s:20~l:23~e:401856748",
+            "date": "2026-11-21T17:00Z",
+            "name": "Vanderbilt Commodores at Florida Gators",
+            "shortName": "VAN @ FLA",
+            "season": {
+                "year": 2026,
+                "type": 2,
+                "slug": "regular-season"
+            },
+            "week": {
+                "number": 12
+            },
+            "competitions": [
+                {
+                    "id": "401856748",
+                    "uid": "s:20~l:23~e:401856748~c:401856748",
+                    "date": "2026-11-21T17:00Z",
+                    "type": {
+                        "id": "1",
+                        "abbreviation": "STD"
+                    },
+                    "timeValid": true,
+                    "dateValid": true,
+                    "neutralSite": false,
+                    "conferenceCompetition": true,
+                    "playByPlayAvailable": false,
+                    "recent": false,
+                    "competitors": [
+                        {
+                            "id": "57",
+                            "uid": "s:20~l:23~t:57",
+                            "type": "team",
+                            "order": 0,
+                            "homeAway": "home",
+                            "team": {
+                                "id": "57",
+                                "uid": "s:20~l:23~t:57",
+                                "location": "Florida",
+                                "name": "Gators",
+                                "abbreviation": "FLA",
+                                "displayName": "Florida Gators",
+                                "shortDisplayName": "Florida",
+                                "color": "0021a5",
+                                "alternateColor": "fa4616",
+                                "isActive": true,
+                                "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/57.png",
+                                "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/57.png",
+                                "conferenceId": "8"
+                            },
+                            "score": "0",
+                            "curatedRank": {
+                                "current": 24
+                            },
+                            "statistics": []
+                        },
+                        {
+                            "id": "238",
+                            "uid": "s:20~l:23~t:238",
+                            "type": "team",
+                            "order": 1,
+                            "homeAway": "away",
+                            "team": {
+                                "id": "238",
+                                "uid": "s:20~l:23~t:238",
+                                "location": "Vanderbilt",
+                                "name": "Commodores",
+                                "abbreviation": "VAN",
+                                "displayName": "Vanderbilt Commodores",
+                                "shortDisplayName": "Vanderbilt",
+                                "color": "000000",
+                                "alternateColor": "cfae70",
+                                "isActive": true,
+                                "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/238.png",
+                                "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/238.png",
+                                "conferenceId": "8"
+                            },
+                            "score": "0",
+                            "curatedRank": {
+                                "current": 99
+                            },
+                            "statistics": []
+                        }
+                    ],
+                    "status": {
+                        "clock": 0.0,
+                        "displayClock": "0:00",
+                        "period": 0,
+                        "type": {
+                            "id": "1",
+                            "name": "STATUS_SCHEDULED",
+                            "state": "pre",
+                            "completed": false,
+                            "description": "Scheduled",
+                            "detail": "Sat, November 21st at 12:00 PM EST",
+                            "shortDetail": "11/21 - 12:00 PM EST"
+                        }
+                    },
+                    "broadcasts": [
+                        {
+                            "market": "national",
+                            "names": [
+                                "SEC Network"
+                            ]
+                        }
+                    ],
+                    "startDate": "2026-11-21T17:00Z",
+                    "broadcast": "SEC Network",
+                    "geoBroadcasts": [
+                        {
+                            "type": {
+                                "id": "1",
+                                "shortName": "TV"
+                            },
+                            "market": {
+                                "id": "1",
+                                "type": "National"
+                            },
+                            "media": {
+                                "shortName": "SEC Network",
+                                "logo": "https://a.espncdn.com/guid/4658b4d2-a8e1-3630-9475-13af31514cfe/logos/default.png",
+                                "darkLogo": ""
+                            },
+                            "lang": "en",
+                            "region": "us"
+                        }
+                    ]
+                }
+            ],
+            "status": {
+                "clock": 0.0,
+                "displayClock": "0:00",
+                "period": 0,
+                "type": {
+                    "id": "1",
+                    "name": "STATUS_SCHEDULED",
+                    "state": "pre",
+                    "completed": false,
+                    "description": "Scheduled",
+                    "detail": "Sat, November 21st at 12:00 PM EST",
+                    "shortDetail": "11/21 - 12:00 PM EST"
+                }
+            }
+        },
+        {
+            "id": "401856749",
+            "uid": "s:20~l:23~e:401856749",
+            "date": "2026-11-21T17:00Z",
+            "name": "Wofford Terriers at Ole Miss Rebels",
+            "shortName": "WOF @ MISS",
+            "season": {
+                "year": 2026,
+                "type": 2,
+                "slug": "regular-season"
+            },
+            "week": {
+                "number": 12
+            },
+            "competitions": [
+                {
+                    "id": "401856749",
+                    "uid": "s:20~l:23~e:401856749~c:401856749",
+                    "date": "2026-11-21T17:00Z",
+                    "type": {
+                        "id": "1",
+                        "abbreviation": "STD"
+                    },
+                    "timeValid": true,
+                    "dateValid": true,
+                    "neutralSite": false,
+                    "conferenceCompetition": false,
+                    "playByPlayAvailable": false,
+                    "recent": false,
+                    "competitors": [
+                        {
+                            "id": "145",
+                            "uid": "s:20~l:23~t:145",
+                            "type": "team",
+                            "order": 0,
+                            "homeAway": "home",
+                            "team": {
+                                "id": "145",
+                                "uid": "s:20~l:23~t:145",
+                                "location": "Ole Miss",
+                                "name": "Rebels",
+                                "abbreviation": "MISS",
+                                "displayName": "Ole Miss Rebels",
+                                "shortDisplayName": "Ole Miss",
+                                "color": "13294b",
+                                "alternateColor": "cf142b",
+                                "isActive": true,
+                                "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/145.png",
+                                "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/145.png",
+                                "conferenceId": "8"
+                            },
+                            "score": "0",
+                            "curatedRank": {
+                                "current": 25
+                            },
+                            "statistics": []
+                        },
+                        {
+                            "id": "2747",
+                            "uid": "s:20~l:23~t:2747",
+                            "type": "team",
+                            "order": 1,
+                            "homeAway": "away",
+                            "team": {
+                                "id": "2747",
+                                "uid": "s:20~l:23~t:2747",
+                                "location": "Wofford",
+                                "name": "Terriers",
+                                "abbreviation": "WOF",
+                                "displayName": "Wofford Terriers",
+                                "shortDisplayName": "Wofford",
+                                "color": "533B23",
+                                "alternateColor": "f0f0f0",
+                                "isActive": true,
+                                "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/2747.png",
+                                "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2747.png",
+                                "conferenceId": "29"
+                            },
+                            "score": "0",
+                            "curatedRank": {
+                                "current": 99
+                            },
+                            "statistics": []
+                        }
+                    ],
+                    "status": {
+                        "clock": 0.0,
+                        "displayClock": "0:00",
+                        "period": 0,
+                        "type": {
+                            "id": "1",
+                            "name": "STATUS_SCHEDULED",
+                            "state": "pre",
+                            "completed": false,
+                            "description": "Scheduled",
+                            "detail": "Sat, November 21st at 12:00 PM EST",
+                            "shortDetail": "11/21 - 12:00 PM EST"
+                        }
+                    },
+                    "broadcasts": [
+                        {
+                            "market": "national",
+                            "names": [
+                                "SECN+"
+                            ]
+                        }
+                    ],
+                    "startDate": "2026-11-21T17:00Z",
+                    "broadcast": "SECN+",
+                    "geoBroadcasts": [
+                        {
+                            "type": {
+                                "id": "4",
+                                "shortName": "Streaming"
+                            },
+                            "market": {
+                                "id": "1",
+                                "type": "National"
+                            },
+                            "media": {
+                                "shortName": "SECN+",
+                                "logo": "https://a.espncdn.com/guid/d1e3d7c4-8e72-37f3-b9b9-515573fd5526/logos/default.png",
+                                "darkLogo": ""
+                            },
+                            "lang": "en",
+                            "region": "us"
+                        }
+                    ]
+                }
+            ],
+            "status": {
+                "clock": 0.0,
+                "displayClock": "0:00",
+                "period": 0,
+                "type": {
+                    "id": "1",
+                    "name": "STATUS_SCHEDULED",
+                    "state": "pre",
+                    "completed": false,
+                    "description": "Scheduled",
+                    "detail": "Sat, November 21st at 12:00 PM EST",
+                    "shortDetail": "11/21 - 12:00 PM EST"
+                }
+            }
+        },
+        {
+            "id": "401856867",
+            "uid": "s:20~l:23~e:401856867",
+            "date": "2026-11-21T17:00Z",
+            "name": "Colorado Buffaloes at Cincinnati Bearcats",
+            "shortName": "COLO @ CIN",
+            "season": {
+                "year": 2026,
+                "type": 2,
+                "slug": "regular-season"
+            },
+            "week": {
+                "number": 12
+            },
+            "competitions": [
+                {
+                    "id": "401856867",
+                    "uid": "s:20~l:23~e:401856867~c:401856867",
+                    "date": "2026-11-21T17:00Z",
+                    "type": {
+                        "id": "1",
+                        "abbreviation": "STD"
+                    },
+                    "timeValid": true,
+                    "dateValid": true,
+                    "neutralSite": false,
+                    "conferenceCompetition": true,
+                    "playByPlayAvailable": false,
+                    "recent": false,
+                    "competitors": [
+                        {
+                            "id": "2132",
+                            "uid": "s:20~l:23~t:2132",
+                            "type": "team",
+                            "order": 0,
+                            "homeAway": "home",
+                            "team": {
+                                "id": "2132",
+                                "uid": "s:20~l:23~t:2132",
+                                "location": "Cincinnati",
+                                "name": "Bearcats",
+                                "abbreviation": "CIN",
+                                "displayName": "Cincinnati Bearcats",
+                                "shortDisplayName": "Cincinnati",
+                                "color": "000000",
+                                "alternateColor": "e00122",
+                                "isActive": true,
+                                "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/2132.png",
+                                "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2132.png",
+                                "conferenceId": "4"
+                            },
+                            "score": "0",
+                            "curatedRank": {
+                                "current": 99
+                            },
+                            "statistics": []
+                        },
+                        {
+                            "id": "38",
+                            "uid": "s:20~l:23~t:38",
+                            "type": "team",
+                            "order": 1,
+                            "homeAway": "away",
+                            "team": {
+                                "id": "38",
+                                "uid": "s:20~l:23~t:38",
+                                "location": "Colorado",
+                                "name": "Buffaloes",
+                                "abbreviation": "COLO",
+                                "displayName": "Colorado Buffaloes",
+                                "shortDisplayName": "Colorado",
+                                "color": "cfb87c",
+                                "alternateColor": "000000",
+                                "isActive": true,
+                                "logo": "https://a.espncdn.com/i/teamlogos/ncaa/500/38.png",
+                                "logoDark": "https://a.espncdn.com/i/teamlogos/ncaa/500-dark/38.png",
+                                "conferenceId": "4"
+                            },
+                            "score": "0",
+                            "curatedRank": {
+                                "current": 99
+                            },
+                            "statistics": []
+                        }
+                    ],
+                    "status": {
+                        "clock": 0.0,
+                        "displayClock": "0:00",
+                        "period": 0,
+                        "type": {
+                            "id": "1",
+                            "name": "STATUS_SCHEDULED",
+                            "state": "pre",
+                            "completed": false,
+                            "description": "Scheduled",
+                            "detail": "Sat, November 21st at 12:00 PM EST",
+                            "shortDetail": "11/21 - 12:00 PM EST"
+                        }
+                    },
+                    "broadcasts": [
+                        {
+                            "market": "national",
+                            "names": [
+                                "ESPN+"
+                            ]
+                        }
+                    ],
+                    "startDate": "2026-11-21T17:00Z",
+                    "broadcast": "ESPN+",
+                    "geoBroadcasts": [
+                        {
+                            "type": {
+                                "id": "4",
+                                "shortName": "Streaming"
+                            },
+                            "market": {
+                                "id": "1",
+                                "type": "National"
+                            },
+                            "media": {
+                                "shortName": "ESPN+",
+                                "logo": "https://a.espncdn.com/guid/322a7e47-3cdb-3b5c-ab1b-678e1f2c27e5/logos/default.png",
+                                "darkLogo": "https://a.espncdn.com/guid/322a7e47-3cdb-3b5c-ab1b-678e1f2c27e5/logos/default-dark.png"
+                            },
+                            "lang": "en",
+                            "region": "us"
+                        }
+                    ]
+                }
+            ],
+            "status": {
+                "clock": 0.0,
+                "displayClock": "0:00",
+                "period": 0,
+                "type": {
+                    "id": "1",
+                    "name": "STATUS_SCHEDULED",
+                    "state": "pre",
+                    "completed": false,
+                    "description": "Scheduled",
+                    "detail": "Sat, November 21st at 12:00 PM EST",
+                    "shortDetail": "11/21 - 12:00 PM EST"
+                }
+            }
+        }
+    ],
+    "provider": {
+        "id": "100",
+        "name": "DraftKings",
+        "priority": 1,
+        "displayName": "DraftKings"
+    },
+    "week": {
+        "number": 12
+    }
+}
