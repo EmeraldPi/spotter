@@ -2,7 +2,9 @@ import Foundation
 import SpotterModels
 import SpotterNetworking
 
-/// Loads a source's channels and guide. Errors are fixed-copy `SourceProblem`s; URLs never appear in them.
+/// Loads a source's channels and guide. `ChannelLoad.guideURLs` holds only provider-discovered guide addresses;
+/// the user's override is applied at fetch time (`GuideURLs.candidates`), so changing it never leaves a stale copy behind.
+/// Errors are fixed-copy `SourceProblem`s; URLs never appear in them.
 public struct SourceLoader: Sendable {
     private let loader: any HTTPDataLoading
     private let workDirectory: URL
@@ -22,22 +24,22 @@ public struct SourceLoader: Sendable {
 
     public func loadChannels(_ configuration: SourceConfiguration, sourceID: SourceID) async throws -> ChannelLoad {
         switch configuration {
-        case .m3u(let url, let override):
+        case .m3u(let url, _):
             let playlist = try await loadPlaylist(url: url, sourceID: sourceID)
             guard !playlist.channels.isEmpty else { throw SourceProblem.empty }
             return ChannelLoad(
                 channels: playlist.channels,
-                guideURLs: GuideURLs.candidates(override: override, discovered: playlist.guideURLs),
+                guideURLs: GuideURLs.candidates(override: nil, discovered: playlist.guideURLs),
                 account: nil
             )
-        case .xtream(let credentials, let override):
+        case .xtream(let credentials, _):
             let client = XtreamClient(loader: loader)
             let account = try await client.authenticate(credentials)
             let channels = try await client.liveChannels(credentials, sourceID: sourceID, account: account)
             guard !channels.isEmpty else { throw SourceProblem.empty }
             return ChannelLoad(
                 channels: channels,
-                guideURLs: GuideURLs.candidates(override: override, discovered: [XtreamClient.guideURL(credentials)]),
+                guideURLs: [XtreamClient.guideURL(credentials)],
                 account: account
             )
         }

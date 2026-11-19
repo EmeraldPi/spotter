@@ -180,6 +180,33 @@ struct SourcesStoreTests {
         #expect(urls.contains(StubSourceLoading.guideURL))
     }
 
+    @Test func changingGuideOverrideNeverFetchesTheOldOne() async throws {
+        let discovered = URL(string: "http://header.example.com/guide.xml.gz")!
+        let a = URL(string: "http://a.example.com/epg.xml")!, b = URL(string: "http://b.example.com/epg.xml")!
+        let env = makeEnv(loading: StubSourceLoading(channels: { _, id in StubSourceLoading.channelLoad(id, guideURLs: [discovered]) }))
+        var draft = m3uDraft
+        draft.guideOverride = a.absoluteString
+        let id = try await addAndSettle(env, draft)
+        #expect(await env.loading.guideURLsHistory.last == [a, discovered])
+
+        draft.guideOverride = b.absoluteString
+        try await env.store.update(id, with: draft)
+        await env.store.waitForRefresh(id)
+        #expect(await env.loading.guideURLsHistory.last == [b, discovered])
+
+        draft.guideOverride = ""
+        try await env.store.update(id, with: draft)
+        await env.store.waitForRefresh(id)
+        #expect(await env.loading.guideURLsHistory.last == [discovered])
+
+        // A later stale refresh, with only the cache to go on, still never sees A.
+        env.clock.advance(hours: 5)
+        await env.store.refresh(id, force: false)
+        let history = await env.loading.guideURLsHistory
+        #expect(history.dropFirst().allSatisfy { !$0.contains(a) })
+        #expect(history.last == [discovered])
+    }
+
     @Test func missingSecretsSetCredentialsMissing() async throws {
         let env = makeEnv()
         let id = try await addAndSettle(env)
@@ -859,5 +886,78 @@ struct SourcesStoreTests {
 
         #expect(env.store.sources.isEmpty)
         #expect(env.store.libraryProblem == .storage)
+    }
+
+    // MARK: Final review fixes
+
+    @Test func failedCleanupKeepsDeletionPendingAndSurfacesProblem() async throws {
+        let env = makeSpyEnv()
+        let id = try await env.store.add(m3uDraft)
+        await env.store.waitForRefresh(id)
+        await env.secrets.failDeletes()
+
+        await env.store.delete(id)
+
+        #expect(env.store.sources.isEmpty)
+        #expect(env.store.libraryProblem == .storage)
+        let persisted = try await env.library.load()
+        #expect(persisted.sources.isEmpty)
+        #expect(persisted.pendingDeletions == [id])
+    }
+
+    @Test func startRetriesPendingDeletionsAndClearsThem() async throws {
+        let env = makeSpyEnv()
+        let id = try await env.store.add(m3uDraft)
+        await env.store.waitForRefresh(id)
+        await env.secrets.failDeletes()
+        await env.store.delete(id)
+        #expect(try await env.library.secrets(for: id) != nil)   // cleanup really failed
+
+        await env.secrets.allowDeletes()
+        let fresh = SourcesStore(library: env.library, loading: env.loading)
+        await fresh.start()
+
+        #expect(fresh.libraryProblem == nil)
+        #expect(try await env.library.secrets(for: id) == nil)
+        #expect(!FileManager.default.fileExists(atPath: env.root.appending(path: id.rawValue.uuidString).path(percentEncoded: false)))
+        #expect(try await env.library.load().pendingDeletions.isEmpty)
+    }
+
+    @Test func startKeepsPendingDeletionWhileCleanupStillFails() async throws {
+        let env = makeSpyEnv()
+        let id = try await env.store.add(m3uDraft)
+        await env.store.waitForRefresh(id)
+        await env.secrets.failDeletes()
+        await env.store.delete(id)
+
+        let fresh = SourcesStore(library: env.library, loading: env.loading)
+        await fresh.start()
+
+        #expect(fresh.libraryProblem == .storage)
+        #expect(try await env.library.load().pendingDeletions == [id])
+    }
+
+    @Test func secretReadErrorIsStorageNotCredentialsMissing() async throws {
+        let env = makeSpyEnv()
+        let id = try await env.store.add(m3uDraft)
+        await env.store.waitForRefresh(id)
+        await env.secrets.failReads()
+
+        await env.store.refresh(id, force: true)
+
+        #expect(env.store.statuses[id]?.channelsProblem == .storage)
+        #expect(env.store.statuses[id]?.guideProblem == .storage)
+    }
+
+    @Test func missingSecretsInGuideStepAreCredentialsMissing() async throws {
+        let env = makeEnv()
+        let id = try await addAndSettle(env)
+        try await env.library.setSecrets(nil, for: id)
+        env.clock.advance(hours: 5)   // channels still fresh, guide stale
+
+        await env.store.refresh(id, force: false)
+
+        #expect(env.store.statuses[id]?.guideProblem == .credentialsMissing)
+        #expect(env.store.statuses[id]?.channelsProblem == nil)
     }
 }

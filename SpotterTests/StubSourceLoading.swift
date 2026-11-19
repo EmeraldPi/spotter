@@ -114,10 +114,16 @@ actor SpyingSecretStore: SecretStore {
     private let base = InMemorySecretStore()
     private(set) var sourceWrites = 0
     private var failsDeletes = false
+    private var failsReads = false
 
     func failDeletes() { failsDeletes = true }
+    func allowDeletes() { failsDeletes = false }
+    func failReads() { failsReads = true }
 
-    func data(for account: String) async throws -> Data? { try await base.data(for: account) }
+    func data(for account: String) async throws -> Data? {
+        if failsReads, account.hasPrefix("source.") { throw CocoaError(.fileReadUnknown) }
+        return try await base.data(for: account)
+    }
 
     func setData(_ data: Data?, for account: String) async throws {
         if account.hasPrefix("source.") {

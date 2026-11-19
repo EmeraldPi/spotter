@@ -33,13 +33,14 @@ import SpotterModels
         #expect(try leftovers(work).isEmpty)
     }
 
-    @Test func m3uGuideOverrideComesFirst() async throws {
+    @Test func m3uChannelLoadCarriesOnlyDiscoveredGuideURLs() async throws {
         let work = try workDirectory()
         let loader = try FileStubLoader([("playlist.m3u", .file(fixture("m3u-basic", "m3u"), status: 200))])
         let override = URL(string: "http://mine.example.com/g.xml")!
         let load = try await SourceLoader(loader: loader, workDirectory: work)
             .loadChannels(.m3u(url: URL(string: "http://x.example.com/playlist.m3u")!, guideOverride: override), sourceID: sourceID)
-        #expect(load.guideURLs == [override, URL(string: "http://guide.example.com/epg.xml.gz")!])
+        #expect(load.guideURLs == [URL(string: "http://guide.example.com/epg.xml.gz")!])
+        #expect(!load.guideURLs.contains(override))
     }
 
     @Test func m3u404IsUnreachable() async throws {
@@ -85,7 +86,7 @@ import SpotterModels
         #expect(try leftovers(work).isEmpty)
     }
 
-    @Test func xtreamGuideOverrideComesFirst() async throws {
+    @Test func xtreamChannelLoadCarriesOnlyDiscoveredGuideURLs() async throws {
         let work = try workDirectory()
         let loader = try FileStubLoader([
             ("get_live_streams", .file(fixture("xtream-live-streams", "json"), status: 200)),
@@ -95,7 +96,8 @@ import SpotterModels
         let override = URL(string: "http://mine.example.com/g.xml")!
         let load = try await SourceLoader(loader: loader, workDirectory: work)
             .loadChannels(.xtream(credentials, guideOverride: override), sourceID: sourceID)
-        #expect(load.guideURLs == [override, XtreamClient.guideURL(credentials)])
+        #expect(load.guideURLs == [XtreamClient.guideURL(credentials)])
+        #expect(!load.guideURLs.contains(override))
     }
 
     @Test func guideFirstURL404ThenSecondOK() async throws {

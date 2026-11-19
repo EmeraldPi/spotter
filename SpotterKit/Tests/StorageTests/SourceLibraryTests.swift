@@ -55,6 +55,25 @@ import Testing
         #expect(loaded.statuses == statuses)
     }
 
+    @Test func pendingDeletionsRoundTripAndOldFilesDecodeAsEmpty() async throws {
+        let env = Env()
+        defer { env.cleanup() }
+        let a = xtream(), gone = SourceID.new()
+        try await env.library.save(sources: [a], statuses: [a.id: .empty], pendingDeletions: [gone])
+        #expect(try await env.library.load().pendingDeletions == [gone])
+        try await env.library.save(sources: [a], statuses: [a.id: .empty])
+        #expect(try await env.library.load().pendingDeletions.isEmpty)
+
+        // A file written before the field existed.
+        let url = env.root.appending(path: "support/sources.json")
+        var object = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        object["pendingDeletions"] = nil
+        try JSONSerialization.data(withJSONObject: object).write(to: url)
+        let loaded = try await env.library.load()
+        #expect(loaded.sources == [a])
+        #expect(loaded.pendingDeletions.isEmpty)
+    }
+
     @Test func secretsRoundTrip() async throws {
         let env = Env()
         defer { env.cleanup() }

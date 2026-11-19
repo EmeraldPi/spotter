@@ -19,6 +19,8 @@ final class SourcesStore {
 
     /// Set until next launch when an unreadable sources file couldn't be moved aside: nothing may be written.
     @ObservationIgnored private var isReadOnly = false
+    /// Deleted sources whose secrets/cache cleanup hasn't been confirmed; persisted and retried at launch.
+    @ObservationIgnored private var pendingDeletions: [SourceID] = []
     @ObservationIgnored private let library: SourceLibrary
     @ObservationIgnored private let loading: any SourceLoading
     @ObservationIgnored private let now: () -> Date
@@ -51,6 +53,7 @@ final class SourcesStore {
             let loaded = try await library.load()
             sources = loaded.sources
             statuses = loaded.statuses
+            pendingDeletions = loaded.pendingDeletions
             for source in sources where statuses[source.id] == nil { statuses[source.id] = .empty }
             libraryProblem = nil
             contentRevision += 1
@@ -63,8 +66,10 @@ final class SourcesStore {
             }
             sources = []
             statuses = [:]
+            pendingDeletions = []
             libraryProblem = .storage
         }
+        await retryPendingDeletions()
         await refreshIfNeeded()
     }
 
@@ -225,7 +230,8 @@ final class SourcesStore {
         if enabled { _ = startRefresh(id, forceChannels: false, forceGuide: false) }
     }
 
-    /// Persists the shorter list first; if that fails nothing (source, secrets, cache) is touched.
+    /// Persists the shorter list (with the id marked pending) first; if that fails nothing is touched.
+    /// Cleanup then runs; if it fails the id stays pending and is retried at the next launch.
     func delete(_ id: SourceID) async {
         guard !isReadOnly else { return }
         guard let index = sources.firstIndex(where: { $0.id == id }) else { return }
@@ -233,14 +239,35 @@ final class SourcesStore {
         let removedStatus = statuses[id]
         sources.remove(at: index)
         statuses[id] = nil
+        pendingDeletions.append(id)
         guard await persist() else {
+            pendingDeletions.removeAll { $0 == id }
             sources.insert(removed, at: min(index, sources.count))
             statuses[id] = removedStatus
             return
         }
         cancelRefresh(id)
         contentRevision += 1
-        try? await library.delete(id)
+        if !(await finishDeletion(id)) { libraryProblem = .storage }
+    }
+
+    /// Removes secrets and cache; on success drops the id from the pending list. `false` when it stays pending.
+    private func finishDeletion(_ id: SourceID) async -> Bool {
+        do {
+            try await library.delete(id)
+        } catch {
+            return false
+        }
+        pendingDeletions.removeAll { $0 == id }
+        _ = await persist()
+        return true
+    }
+
+    private func retryPendingDeletions() async {
+        guard !isReadOnly, !pendingDeletions.isEmpty else { return }
+        var allDone = true
+        for id in pendingDeletions where !(await finishDeletion(id)) { allDone = false }
+        if !allDone { libraryProblem = .storage }
     }
 
     func move(fromOffsets: IndexSet, toOffset: Int) async {
@@ -355,7 +382,17 @@ final class SourcesStore {
     }
 
     private func refreshChannels(_ id: SourceID, token: UUID) async {
-        guard let secrets = try? await library.secrets(for: id), isLive(id, token),
+        let secrets: SourceSecrets?
+        do {
+            secrets = try await library.secrets(for: id)
+        } catch {
+            // The secret store couldn't be read: that's a storage problem, not missing credentials.
+            guard isLive(id, token) else { return }
+            setProblem(id) { $0.channelsProblem = .storage }
+            await persistIfLive(id, token)
+            return
+        }
+        guard isLive(id, token),
               let source = sources.first(where: { $0.id == id }),
               let configuration = Self.configuration(for: source, secrets: secrets)
         else {
@@ -385,14 +422,25 @@ final class SourcesStore {
     }
 
     private func refreshGuide(_ id: SourceID, token: UUID) async {
+        let secrets: SourceSecrets?
+        let cache: SourceCache?
         do {
-            guard let secrets = try await library.secrets(for: id) else {
-                guard isLive(id, token) else { return }
-                setProblem(id) { $0.guideProblem = .credentialsMissing }
-                await persistIfLive(id, token)
-                return
-            }
-            let cache = try await library.cache(for: id)
+            secrets = try await library.secrets(for: id)
+            cache = try await library.cache(for: id)
+        } catch {
+            // Reading the secret store or the cache failed: a storage problem, not a guide problem.
+            guard isLive(id, token) else { return }
+            setProblem(id) { $0.guideProblem = .storage }
+            await persistIfLive(id, token)
+            return
+        }
+        guard let secrets else {
+            guard isLive(id, token) else { return }
+            setProblem(id) { $0.guideProblem = .credentialsMissing }
+            await persistIfLive(id, token)
+            return
+        }
+        do {
             let discovered = cache?.discoveredGuideURLs ?? []
             let urls = GuideURLs.candidates(override: secrets.guideOverrideURL, discovered: discovered)
             guard isLive(id, token) else { return }
@@ -518,7 +566,7 @@ final class SourcesStore {
 
     private func writeLibrary() async -> Bool {
         do {
-            try await library.save(sources: sources, statuses: statuses)
+            try await library.save(sources: sources, statuses: statuses, pendingDeletions: pendingDeletions)
             return true
         } catch {
             return false

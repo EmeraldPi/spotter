@@ -13,6 +13,21 @@ public actor SourceLibrary {
         }
         var sources: [Source]
         var statuses: [StatusEntry]
+        /// Sources removed from the list whose secrets/cache cleanup hasn't been confirmed yet.
+        var pendingDeletions: [SourceID]
+
+        init(sources: [Source], statuses: [StatusEntry], pendingDeletions: [SourceID]) {
+            self.sources = sources
+            self.statuses = statuses
+            self.pendingDeletions = pendingDeletions
+        }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            sources = try container.decode([Source].self, forKey: .sources)
+            statuses = try container.decode([StatusEntry].self, forKey: .statuses)
+            pendingDeletions = try container.decodeIfPresent([SourceID].self, forKey: .pendingDeletions) ?? []
+        }
     }
 
     private struct ChannelsFile: Codable, Sendable {
@@ -49,11 +64,13 @@ public actor SourceLibrary {
         self.keyProvider = CacheKeyProvider(store: secrets)
     }
 
-    public func load() async throws -> (sources: [Source], statuses: [SourceID: SourceStatus]) {
-        guard let file = try await sourcesStore.load() else { return ([], [:]) }
+    public func load() async throws -> (
+        sources: [Source], statuses: [SourceID: SourceStatus], pendingDeletions: [SourceID]
+    ) {
+        guard let file = try await sourcesStore.load() else { return ([], [:], []) }
         var statuses: [SourceID: SourceStatus] = [:]
         for entry in file.statuses { statuses[entry.id] = entry.status }
-        return (file.sources, statuses)
+        return (file.sources, statuses, file.pendingDeletions)
     }
 
     /// Moves an unreadable `sources.json` aside to `sources.unreadable.json` (replacing an older copy)
@@ -66,11 +83,13 @@ public actor SourceLibrary {
         try fileManager.moveItem(at: sourcesFile, to: copy)
     }
 
-    public func save(sources: [Source], statuses: [SourceID: SourceStatus]) async throws {
+    public func save(
+        sources: [Source], statuses: [SourceID: SourceStatus], pendingDeletions: [SourceID] = []
+    ) async throws {
         let entries = sources.compactMap { source in
             statuses[source.id].map { SourcesFile.StatusEntry(id: source.id, status: $0) }
         }
-        try await sourcesStore.save(SourcesFile(sources: sources, statuses: entries))
+        try await sourcesStore.save(SourcesFile(sources: sources, statuses: entries, pendingDeletions: pendingDeletions))
     }
 
     public func secrets(for id: SourceID) async throws -> SourceSecrets? {
