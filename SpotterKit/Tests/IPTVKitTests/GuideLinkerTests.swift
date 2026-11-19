@@ -47,9 +47,19 @@ import SpotterModels
         #expect(result[0].guideChannelID == nil)
     }
 
-    @Test func existingLinkKeptWhenStillInGuideAndNoNewMatch() {
+    @Test func previousLinkIsIgnoredEvenWhenStillInGuide() {
         let result = GuideLinker.link([channel("Nope", linked: "e")], to: [GuideChannel(id: "e", displayNames: ["ESPN"])])
-        #expect(result[0].guideChannelID == "e")
+        #expect(result[0].guideChannelID == nil)
+    }
+
+    @Test func ambiguousNameDropsPreviousLink() {
+        let guide = [GuideChannel(id: "a", displayNames: ["ESPN"]), GuideChannel(id: "b", displayNames: ["ESPN"])]
+        #expect(GuideLinker.link([channel("ESPN", linked: "a")], to: guide)[0].guideChannelID == nil)
+    }
+
+    @Test func previousLinkReplacedByNewMatch() {
+        let guide = [GuideChannel(id: "n", displayNames: ["ESPN"])]
+        #expect(GuideLinker.link([channel("ESPN", linked: "old")], to: guide)[0].guideChannelID == "n")
     }
 
     @Test func emptyGuideClearsNothingToLinkTo() {

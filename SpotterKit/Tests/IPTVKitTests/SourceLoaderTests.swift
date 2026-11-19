@@ -149,4 +149,48 @@ import SpotterModels
         #expect(GuideURLs.candidates(override: b, discovered: [a, b]) == [b, a])
         #expect(GuideURLs.candidates(override: nil, discovered: [a, a]) == [a])
     }
+
+    @Test func headerOnlyPlaylistIsEmpty() async throws {
+        let work = try workDirectory()
+        let sut = SourceLoader(loader: FileStubLoader([("playlist.m3u", .body(Data("\n#EXTM3U\n".utf8), status: 200))]), workDirectory: work)
+        await #expect(throws: SourceProblem.empty) {
+            try await sut.loadChannels(.m3u(url: URL(string: "http://x.example.com/playlist.m3u")!, guideOverride: nil), sourceID: sourceID)
+        }
+    }
+
+    @Test func htmlIsNotAPlaylist() async throws {
+        let work = try workDirectory()
+        let sut = SourceLoader(loader: FileStubLoader([("playlist.m3u", .body(Data("<html><body>Hi</body></html>".utf8), status: 200))]), workDirectory: work)
+        await #expect(throws: SourceProblem.notAPlaylist) {
+            try await sut.loadChannels(.m3u(url: URL(string: "http://x.example.com/playlist.m3u")!, guideOverride: nil), sourceID: sourceID)
+        }
+        #expect(try leftovers(work).isEmpty)
+    }
+
+    @Test func cancellationIsRethrownAndCleansUp() async throws {
+        let work = try workDirectory()
+        let loader = SuspendingLoader()
+        let sut = SourceLoader(loader: loader, workDirectory: work)
+        let urls = [URL(string: "http://g.example.com/1.xml")!, URL(string: "http://g.example.com/2.xml")!]
+        let window = self.window
+        let task = Task { try await sut.loadGuide(urls: urls, window: window) }
+        await loader.waitUntilStarted()
+        task.cancel()
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(await loader.callCount == 1)
+        #expect(try leftovers(work).isEmpty)
+    }
+
+    @Test func missingDownloadedFileIsStorageProblem() async throws {
+        let work = try workDirectory()
+        let missing = FileManager.default.temporaryDirectory.appending(path: "nope-\(UUID().uuidString)")
+        let sut = SourceLoader(loader: MissingFileLoader(file: missing), workDirectory: work)
+        await #expect(throws: SourceProblem.storage) {
+            try await sut.loadChannels(.m3u(url: URL(string: "http://x.example.com/playlist.m3u")!, guideOverride: nil), sourceID: sourceID)
+        }
+        await #expect(throws: SourceProblem.storage) {
+            try await sut.loadGuide(urls: [URL(string: "http://g.example.com/1.xml")!, URL(string: "http://g.example.com/2.xml")!], window: window)
+        }
+        #expect(try leftovers(work).isEmpty)
+    }
 }

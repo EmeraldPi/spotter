@@ -18,6 +18,8 @@ public enum M3UParser {
         var state = ParseState(sourceID: sourceID)
         var carry: [UInt8] = []
         var isFirstLine = true
+        var headerChecked = false
+        var sawHeader = false
 
         func handleLine(_ bytes: ArraySlice<UInt8>) {
             var line = bytes
@@ -26,6 +28,11 @@ public enum M3UParser {
                 if line.starts(with: [0xEF, 0xBB, 0xBF]) { line = line.dropFirst(3) }
             }
             if line.last == UInt8(ascii: "\r") { line = line.dropLast() }
+            if !headerChecked, !line.allSatisfy({ $0 == 0x20 || $0 == 0x09 }) {
+                headerChecked = true
+                let trimmed = line.drop(while: { $0 == 0x20 || $0 == 0x09 })
+                sawHeader = trimmed.count >= 7 && trimmed.prefix(7).elementsEqual("#EXTM3U".utf8.map { $0 }) { ($0 | 0x20) == ($1 | 0x20) || $0 == $1 }
+            }
             state.consume(line)
         }
 
@@ -47,7 +54,7 @@ public enum M3UParser {
         }
         if !carry.isEmpty { handleLine(carry[...]) }
 
-        guard state.sawPair else { throw SourceProblem.notAPlaylist }
+        guard state.sawPair || sawHeader else { throw SourceProblem.notAPlaylist }
         return M3UPlaylist(guideURLs: state.guideURLs, channels: state.channels)
     }
 }

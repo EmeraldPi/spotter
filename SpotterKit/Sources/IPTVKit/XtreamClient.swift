@@ -9,6 +9,7 @@ public struct XtreamClient: Sendable {
         self.loader = loader
     }
 
+    @concurrent
     public func authenticate(_ credentials: XtreamCredentials) async throws -> XtreamAccount {
         let data = try await fetch(Self.apiURL(credentials, action: nil))
         guard let response = try? JSONDecoder().decode(XtreamUserInfoDTO.Response.self, from: data) else {
@@ -36,6 +37,7 @@ public struct XtreamClient: Sendable {
         )
     }
 
+    @concurrent
     public func liveChannels(_ credentials: XtreamCredentials, sourceID: SourceID, account: XtreamAccount) async throws -> [Channel] {
         var groups: [String: String] = [:]
         if let data = try? await fetch(Self.apiURL(credentials, action: "get_live_categories")),
@@ -93,6 +95,7 @@ public struct XtreamClient: Sendable {
             guard (200..<300).contains(response.statusCode) else { throw SourceProblem.unreachable }
             return data
         } catch {
+            if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
             // Never forward the underlying error: it can embed the request URL (and so the password).
             throw SourceProblem.unreachable
         }

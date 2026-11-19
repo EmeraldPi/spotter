@@ -41,11 +41,22 @@ public struct SourceLoader: Sendable {
         for url in urls {
             let directory = try makeWorkDirectory()
             defer { try? FileManager.default.removeItem(at: directory) }
-            guard let file = try? await download(url, into: directory) else { continue }
+            try Task.checkCancellation()
+            let file: URL
+            do {
+                file = try await download(url, into: directory)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch SourceProblem.storage {
+                throw SourceProblem.storage
+            } catch {
+                continue
+            }
             downloadedAny = true
             if let guide = try? await Self.parseGuide(file: file, directory: directory, window: window) {
                 return GuideLoad(guide: guide)
             }
+            try Task.checkCancellation()
         }
         throw downloadedAny ? SourceProblem.guideUnreadable : SourceProblem.guideUnavailable
     }
@@ -55,8 +66,7 @@ public struct SourceLoader: Sendable {
     private func loadPlaylist(url: URL, sourceID: SourceID) async throws -> M3UPlaylist {
         let directory = try makeWorkDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
-        let file: URL
-        do { file = try await download(url, into: directory) } catch { throw SourceProblem.unreachable }
+        let file = try await download(url, into: directory)
         return try await Self.parsePlaylist(file: file, sourceID: sourceID)
     }
 
@@ -70,13 +80,24 @@ public struct SourceLoader: Sendable {
         return directory
     }
 
-    /// Downloads and moves the file into `directory`. Throws on transport failure or a non-2xx status.
+    /// Downloads and moves the file into `directory`. Throws `.unreachable` (transport/non-2xx), `.storage` (local file failure) or `CancellationError`.
     private func download(_ url: URL, into directory: URL) async throws -> URL {
-        let (temporary, response) = try await loader.download(for: .spotter(url, timeout: 120))
+        let temporary: URL
+        let response: HTTPURLResponse
+        do {
+            (temporary, response) = try await loader.download(for: .spotter(url, timeout: 120))
+        } catch {
+            if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
+            throw SourceProblem.unreachable
+        }
         defer { try? FileManager.default.removeItem(at: temporary) }
         guard (200..<300).contains(response.statusCode) else { throw SourceProblem.unreachable }
         let destination = directory.appending(path: "download")
-        try FileManager.default.moveItem(at: temporary, to: destination)
+        do {
+            try FileManager.default.moveItem(at: temporary, to: destination)
+        } catch {
+            throw SourceProblem.storage
+        }
         return destination
     }
 

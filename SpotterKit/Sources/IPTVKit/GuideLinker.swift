@@ -4,7 +4,7 @@ import SpotterModels
 public enum GuideLinker {
     /// Sets `guideChannelID`: exact tvg-id match (case/whitespace-insensitive) first, then normalized tvg-name / name
     /// against normalized guide display names, linking only when exactly one guide channel has that name.
-    /// Re-links from scratch: an ID that no longer exists in the guide is cleared unless a new match is found.
+    /// Computed from scratch: any previous `guideChannelID` is ignored; ambiguous or unmatched channels get nil.
     public static func link(_ channels: [Channel], to guideChannels: [GuideChannel]) -> [Channel] {
         var byID: [String: String] = [:]
         for guide in guideChannels {
@@ -18,11 +18,10 @@ public enum GuideLinker {
                 if !name.isEmpty { idsByName[name, default: []].insert(guide.id) }
             }
         }
-        let knownIDs = Set(guideChannels.map(\.id))
 
         return channels.map { channel in
             var linked = channel
-            if let existing = channel.guideChannelID, !knownIDs.contains(existing) { linked.guideChannelID = nil }
+            linked.guideChannelID = nil
             if let tvgID = channel.tvgID, let match = byID[idKey(tvgID)] {
                 linked.guideChannelID = match
                 return linked
