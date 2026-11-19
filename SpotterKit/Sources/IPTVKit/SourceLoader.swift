@@ -10,6 +10,14 @@ public struct SourceLoader: Sendable {
     public init(loader: any HTTPDataLoading, workDirectory: URL) {
         self.loader = loader
         self.workDirectory = workDirectory
+        Self.sweep(workDirectory)
+    }
+
+    /// Deletes anything a crashed run left behind. Only guide downloads use this directory.
+    private static func sweep(_ directory: URL) {
+        let fileManager = FileManager.default
+        guard let names = try? fileManager.contentsOfDirectory(atPath: directory.path(percentEncoded: false)) else { return }
+        for name in names { try? fileManager.removeItem(at: directory.appending(path: name)) }
     }
 
     public func loadChannels(_ configuration: SourceConfiguration, sourceID: SourceID) async throws -> ChannelLoad {
@@ -63,11 +71,29 @@ public struct SourceLoader: Sendable {
 
     // MARK: - Helpers
 
+    /// Streams the playlist straight into the parser: a credential-bearing playlist never touches disk.
     private func loadPlaylist(url: URL, sourceID: SourceID) async throws -> M3UPlaylist {
-        let directory = try makeWorkDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let file = try await download(url, into: directory)
-        return try await Self.parsePlaylist(file: file, sourceID: sourceID)
+        let stream: HTTPByteStream
+        let response: HTTPURLResponse
+        do {
+            (stream, response) = try await loader.bytes(for: .spotter(url, timeout: 120))
+        } catch {
+            if Self.isCancellation(error) { throw CancellationError() }
+            throw SourceProblem.unreachable
+        }
+        guard (200..<300).contains(response.statusCode) else { throw SourceProblem.unreachable }
+        do {
+            return try await M3UParser.parse(bytes: stream, sourceID: sourceID)
+        } catch let problem as SourceProblem {
+            throw problem
+        } catch {
+            if Self.isCancellation(error) { throw CancellationError() }
+            throw SourceProblem.unreachable
+        }
+    }
+
+    private static func isCancellation(_ error: any Error) -> Bool {
+        error is CancellationError || (error as? URLError)?.code == .cancelled
     }
 
     private func makeWorkDirectory() throws -> URL {
@@ -99,11 +125,6 @@ public struct SourceLoader: Sendable {
             throw SourceProblem.storage
         }
         return destination
-    }
-
-    @concurrent
-    private static func parsePlaylist(file: URL, sourceID: SourceID) async throws -> M3UPlaylist {
-        try M3UParser.parse(fileURL: file, sourceID: sourceID)
     }
 
     @concurrent

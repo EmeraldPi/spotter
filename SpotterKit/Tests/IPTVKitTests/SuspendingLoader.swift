@@ -20,6 +20,14 @@ actor SuspendingLoader: HTTPDataLoading {
     }
 
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) { throw URLError(.badURL) }
+
+    func bytes(for request: URLRequest) async throws -> (HTTPByteStream, HTTPURLResponse) {
+        callCount += 1
+        startWaiters.forEach { $0.resume() }
+        startWaiters = []
+        try await Task.sleep(for: .seconds(60))
+        throw URLError(.timedOut)
+    }
 }
 
 /// Reports a 200 download whose file doesn't exist, so moving it into the work directory fails.
@@ -31,6 +39,8 @@ struct MissingFileLoader: HTTPDataLoading {
     }
 
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) { throw URLError(.badURL) }
+
+    func bytes(for request: URLRequest) async throws -> (HTTPByteStream, HTTPURLResponse) { throw URLError(.badURL) }
 }
 
 /// `data` suspends on the categories request until cancelled; records every requested URL.
@@ -44,6 +54,8 @@ actor CategoriesSuspendingLoader: HTTPDataLoading {
     }
 
     func download(for request: URLRequest) async throws -> (URL, HTTPURLResponse) { throw URLError(.badURL) }
+
+    func bytes(for request: URLRequest) async throws -> (HTTPByteStream, HTTPURLResponse) { throw URLError(.badURL) }
 
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let url = request.url!

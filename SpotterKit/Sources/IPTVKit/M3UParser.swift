@@ -1,9 +1,9 @@
 import Foundation
 import SpotterModels
+import SpotterNetworking
 
 public enum M3UParser {
     static let chunkSize = 64 * 1024
-    private static let newline = UInt8(ascii: "\n")
 
     /// Reads `fileURL` in 64 KB chunks and parses it line by line. Invalid UTF-8 never fails the parse.
     public static func parse(fileURL: URL, sourceID: SourceID) throws -> M3UPlaylist {
@@ -15,27 +15,7 @@ public enum M3UParser {
         }
         defer { try? handle.close() }
 
-        var state = ParseState(sourceID: sourceID)
-        var carry: [UInt8] = []
-        var isFirstLine = true
-        var headerChecked = false
-        var sawHeader = false
-
-        func handleLine(_ bytes: ArraySlice<UInt8>) {
-            var line = bytes
-            if isFirstLine {
-                isFirstLine = false
-                if line.starts(with: [0xEF, 0xBB, 0xBF]) { line = line.dropFirst(3) }
-            }
-            if line.last == UInt8(ascii: "\r") { line = line.dropLast() }
-            if !headerChecked, !line.allSatisfy({ $0 == 0x20 || $0 == 0x09 }) {
-                headerChecked = true
-                let trimmed = line.drop(while: { $0 == 0x20 || $0 == 0x09 })
-                sawHeader = trimmed.count >= 7 && trimmed.prefix(7).elementsEqual("#EXTM3U".utf8.map { $0 }) { ($0 | 0x20) == ($1 | 0x20) || $0 == $1 }
-            }
-            state.consume(line)
-        }
-
+        var splitter = M3ULineSplitter(sourceID: sourceID)
         while true {
             let chunk: Data
             do {
@@ -44,17 +24,20 @@ public enum M3UParser {
                 throw SourceProblem.storage
             }
             if chunk.isEmpty { break }
-            carry.append(contentsOf: chunk)
-            var start = carry.startIndex
-            while let nl = carry[start...].firstIndex(of: newline) {
-                handleLine(carry[start..<nl])
-                start = nl + 1
-            }
-            carry.removeSubrange(carry.startIndex..<start)
+            splitter.feed(chunk)
         }
-        if !carry.isEmpty { handleLine(carry[...]) }
+        return try splitter.finish()
+    }
 
-        guard state.sawPair || sawHeader else { throw SourceProblem.notAPlaylist }
-        return M3UPlaylist(guideURLs: state.guideURLs, channels: state.channels)
+    /// Parses a streamed body without it ever touching disk or becoming one big string.
+    /// Errors thrown by the stream propagate unchanged.
+    @concurrent
+    public static func parse(bytes: HTTPByteStream, sourceID: SourceID) async throws -> M3UPlaylist {
+        var splitter = M3ULineSplitter(sourceID: sourceID)
+        for try await chunk in bytes {
+            try Task.checkCancellation()
+            splitter.feed(chunk)
+        }
+        return try splitter.finish()
     }
 }

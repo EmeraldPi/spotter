@@ -19,6 +19,10 @@ actor StubLoader: HTTPDataLoading {
         throw URLError(.unsupportedURL)
     }
 
+    func bytes(for request: URLRequest) async throws -> (HTTPByteStream, HTTPURLResponse) {
+        throw URLError(.unsupportedURL)
+    }
+
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         guard let url = request.url else { throw URLError(.badURL) }
         requested.append(url)

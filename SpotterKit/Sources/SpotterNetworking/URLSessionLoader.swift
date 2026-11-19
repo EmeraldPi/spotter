@@ -42,6 +42,35 @@ public struct URLSessionLoader: HTTPDataLoading {
         return (owned, http)
     }
 
+    public func bytes(for request: URLRequest) async throws -> (HTTPByteStream, HTTPURLResponse) {
+        let (bytes, response) = try await session.bytes(for: prepared(request))
+        guard let http = response as? HTTPURLResponse else { throw HTTPError.notHTTP }
+        let stream = AsyncThrowingStream<Data, any Error> { continuation in
+            let task = Task {
+                do {
+                    var batch = Data()
+                    batch.reserveCapacity(Self.batchSize)
+                    for try await byte in bytes {
+                        batch.append(byte)
+                        if batch.count >= Self.batchSize {
+                            continuation.yield(batch)
+                            batch = Data()
+                            batch.reserveCapacity(Self.batchSize)
+                        }
+                    }
+                    if !batch.isEmpty { continuation.yield(batch) }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+        return (HTTPByteStream(stream), http)
+    }
+
+    private static let batchSize = 64 * 1024
+
     private func prepared(_ request: URLRequest) -> URLRequest {
         var request = request
         request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData

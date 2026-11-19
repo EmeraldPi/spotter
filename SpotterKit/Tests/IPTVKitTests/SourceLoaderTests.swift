@@ -186,11 +186,38 @@ import SpotterModels
         let missing = FileManager.default.temporaryDirectory.appending(path: "nope-\(UUID().uuidString)")
         let sut = SourceLoader(loader: MissingFileLoader(file: missing), workDirectory: work)
         await #expect(throws: SourceProblem.storage) {
-            try await sut.loadChannels(.m3u(url: URL(string: "http://x.example.com/playlist.m3u")!, guideOverride: nil), sourceID: sourceID)
-        }
-        await #expect(throws: SourceProblem.storage) {
             try await sut.loadGuide(urls: [URL(string: "http://g.example.com/1.xml")!, URL(string: "http://g.example.com/2.xml")!], window: window)
         }
         #expect(try leftovers(work).isEmpty)
+    }
+
+    @Test func m3uLoadNeverWritesAFile() async throws {
+        let work = try workDirectory()
+        let playlist = "#EXTM3U\n#EXTINF:-1 tvg-id=\"a\",ESPN\nhttp://tv.example.com/live/u/p/1.ts\n#EXTINF:-1,CNN\nhttp://tv.example.com/live/u/p/2.ts\n"
+        let loader = ProbeLoader(body: Data(playlist.utf8), probing: work)
+        let load = try await SourceLoader(loader: loader, workDirectory: work)
+            .loadChannels(.m3u(url: URL(string: "http://x.example.com/playlist.m3u?token=S3cretTok")!, guideOverride: nil), sourceID: sourceID)
+        #expect(load.channels.count == 2)
+        #expect(await loader.downloadCalled == false)
+        let listings = await loader.listings
+        #expect(listings.count > 2)
+        #expect(listings.allSatisfy { $0.isEmpty })
+        #expect(try leftovers(work).isEmpty)
+    }
+
+    @Test func initSweepsLeftoversFromWorkDirectory() throws {
+        let work = try workDirectory()
+        let stale = work.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: stale, withIntermediateDirectories: true)
+        try Data("leftover".utf8).write(to: stale.appending(path: "download"))
+        try Data("x".utf8).write(to: work.appending(path: "loose.file"))
+        _ = SourceLoader(loader: FileStubLoader([]), workDirectory: work)
+        #expect(try leftovers(work).isEmpty)
+    }
+
+    @Test func initCreatesNothingWhenWorkDirectoryIsMissing() {
+        let work = FileManager.default.temporaryDirectory.appending(path: "absent-\(UUID().uuidString)")
+        _ = SourceLoader(loader: FileStubLoader([]), workDirectory: work)
+        #expect(!FileManager.default.fileExists(atPath: work.path(percentEncoded: false)))
     }
 }

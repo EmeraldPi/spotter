@@ -39,6 +39,20 @@ actor FileStubLoader: HTTPDataLoading {
         }
     }
 
+    /// Streams the reply in 7 KB chunks; never writes a file.
+    func bytes(for request: URLRequest) async throws -> (HTTPByteStream, HTTPURLResponse) {
+        let (url, reply) = try reply(for: request)
+        let data: Data
+        let status: Int
+        switch reply {
+        case .failure: throw URLError(.notConnectedToInternet)
+        case .file(let source, let code): data = try Data(contentsOf: source); status = code
+        case .body(let body, let code): data = body; status = code
+        }
+        let chunks = stride(from: 0, to: data.count, by: 7_000).map { data[$0..<min($0 + 7_000, data.count)] }
+        return (HTTPByteStream(chunks: chunks), HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!)
+    }
+
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let (url, reply) = try reply(for: request)
         switch reply {

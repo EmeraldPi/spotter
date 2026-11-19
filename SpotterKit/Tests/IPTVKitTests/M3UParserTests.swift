@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import SpotterModels
+import SpotterNetworking
 @testable import IPTVKit
 
 @Suite struct M3UParserTests {
@@ -131,6 +132,42 @@ import SpotterModels
         let text = head + name + "\nhttp://example.com/1.ts\n"
         let list = try M3UParser.parse(fileURL: tempFile(Data(text.utf8)), sourceID: sourceID)
         #expect(list.channels.map(\.name) == [name])
+    }
+
+    @Test func byteStreamMatchesFileParse() async throws {
+        let data = try Data(contentsOf: fixture("m3u-messy"))
+        let chunks = stride(from: 0, to: data.count, by: 5).map { data[$0..<min($0 + 5, data.count)] }
+        let streamed = try await M3UParser.parse(bytes: HTTPByteStream(chunks: chunks), sourceID: sourceID)
+        let fromFile = try M3UParser.parse(fileURL: fixture("m3u-messy"), sourceID: sourceID)
+        #expect(streamed.channels == fromFile.channels)
+        #expect(streamed.guideURLs == fromFile.guideURLs)
+    }
+
+    @Test func byteStreamCRLFAndUTF8StraddlingChunks() async throws {
+        let text = "#EXTM3U\r\n#EXTINF:-1,Café 📺\r\nhttp://example.com/1.ts\r\n"
+        let data = Data(text.utf8)
+        let chunks = stride(from: 0, to: data.count, by: 1).map { data[$0..<($0 + 1)] }
+        let list = try await M3UParser.parse(bytes: HTTPByteStream(chunks: chunks), sourceID: sourceID)
+        #expect(list.channels.map(\.name) == ["Café 📺"])
+        #expect(list.channels[0].streamURL.absoluteString == "http://example.com/1.ts")
+    }
+
+    @Test func byteStreamHundredThousandChannels() async throws {
+        var chunks: [Data] = [Data("#EXTM3U\n".utf8)]
+        for batch in 0..<100 {
+            var text = ""
+            for i in (batch * 1_000)..<((batch + 1) * 1_000) {
+                text += "#EXTINF:-1 tvg-id=\"id\(i)\" tvg-name=\"Channel \(i) HD\" group-title=\"Group \(i % 50)\" tvg-chno=\"\(i)\",US: Channel \(i) HD\nhttp://tv.example.com:8080/live/user/pass/\(i).ts\n"
+            }
+            chunks.append(Data(text.utf8))
+        }
+        let list = try await M3UParser.parse(bytes: HTTPByteStream(chunks: chunks), sourceID: sourceID)
+        #expect(list.channels.count == 100_000)
+    }
+
+    @Test func byteStreamFailurePropagates() async {
+        let stream = HTTPByteStream(chunks: [Data("#EXTM3U\n".utf8)], failure: URLError(.networkConnectionLost))
+        await #expect(throws: URLError.self) { try await M3UParser.parse(bytes: stream, sourceID: sourceID) }
     }
 
     @Test func hundredThousandChannels() throws {

@@ -57,4 +57,17 @@ import Testing
         #expect(FileManager.default.fileExists(atPath: file.path))
         #expect(try Data(contentsOf: file) == CapturingProtocol.body)
     }
+
+    @Test func bytesStreamsBodyWithPreparedRequestAndNoFile() async throws {
+        let loader = makeLoader()
+        let (stream, response) = try await loader.bytes(for: .spotter(url, timeout: 10))
+        var received = Data()
+        for try await chunk in stream { received.append(chunk) }
+        #expect(response.statusCode == 200)
+        #expect(received == CapturingProtocol.body)
+        let captured = try #require(CapturingProtocol.lastRequest)
+        #expect(captured.value(forHTTPHeaderField: "User-Agent") == "Spotter/test")
+        #expect(captured.cachePolicy == .reloadIgnoringLocalAndRemoteCacheData)
+        #expect(captured.httpShouldHandleCookies == false)
+    }
 }
