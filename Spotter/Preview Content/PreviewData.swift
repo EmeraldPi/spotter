@@ -64,12 +64,13 @@ enum PreviewData {
                 channelsRefreshedAt: now.addingTimeInterval(-3600), guideRefreshedAt: now.addingTimeInterval(-3600),
                 accountExpiresAt: now.addingTimeInterval(86400 * 40), maxConnections: 2),
             m3u.id: SourceStatus(
-                channelCount: 312, channelsRefreshedAt: now.addingTimeInterval(-7200),
+                channelCount: 312, programmeCount: 2400, channelsRefreshedAt: now.addingTimeInterval(-7200),
                 guideRefreshedAt: now.addingTimeInterval(-7200), guideProblem: .guideUnavailable),
             loading.id: .empty,
             off.id: SourceStatus(channelCount: 80, channelsRefreshedAt: now.addingTimeInterval(-86400 * 3)),
             broken.id: SourceStatus(
-                channelCount: 50, channelsRefreshedAt: now.addingTimeInterval(-86400), channelsProblem: .unauthorized),
+                channelCount: 50, programmeCount: 1200, channelsRefreshedAt: now.addingTimeInterval(-86400),
+                guideRefreshedAt: now.addingTimeInterval(-86400), channelsProblem: .unauthorized),
         ]
         return ([xtream, m3u, loading, off, broken], statuses, [loading.id])
     }()

@@ -192,7 +192,10 @@ final class SourcesStore {
         guard !isReadOnly else { return }
         let previousOrder = sources.map(\.id)
         sources.move(fromOffsets: fromOffsets, toOffset: toOffset)
+        let producedOrder = sources.map(\.id)
         guard await persist() else {
+            // A newer move may have reordered the list while this save was in flight: leave that alone.
+            guard sources.map(\.id) == producedOrder else { return }
             let position = Dictionary(uniqueKeysWithValues: previousOrder.enumerated().map { ($1, $0) })
             sources.sort { (position[$0.id] ?? .max) < (position[$1.id] ?? .max) }
             return

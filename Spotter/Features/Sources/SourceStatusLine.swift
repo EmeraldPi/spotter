@@ -9,24 +9,26 @@ struct SourceStatusLine: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            if let problem = status.channelsProblem {
-                Text(problem.message)
-                    .foregroundStyle(.red)
-            } else if isRefreshing && status.channelsRefreshedAt == nil {
+            if isRefreshing && status.channelsRefreshedAt == nil && status.channelsProblem == nil {
                 Text("Loading channels…")
             } else if let refreshed = status.channelsRefreshedAt {
                 Text("\(status.channelCount.formatted()) \(status.channelCount == 1 ? "channel" : "channels") · Updated \(refreshed, format: .relative(presentation: .named))")
-            } else {
+            } else if status.channelsProblem == nil {
                 Text("Channels: not loaded yet")
             }
+            if let problem = status.channelsProblem {
+                Text(problem.message)
+                    .foregroundStyle(.red)
+            }
 
+            if status.guideRefreshedAt != nil {
+                Text("Guide: \(status.programmeCount.formatted()) \(status.programmeCount == 1 ? "programme" : "programmes")")
+            } else if status.guideProblem == nil {
+                Text("Guide: not loaded yet")
+            }
             if let problem = status.guideProblem {
                 Text(problem.message)
                     .foregroundStyle(.red)
-            } else if status.guideRefreshedAt != nil {
-                Text("Guide: \(status.programmeCount.formatted()) \(status.programmeCount == 1 ? "programme" : "programmes")")
-            } else {
-                Text("Guide: not loaded yet")
             }
 
             if source.kind == .xtream {

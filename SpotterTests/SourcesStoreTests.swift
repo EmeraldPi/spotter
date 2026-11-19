@@ -508,6 +508,29 @@ struct SourcesStoreTests {
         #expect(env.store.libraryProblem == nil)
     }
 
+    /// The first move's save fails after a second move already applied; the failure must not undo the newer order.
+    @Test func failedSaveDoesNotClobberNewerMove() async throws {
+        let env = makeEnv()
+        let a = try await addAndSettle(env)
+        var draft = m3uDraft
+        draft.name = "B"
+        let b = try await addAndSettle(env, draft)
+        draft.name = "C"
+        let c = try await addAndSettle(env, draft)
+        #expect(env.store.sources.map(\.id) == [a, b, c])
+        try setPermissions(0o555, env.root)
+        defer { try? setPermissions(0o755, env.root) }
+
+        let first = Task { await env.store.move(fromOffsets: IndexSet(integer: 2), toOffset: 0) }   // [c, a, b]
+        while env.store.sources.map(\.id) == [a, b, c] { await Task.yield() }
+        let second = Task { await env.store.move(fromOffsets: IndexSet(integer: 2), toOffset: 0) }  // [b, c, a]
+        while env.store.sources.map(\.id) == [c, a, b] { await Task.yield() }
+        try setPermissions(0o755, env.root)   // the second save succeeds
+        await first.value
+        await second.value
+        #expect(env.store.sources.map(\.id) == [b, c, a])
+    }
+
     @Test func unreadableSourcesFileIsQuarantinedAndNotOverwritten() async throws {
         let env = makeEnv()
         try FileManager.default.createDirectory(at: env.root, withIntermediateDirectories: true)
