@@ -14,13 +14,18 @@ A free, open-source iPhone/iPad app (tvOS later) that lists sports games on **to
 
 | Phase | Plan | State |
 |---|---|---|
-| 1 Foundation + Schedule | `docs/superpowers/plans/2026-11-17-phase-1-foundation-schedule.md` | Done (pending phase review) |
+| 1 Foundation + Schedule | `docs/superpowers/plans/2026-11-17-phase-1-foundation-schedule.md` | Done |
 | 2 IPTV Sources | to be written at start of phase | Next |
 | 3 Matching + Game page | to be written at start of phase | — |
 | 4 Playback + Multiview | to be written at start of phase | — |
 | 5 Search, Settings, About | to be written at start of phase | — |
 | 6 Hardening + release readiness | to be written at start of phase | — |
 | 7 tvOS | needs its own design pass | — |
+
+**Carry-over into Phase 2's plan (from the Phase 1 review):**
+- Move `ESPNDateParserTests` out of `FlexibleStringTests.swift` into its own file (one type per file).
+- Add an app unit-test target and cover `PreferencesStore` save ordering / `saveProblem` (currently covered only by build + review).
+- Owner preference pending: whether the iPad Games screen should show an in-page "Spotter" title (currently system behavior: none).
 
 Update this table (and the plan checkboxes) as tasks land. Record notable decisions and gotchas in **Decision log** / **Gotchas** below in the same commit that introduces them.
 

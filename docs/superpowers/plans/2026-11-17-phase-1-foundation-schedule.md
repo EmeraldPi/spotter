@@ -427,4 +427,4 @@ Behavior (spec §7.2, §7.3 header only):
 - [x] **Step 1:** `scripts/test.sh` → all package tests pass, `** BUILD SUCCEEDED **`.
 - [x] **Step 2:** `grep -rn "import UIKit" SpotterKit/Sources` → no matches. `grep -rnE "DispatchQueue|ObservableObject|@Published|foregroundColor\(|cornerRadius\(|NavigationView|DateFormatter" Spotter SpotterKit/Sources` → no matches.
 - [x] **Step 3:** Update `AGENTS.md`; commit `docs: mark phase 1 complete`.
-- [ ] **Step 4:** Whole-phase review by a reviewer subagent (`openai/gpt-6-luna#max`) against the spec sections §6.1, §7.1, §7.2 and the Review Focus list; fix findings before Phase 2 planning.
+- [x] **Step 4:** Whole-phase review by a reviewer subagent (`openai/gpt-6-luna#max`) against the spec sections §6.1, §7.1, §7.2 and the Review Focus list; fix findings before Phase 2 planning.
