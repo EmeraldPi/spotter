@@ -1,5 +1,6 @@
 import Foundation
 import SpotterModels
+import SpotterNetworking
 
 public actor ESPNScheduleClient {
     private let loader: any HTTPDataLoading
@@ -39,8 +40,7 @@ public actor ESPNScheduleClient {
 
     private static func load(_ url: URL, query: LeagueQuery, loader: any HTTPDataLoading) async -> [Game]? {
         do {
-            let (data, response) = try await loader.data(from: url)
-            guard let http = response as? HTTPURLResponse else { throw ESPNError.badResponse }
+            let (data, http) = try await loader.data(for: .spotter(url, timeout: 15))
             guard http.statusCode == 200 else { throw ESPNError.http(status: http.statusCode) }
             switch query.endpoint {
             case .header: return try ESPNHeaderDecoder.decode(data)

@@ -1,5 +1,6 @@
 import Foundation
 import ESPNClient
+import SpotterNetworking
 
 /// Maps a URL substring to a canned response (first match wins) and records every requested URL.
 actor StubLoader: HTTPDataLoading {
@@ -15,7 +16,12 @@ actor StubLoader: HTTPDataLoading {
         self.rules = rules.map { (substring: $0.0, reply: $0.1) }
     }
 
-    func data(from url: URL) async throws -> (Data, URLResponse) {
+    func download(for request: URLRequest) async throws -> (URL, HTTPURLResponse) {
+        throw URLError(.unsupportedURL)
+    }
+
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        guard let url = request.url else { throw URLError(.badURL) }
         requested.append(url)
         guard let rule = rules.first(where: { url.absoluteString.contains($0.substring) }) else {
             throw URLError(.badURL)
