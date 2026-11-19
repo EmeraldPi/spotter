@@ -12,6 +12,11 @@ final class TestClock {
     func advance(hours: Double) { now = now.addingTimeInterval(hours * 3600) }
 }
 
+final class Box<T>: @unchecked Sendable {
+    var value: T
+    init(_ value: T) { self.value = value }
+}
+
 @MainActor
 struct SourcesStoreTests {
     @MainActor struct Env {
@@ -762,5 +767,60 @@ struct SourcesStoreTests {
         #expect(try await env.library.secrets(for: id) == oldSecrets)
         #expect(try await env.library.cache(for: id)?.channels.map(\.name) == oldChannels)
         #expect(env.store.statuses[id]?.channelCount == 2)
+    }
+
+    // MARK: Verified snapshot and rollback failures
+
+    private func makeSpyEnv(loading: StubSourceLoading = StubSourceLoading()) -> (
+        store: SourcesStore, library: SourceLibrary, secrets: SpyingSecretStore, loading: StubSourceLoading, root: URL
+    ) {
+        let root = URL.temporaryDirectory.appending(path: "SpotterTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let secrets = SpyingSecretStore()
+        let library = SourceLibrary(
+            secrets: secrets, sourcesFile: root.appending(path: "sources.json"),
+            cacheRoot: { id in root.appending(path: id.rawValue.uuidString, directoryHint: .isDirectory) })
+        return (SourcesStore(library: library, loading: loading), library, secrets, loading, root)
+    }
+
+    @Test func updateAbortsWhenOldSnapshotUnreadable() async throws {
+        let env = makeSpyEnv()
+        let id = try await env.store.add(xtreamDraft)
+        await env.store.waitForRefresh(id)
+        let directory = env.root.appending(path: id.rawValue.uuidString, directoryHint: .isDirectory)
+        // Corrupt channel cache that can't be deleted: reading it throws.
+        try Data("garbage".utf8).write(to: directory.appending(path: "channels.bin"))
+        try setPermissions(0o555, directory)
+        defer { try? setPermissions(0o755, directory) }
+        let writesBefore = await env.secrets.sourceWrites
+
+        var edited = xtreamDraft
+        edited.name = "Renamed"
+        edited.xtreamPassword = "other"
+        await #expect(throws: SourceProblem.storage) { try await env.store.update(id, with: edited) }
+
+        #expect(await env.secrets.sourceWrites == writesBefore)
+        #expect(env.store.sources.first?.name == "Xt")
+        try setPermissions(0o755, directory)
+        #expect(try await env.library.secrets(for: id)?.xtreamPassword == "pw")
+    }
+
+    @Test func rollbackFailureSetsLibraryProblem() async throws {
+        // Saving the channel cache fails (a file sits where its directory belongs), and so does deleting the secrets.
+        let rootBox = Box<URL?>(nil)
+        let loading = StubSourceLoading(channels: { _, id in
+            if let root = rootBox.value {
+                try Data("x".utf8).write(to: root.appending(path: id.rawValue.uuidString))
+            }
+            return StubSourceLoading.channelLoad(id)
+        })
+        let env = makeSpyEnv(loading: loading)
+        rootBox.value = env.root
+        try FileManager.default.createDirectory(at: env.root, withIntermediateDirectories: true)
+        await env.secrets.failDeletes()
+
+        await #expect(throws: SourceProblem.storage) { try await env.store.add(m3uDraft) }
+
+        #expect(env.store.sources.isEmpty)
+        #expect(env.store.libraryProblem == .storage)
     }
 }

@@ -123,6 +123,14 @@ public actor SourceLibrary {
         }
     }
 
+    /// Removes only the channel cache (used to undo a first write). Missing is fine.
+    public func deleteChannels(for id: SourceID) async throws {
+        try await serialized(id) { lib in
+            guard !lib.deleted.contains(id) else { return }
+            try await lib.channelsStore(for: id).delete()
+        }
+    }
+
     public func saveGuide(channels: [GuideChannel], programmes: [Programme], for id: SourceID) async throws {
         try await serialized(id) { lib in
             guard !lib.deleted.contains(id) else { return }

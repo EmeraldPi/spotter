@@ -108,3 +108,26 @@ actor GatedSecretStore: SecretStore {
         try await base.storeIfAbsent(data, for: account)
     }
 }
+
+/// Counts writes to per-source secrets; can be told to fail deletions.
+actor SpyingSecretStore: SecretStore {
+    private let base = InMemorySecretStore()
+    private(set) var sourceWrites = 0
+    private var failsDeletes = false
+
+    func failDeletes() { failsDeletes = true }
+
+    func data(for account: String) async throws -> Data? { try await base.data(for: account) }
+
+    func setData(_ data: Data?, for account: String) async throws {
+        if account.hasPrefix("source.") {
+            sourceWrites += 1
+            if data == nil, failsDeletes { throw CocoaError(.fileWriteUnknown) }
+        }
+        try await base.setData(data, for: account)
+    }
+
+    func storeIfAbsent(_ data: Data, for account: String) async throws -> Data {
+        try await base.storeIfAbsent(data, for: account)
+    }
+}

@@ -96,7 +96,12 @@ final class SourcesStore {
     func update(_ id: SourceID, with draft: SourceDraft) async throws {
         guard !isReadOnly else { throw SourceProblem.storage }
         guard let old = sources.first(where: { $0.id == id }) else { return }
-        let oldSecrets = try? await library.secrets(for: id)
+        let oldSecrets: SourceSecrets?
+        do {
+            oldSecrets = try await library.secrets(for: id)
+        } catch {
+            throw SourceProblem.storage
+        }
         let parsed = try Self.parse(draft, existing: oldSecrets)
 
         let connectionChanged = old.kind != parsed.kind
@@ -134,8 +139,10 @@ final class SourcesStore {
         } catch {
             sources.removeAll { $0.id == id }
             statuses[id] = nil
-            try? await library.delete(id)
-            _ = await persist()
+            var rollbackFailed = false
+            do { try await library.delete(id) } catch { rollbackFailed = true }
+            if !(await persist()) { rollbackFailed = true }
+            if rollbackFailed { libraryProblem = .storage }
             throw (error as? SourceProblem) ?? SourceProblem.storage
         }
     }
@@ -147,7 +154,13 @@ final class SourcesStore {
     ) async throws -> Bool {
         guard sources.contains(where: { $0.id == id }) else { return false }
         let oldStatus = statuses[id]
-        let oldCache = load == nil ? nil : try? await library.cache(for: id)
+        // The old state must be readable before anything is written, or the update can't be undone.
+        let oldCache: SourceCache?
+        do {
+            oldCache = load == nil ? nil : try await library.cache(for: id)
+        } catch {
+            throw SourceProblem.storage
+        }
         do {
             try await library.setSecrets(secrets, for: id)
             guard let index = sources.firstIndex(where: { $0.id == id }) else { return false }
@@ -161,16 +174,26 @@ final class SourcesStore {
             guard await persist() else { throw SourceProblem.storage }
             return true
         } catch {
-            try? await library.setSecrets(oldSecrets, for: id)
-            if let cache = oldCache {
-                try? await library.saveChannels(cache.channels, discoveredGuideURLs: cache.discoveredGuideURLs, for: id)
+            // Every step is attempted; any failure is surfaced, the original error is rethrown.
+            var rollbackFailed = false
+            do { try await library.setSecrets(oldSecrets, for: id) } catch { rollbackFailed = true }
+            if load != nil {
+                do {
+                    if let cache = oldCache {
+                        try await library.saveChannels(
+                            cache.channels, discoveredGuideURLs: cache.discoveredGuideURLs, for: id)
+                    } else {
+                        try await library.deleteChannels(for: id)
+                    }
+                } catch { rollbackFailed = true }
             }
             if let current = sources.firstIndex(where: { $0.id == id }) {
                 sources[current] = old
                 statuses[id] = oldStatus
                 bumpIfEnabled(id)
             }
-            _ = await persist()
+            if !(await persist()) { rollbackFailed = true }
+            if rollbackFailed { libraryProblem = .storage }
             throw (error as? SourceProblem) ?? SourceProblem.storage
         }
     }
