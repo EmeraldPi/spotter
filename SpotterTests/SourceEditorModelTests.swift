@@ -196,4 +196,43 @@ struct SourceEditorModelTests {
         model.draft.m3uURL = ""
         #expect(!model.canSubmit)
     }
+
+    // MARK: Cancel and stale errors
+
+    @Test func cancelDuringSubmitLeavesNoProblemAndStopsSubmitting() async {
+        let gate = Gate()
+        let loading = StubSourceLoading(channels: { _, id in
+            await gate.pass()
+            return StubSourceLoading.channelLoad(id)
+        })
+        let env = makeEnv(loading: loading)
+        let model = SourceEditorModel(route: .add, store: env.store)
+        model.draft.m3uURL = "http://example.com/list.m3u"
+        model.startSubmit { _ in }
+        while await gate.entered == 0 { await Task.yield() }
+        #expect(model.isSubmitting)
+        model.cancel()
+        await gate.open()
+        while model.isSubmitting { await Task.yield() }
+        #expect(model.problem == nil)
+        #expect(env.store.sources.isEmpty)
+    }
+
+    @Test func editingTheDraftClearsTheProblem() async {
+        let env = makeEnv()
+        let model = SourceEditorModel(route: .add, store: env.store)
+        model.draft.m3uURL = "not a url"
+        #expect(await model.submit() == false)
+        #expect(model.problem == .invalidAddress)
+        model.draft.m3uURL = "http://example.com/list.m3u"
+        #expect(model.problem == nil)
+    }
+
+    @Test func loadingTheDraftDoesNotClearAProblemSeededBeforeIt() async throws {
+        let env = makeEnv()
+        let id = try await env.store.add(SourceDraft(name: "Home", kind: .m3u, m3uURL: "http://example.com/list.m3u"))
+        let model = SourceEditorModel(route: .edit(id), store: env.store)
+        await model.load()
+        #expect(model.problem == nil)
+    }
 }

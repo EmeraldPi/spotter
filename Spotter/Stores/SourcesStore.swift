@@ -80,6 +80,7 @@ final class SourcesStore {
         let parsed = try Self.parse(draft, existing: nil)
         let id = SourceID.new()
         let load = try await validate(parsed, sourceID: id)
+        try Task.checkCancellation()
 
         let source = Source(
             id: id, name: parsed.name, kind: parsed.kind, xtreamServer: parsed.server,
@@ -95,7 +96,7 @@ final class SourcesStore {
             sources.removeAll { $0.id == id }
             statuses[id] = nil
             try? await library.delete(id)
-            throw error is SourceProblem ? error : SourceProblem.storage
+            throw (error is SourceProblem || error is CancellationError) ? error : SourceProblem.storage
         }
         _ = startRefresh(id, forceChannels: false, forceGuide: true)
         return id
@@ -115,6 +116,7 @@ final class SourcesStore {
         let overrideChanged = oldSecrets?.guideOverrideURL != parsed.secrets.guideOverrideURL
 
         let load = connectionChanged ? try await validate(parsed, sourceID: id) : nil
+        try Task.checkCancellation()
         guard sources.contains(where: { $0.id == id }) else { return }
         cancelRefresh(id)
 

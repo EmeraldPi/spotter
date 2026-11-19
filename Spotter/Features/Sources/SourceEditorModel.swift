@@ -6,16 +6,20 @@ import SpotterModels
 @MainActor
 @Observable
 final class SourceEditorModel {
-    var draft = SourceDraft()
+    var draft = SourceDraft() {
+        didSet { if draft != oldValue { problem = nil } }
+    }
     private(set) var isSubmitting = false
     private(set) var problem: SourceProblem?
 
     let route: SourceEditorRoute
     private let store: SourcesStore
+    @ObservationIgnored private var submitTask: Task<Void, Never>?
 
-    init(route: SourceEditorRoute, store: SourcesStore) {
+    init(route: SourceEditorRoute, store: SourcesStore, initialKind: SourceKind = .m3u) {
         self.route = route
         self.store = store
+        draft.kind = initialKind
     }
 
     var isEditing: Bool {
@@ -49,7 +53,9 @@ final class SourceEditorModel {
     /// Loads the stored fields when editing. The password stays blank.
     func load() async {
         guard case .edit(let id) = route, let stored = await store.draft(for: id) else { return }
+        let seeded = problem
         draft = stored
+        problem = seeded
     }
 
     /// Saves the source. `true` means the sheet should close; otherwise `problem` explains why not.
@@ -67,12 +73,30 @@ final class SourceEditorModel {
             case .edit(let id): try await store.update(id, with: toSave)
             }
             return true
+        } catch is CancellationError {
+            return false
         } catch let error as SourceProblem {
             problem = error
         } catch {
             problem = .storage
         }
         return false
+    }
+
+    /// Runs `submit()` in a task the model keeps, so `cancel()` can stop it.
+    func startSubmit(onFinished: @escaping (Bool) -> Void) {
+        guard submitTask == nil else { return }
+        submitTask = Task {
+            let saved = await submit()
+            submitTask = nil
+            if saved { onFinished(true) }
+        }
+    }
+
+    /// Stops a check in progress; nothing is saved.
+    func cancel() {
+        submitTask?.cancel()
+        submitTask = nil
     }
 
     #if DEBUG

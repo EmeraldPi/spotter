@@ -632,4 +632,58 @@ struct SourcesStoreTests {
         #expect(env.store.libraryProblem == .storage)
         #expect(try Data(contentsOf: env.sourcesFile) == garbage)
     }
+
+    // MARK: Cancellation during validation
+
+    @Test func addCancelledDuringValidationSavesNothing() async throws {
+        let gate = Gate()
+        let loading = StubSourceLoading(channels: { _, id in
+            await gate.pass()
+            return StubSourceLoading.channelLoad(id)
+        })
+        let env = makeEnv(loading: loading)
+        let draft = m3uDraft
+        let store = env.store
+        let task = Task { try await store.add(draft) }
+        while await gate.entered == 0 { await Task.yield() }
+        task.cancel()
+        await gate.open()
+        await #expect(throws: CancellationError.self) { try await task.value }
+
+        #expect(env.store.sources.isEmpty)
+        #expect(env.store.statuses.isEmpty)
+        let ids = await loading.channelSourceIDs
+        #expect(ids.count == 1)
+        for id in ids {
+            #expect(try await env.library.secrets(for: id) == nil)
+            #expect(!FileManager.default.fileExists(atPath: env.cacheDirectory(id).path(percentEncoded: false)))
+        }
+        #expect(!FileManager.default.fileExists(atPath: env.sourcesFile.path(percentEncoded: false)))
+    }
+
+    @Test func updateCancelledDuringValidationChangesNothing() async throws {
+        let env = makeEnv()
+        let id = try await addAndSettle(env, xtreamDraft)
+        let before = try Data(contentsOf: env.sourcesFile)
+        let secretsBefore = try await env.library.secrets(for: id)
+
+        let gate = Gate()
+        await env.loading.setChannels { _, id in
+            await gate.pass()
+            return StubSourceLoading.channelLoad(id)
+        }
+        var edited = xtreamDraft
+        edited.name = "Renamed"
+        edited.xtreamPassword = "other"
+        let store = env.store
+        let task = Task { [edited] in try await store.update(id, with: edited) }
+        while await gate.entered == 0 { await Task.yield() }
+        task.cancel()
+        await gate.open()
+        await #expect(throws: CancellationError.self) { try await task.value }
+
+        #expect(env.store.sources.first?.name == "Xt")
+        #expect(try await env.library.secrets(for: id) == secretsBefore)
+        #expect(try Data(contentsOf: env.sourcesFile) == before)
+    }
 }

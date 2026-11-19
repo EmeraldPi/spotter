@@ -6,7 +6,8 @@ struct SourceEditorView: View {
     @State private var model: SourceEditorModel
 
     init(route: SourceEditorRoute, store: SourcesStore) {
-        self.init(model: SourceEditorModel(route: route, store: store))
+        self.init(model: SourceEditorModel(
+            route: route, store: store, initialKind: InitialSourceEditorArgument.kind))
     }
 
     init(model: SourceEditorModel) {
@@ -60,11 +61,14 @@ struct SourceEditorView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel") {
+                        model.cancel()
+                        dismiss()
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(model.isEditing ? "Save" : "Add") {
-                        Task { if await model.submit() { dismiss() } }
+                        model.startSubmit { _ in dismiss() }
                     }
                     .disabled(!model.canSubmit || model.isSubmitting)
                 }
@@ -72,6 +76,7 @@ struct SourceEditorView: View {
         }
         .interactiveDismissDisabled(model.isSubmitting)
         .task { await model.load() }
+        .onDisappear { model.cancel() }
     }
 }
 
