@@ -2,7 +2,7 @@ import SwiftUI
 
 struct RootTabView: View {
     @State private var selection: AppTab = .games
-    @State private var searchText = ""
+    @State private var searchQuery = ""
 
     var body: some View {
         TabView(selection: $selection) {
@@ -19,10 +19,13 @@ struct RootTabView: View {
                 SettingsPlaceholderView()
             }
             Tab(value: AppTab.search, role: .search) {
-                SearchPlaceholderView(query: searchText)
+                SearchPlaceholderView(query: searchQuery)
             }
         }
-        .searchable(text: $searchText)
+        .searchable(text: $searchQuery, prompt: Text("Search teams, games, channels"))
+        // Selecting the search tab focuses the field and raises the keyboard,
+        // instead of waiting for a second tap on the field.
+        .tabViewSearchActivation(.searchTabSelection)
         .tabBarMinimizeBehavior(.onScrollDown)
         .environment(\.openTab, OpenTabAction { selection = $0 })
     }
