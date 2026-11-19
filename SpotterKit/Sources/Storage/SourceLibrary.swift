@@ -29,6 +29,10 @@ public actor SourceLibrary {
     private let sourcesStore: JSONFileStore<SourcesFile>
     private let cacheRoot: @Sendable (SourceID) -> URL
     private let keyProvider: CacheKeyProvider
+    /// Per-source serial chain: each operation waits for the previous one for the same source.
+    private var tails: [SourceID: Task<Void, Never>] = [:]
+    /// Deleted source ids (UUIDs are never reused); later writes for them are no-ops.
+    private var deleted: Set<SourceID> = []
 
     public init(
         secrets: any SecretStore,
@@ -60,12 +64,19 @@ public actor SourceLibrary {
     }
 
     public func setSecrets(_ secrets: SourceSecrets?, for id: SourceID) async throws {
-        try await secretStore.setSourceSecrets(secrets, for: id)
+        try await serialized(id) { lib in
+            guard !lib.deleted.contains(id) else { return }
+            try await lib.secretStore.setSourceSecrets(secrets, for: id)
+        }
     }
 
     /// An unreadable or undecodable cache file (key lost, corruption) is deleted and treated as missing.
     /// Returns `nil` only when both files are missing.
     public func cache(for id: SourceID) async throws -> SourceCache? {
+        try await serialized(id) { lib in try await lib.readCache(for: id) }
+    }
+
+    private func readCache(for id: SourceID) async throws -> SourceCache? {
         var channelsFile: ChannelsFile?
         let encrypted = channelsStore(for: id)
         do {
@@ -79,7 +90,7 @@ public actor SourceLibrary {
         do {
             guideFile = try await plain.load()
         } catch is DecodingError {
-            try? FileManager.default.removeItem(at: guideURL(for: id))
+            try FileManager.default.removeItem(at: guideURL(for: id))
         }
 
         guard channelsFile != nil || guideFile != nil else { return nil }
@@ -91,22 +102,44 @@ public actor SourceLibrary {
     }
 
     public func saveChannels(_ channels: [Channel], discoveredGuideURLs: [URL], for id: SourceID) async throws {
-        try await channelsStore(for: id).save(
-            ChannelsFile(channels: channels, discoveredGuideURLs: discoveredGuideURLs))
+        try await serialized(id) { lib in
+            guard !lib.deleted.contains(id) else { return }
+            try await lib.channelsStore(for: id).save(
+                ChannelsFile(channels: channels, discoveredGuideURLs: discoveredGuideURLs))
+        }
     }
 
     public func saveGuide(channels: [GuideChannel], programmes: [Programme], for id: SourceID) async throws {
-        try await guideStore(for: id).save(GuideFile(guideChannels: channels, programmes: programmes))
+        try await serialized(id) { lib in
+            guard !lib.deleted.contains(id) else { return }
+            try await lib.guideStore(for: id).save(GuideFile(guideChannels: channels, programmes: programmes))
+        }
     }
 
     /// Removes the source's secrets and its whole cache directory. Safe to call repeatedly.
     public func delete(_ id: SourceID) async throws {
-        try await secretStore.setSourceSecrets(nil, for: id)
-        do {
-            try FileManager.default.removeItem(at: cacheRoot(id))
-        } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
-            return
+        try await serialized(id) { lib in
+            lib.deleted.insert(id)
+            try await lib.secretStore.setSourceSecrets(nil, for: id)
+            do {
+                try FileManager.default.removeItem(at: lib.cacheRoot(id))
+            } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+                return
+            }
         }
+    }
+
+    /// Runs `work` after every earlier operation for `id` has finished; errors propagate to the caller.
+    private func serialized<T: Sendable>(
+        _ id: SourceID, _ work: @escaping @Sendable (isolated SourceLibrary) async throws -> T
+    ) async throws -> T {
+        let previous = tails[id]
+        let task = Task { () -> Result<T, any Error> in
+            await previous?.value
+            do { return .success(try await work(self)) } catch { return .failure(error) }
+        }
+        tails[id] = Task { _ = await task.value }
+        return try await task.value.get()
     }
 
     private func guideURL(for id: SourceID) -> URL {

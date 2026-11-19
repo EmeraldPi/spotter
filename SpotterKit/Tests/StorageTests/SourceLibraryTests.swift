@@ -178,6 +178,71 @@ import Testing
         #expect(scanned >= 5)
     }
 
+    @Test func saveAfterDeleteIsNoOp() async throws {
+        let env = Env()
+        defer { env.cleanup() }
+        let id = SourceID.new()
+        try await env.library.saveChannels([channel(id, "1", url: "http://h/1.ts")], discoveredGuideURLs: [], for: id)
+        try await env.library.delete(id)
+        try await env.library.saveChannels([channel(id, "1", url: "http://h/1.ts")], discoveredGuideURLs: [], for: id)
+        try await env.library.saveGuide(channels: [GuideChannel(id: "a", displayNames: ["A"])], programmes: [], for: id)
+        try await env.library.setSecrets(SourceSecrets(xtreamPassword: "pw"), for: id)
+        #expect(!FileManager.default.fileExists(atPath: env.directory(id).path))
+        #expect(try await env.library.secrets(for: id) == nil)
+    }
+
+    @Test func concurrentSaveAndDeleteLeavesNothing() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "srclib-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let gate = Gate()
+        let store = GatedSecretStore(gate: gate)
+        let id = SourceID.new()
+        let dir = root.appending(path: "caches/\(id.rawValue.uuidString)")
+        let library = SourceLibrary(
+            secrets: store, sourcesFile: root.appending(path: "sources.json"), cacheRoot: { _ in dir })
+        let save = Task {
+            try await library.saveChannels([channel(id, "1", url: "http://h/1.ts")], discoveredGuideURLs: [], for: id)
+        }
+        while !(await gate.isWaiting) { await Task.yield() }  // save is provably suspended mid-flight
+        let delete = Task { try await library.delete(id) }
+        for _ in 0..<50 { await Task.yield() }
+        await gate.release()
+        try await save.value
+        try await delete.value
+        #expect(!FileManager.default.fileExists(atPath: dir.path))
+        #expect(try await library.secrets(for: id) == nil)
+    }
+
+    private actor Gate {
+        private var continuation: CheckedContinuation<Void, Never>?
+        private var released = false
+        private(set) var isWaiting = false
+        func wait() async {
+            if released { return }
+            isWaiting = true
+            await withCheckedContinuation { continuation = $0 }
+        }
+        func release() {
+            released = true
+            continuation?.resume()
+            continuation = nil
+        }
+    }
+
+    /// Suspends the cache-key lookup until the gate is released.
+    private struct GatedSecretStore: SecretStore {
+        let gate: Gate
+        let base = InMemorySecretStore()
+        func data(for account: String) async throws -> Data? {
+            if account == "cache-key" { await gate.wait() }
+            return try await base.data(for: account)
+        }
+        func setData(_ data: Data?, for account: String) async throws { try await base.setData(data, for: account) }
+        func storeIfAbsent(_ data: Data, for account: String) async throws -> Data {
+            try await base.storeIfAbsent(data, for: account)
+        }
+    }
+
     private static func scan(_ root: URL, for secret: String) throws -> (scanned: Int, leaks: [String]) {
         let needle = Data(secret.utf8)
         var scanned = 0
