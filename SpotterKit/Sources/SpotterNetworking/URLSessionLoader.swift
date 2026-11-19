@@ -4,10 +4,10 @@ public struct URLSessionLoader: HTTPDataLoading {
     private let session: URLSession
     private let userAgent: String
 
-    public static var defaultUserAgent: String {
+    public static let defaultUserAgent: String = {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
         return "Spotter/\(version ?? "dev")"
-    }
+    }()
 
     /// Ephemeral session with no URL cache and no cookie handling.
     public static func makeSession() -> URLSession {
@@ -44,6 +44,8 @@ public struct URLSessionLoader: HTTPDataLoading {
 
     private func prepared(_ request: URLRequest) -> URLRequest {
         var request = request
+        request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        request.httpShouldHandleCookies = false
         if request.value(forHTTPHeaderField: "User-Agent") == nil {
             request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         }
