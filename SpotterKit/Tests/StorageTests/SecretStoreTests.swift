@@ -68,22 +68,42 @@ import SpotterModels
     @Test func malformedCacheKeyIsRepaired() async throws {
         let store = InMemorySecretStore()
         try await store.setData(Data([1, 2, 3, 4, 5]), for: "cache-key")
-        let first = try await store.cacheKey()
+        let provider = CacheKeyProvider(store: store)
+        let first = try await provider.key()
         #expect(first.bitCount == 256)
         #expect(try await store.data(for: "cache-key")?.count == 32)
-        #expect(try await store.cacheKey() == first)
+        #expect(try await provider.key() == first)
+    }
+
+    @Test func concurrentRepairOfMalformedKeyAgrees() async throws {
+        let store = InMemorySecretStore()
+        try await store.setData(Data([1, 2, 3, 4, 5]), for: "cache-key")
+        let provider = CacheKeyProvider(store: store)
+        async let a = provider.key()
+        async let b = provider.key()
+        async let c = provider.key()
+        async let d = provider.key()
+        async let e = provider.key()
+        async let f = provider.key()
+        async let g = provider.key()
+        async let h = provider.key()
+        let keys = try await [a, b, c, d, e, f, g, h].map { $0.withUnsafeBytes { Data($0) } }
+        #expect(Set(keys).count == 1)
+        let stored = try await store.data(for: "cache-key")
+        #expect(stored?.count == 32)
+        #expect(stored == keys[0])
     }
 
     @Test func concurrentFirstCacheKeyCallsAgree() async throws {
-        let memory = InMemorySecretStore()
-        async let a = memory.cacheKey()
-        async let b = memory.cacheKey()
-        async let c = memory.cacheKey()
-        async let d = memory.cacheKey()
-        async let e = memory.cacheKey()
-        async let f = memory.cacheKey()
-        async let g = memory.cacheKey()
-        async let h = memory.cacheKey()
+        let memory = CacheKeyProvider(store: InMemorySecretStore())
+        async let a = memory.key()
+        async let b = memory.key()
+        async let c = memory.key()
+        async let d = memory.key()
+        async let e = memory.key()
+        async let f = memory.key()
+        async let g = memory.key()
+        async let h = memory.key()
         let keys = try await [a, b, c, d, e, f, g, h]
         #expect(Set(keys.map { $0.withUnsafeBytes { Data($0) } }).count == 1)
     }
@@ -91,16 +111,16 @@ import SpotterModels
     @Test func concurrentFirstCacheKeyCallsAgreeKeychain() async throws {
         let service = "io.github.emeraldpi.Spotter.tests.\(UUID().uuidString)"
         defer { Self.deleteService(service) }
-        let store = KeychainSecretStore(service: service)
+        let provider = CacheKeyProvider(store: KeychainSecretStore(service: service))
         do {
-            async let a = store.cacheKey()
-            async let b = store.cacheKey()
-            async let c = store.cacheKey()
-            async let d = store.cacheKey()
-            async let e = store.cacheKey()
-            async let f = store.cacheKey()
-            async let g = store.cacheKey()
-            async let h = store.cacheKey()
+            async let a = provider.key()
+            async let b = provider.key()
+            async let c = provider.key()
+            async let d = provider.key()
+            async let e = provider.key()
+            async let f = provider.key()
+            async let g = provider.key()
+            async let h = provider.key()
             let keys = try await [a, b, c, d, e, f, g, h]
             #expect(Set(keys.map { $0.withUnsafeBytes { Data($0) } }).count == 1)
         } catch let error as KeychainError where error.status == -34018 {
@@ -111,9 +131,9 @@ import SpotterModels
     }
 
     @Test func cacheKeyIsStable() async throws {
-        let store = InMemorySecretStore()
-        let first = try await store.cacheKey()
-        let second = try await store.cacheKey()
+        let provider = CacheKeyProvider(store: InMemorySecretStore())
+        let first = try await provider.key()
+        let second = try await provider.key()
         #expect(first == second)
         #expect(first.bitCount == 256)
     }

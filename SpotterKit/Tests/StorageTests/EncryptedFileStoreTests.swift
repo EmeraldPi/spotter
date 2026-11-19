@@ -15,10 +15,10 @@ import Testing
     }
 
     @Test func encryptedRoundTrip() async throws {
-        let key = SymmetricKey(size: .bits256)
+        let provider = CacheKeyProvider(store: InMemorySecretStore())
         let url = tempURL()
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent().deletingLastPathComponent()) }
-        let store = EncryptedFileStore<Payload>(fileURL: url, keyProvider: { key })
+        let store = EncryptedFileStore<Payload>(fileURL: url, keyProvider: { try await provider.key() })
         let value = Payload(url: "http://host/live/user/pass/1.ts", date: Date(timeIntervalSince1970: 1_700_000_000.5))
         try await store.save(value)
         #expect(try await store.load() == value)
