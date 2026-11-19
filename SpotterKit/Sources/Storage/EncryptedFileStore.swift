@@ -1,11 +1,6 @@
 import CryptoKit
 import Foundation
 
-public enum EncryptedFileStoreError: Error, Equatable, Sendable {
-    /// The file exists but couldn't be decrypted or decoded (wrong key or corruption).
-    case unreadable
-}
-
 /// Persists one Codable value as AES-GCM–sealed JSON.
 public actor EncryptedFileStore<Value: Codable & Sendable> {
     private let fileURL: URL

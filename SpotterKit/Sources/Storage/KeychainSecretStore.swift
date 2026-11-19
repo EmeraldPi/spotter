@@ -1,11 +1,6 @@
 import Foundation
 import Security
 
-/// A Keychain failure. Carries only the status code — never the account or data.
-public struct KeychainError: Error, Equatable, Sendable {
-    public let status: OSStatus
-}
-
 /// Generic-password Keychain storage, one item per account under a service name.
 public actor KeychainSecretStore: SecretStore {
     private let service: String
@@ -33,8 +28,11 @@ public actor KeychainSecretStore: SecretStore {
             guard status == errSecSuccess || status == errSecItemNotFound else { throw KeychainError(status: status) }
             return
         }
-        let updateStatus = SecItemUpdate(
-            baseQuery(account) as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        let attributes: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ]
+        let updateStatus = SecItemUpdate(baseQuery(account) as CFDictionary, attributes as CFDictionary)
         switch updateStatus {
         case errSecSuccess: return
         case errSecItemNotFound:

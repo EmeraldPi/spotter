@@ -6,15 +6,15 @@ public actor InMemorySecretStore: SecretStore {
 
     public init() {}
 
-    public func data(for account: String) -> Data? {
+    public func data(for account: String) throws -> Data? {
         items[account]
     }
 
-    public func setData(_ data: Data?, for account: String) {
+    public func setData(_ data: Data?, for account: String) throws {
         items[account] = data
     }
 
-    public func storeIfAbsent(_ data: Data, for account: String) -> Data {
+    public func storeIfAbsent(_ data: Data, for account: String) throws -> Data {
         if let existing = items[account] { return existing }
         items[account] = data
         return data

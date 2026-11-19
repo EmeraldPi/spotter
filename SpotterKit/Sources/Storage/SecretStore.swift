@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Security
 import SpotterModels
 
 /// Stores small secrets (passwords, credential-bearing URLs, keys) by account name.
@@ -25,11 +26,15 @@ public extension SecretStore {
     /// 256-bit key for the encrypted channel cache; created on first use. Racing first callers get the same key.
     func cacheKey() async throws -> SymmetricKey {
         let account = "cache-key"
-        if let existing = try await data(for: account), existing.count == 32 {
-            return SymmetricKey(data: existing)
+        for _ in 0..<4 {
+            if let existing = try await data(for: account) {
+                if existing.count == 32 { return SymmetricKey(data: existing) }
+                try await setData(nil, for: account)  // malformed: replace
+            }
+            let fresh = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
+            let stored = try await storeIfAbsent(fresh, for: account)
+            if stored.count == 32 { return SymmetricKey(data: stored) }
         }
-        let fresh = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
-        let stored = try await storeIfAbsent(fresh, for: account)
-        return SymmetricKey(data: stored)
+        throw KeychainError(status: errSecDecode)
     }
 }
