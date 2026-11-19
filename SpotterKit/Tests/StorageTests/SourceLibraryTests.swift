@@ -159,6 +159,33 @@ import Testing
         try await env.library.delete(id)
     }
 
+    @Test func deleteAttemptsCacheRemovalWhenSecretRemovalFails() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "srclib-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = SourceID.new()
+        let dir = root.appending(path: "caches/\(id.rawValue.uuidString)")
+        let library = SourceLibrary(
+            secrets: FailingDeleteSecretStore(), sourcesFile: root.appending(path: "sources.json"),
+            cacheRoot: { _ in dir })
+        try await library.saveChannels([channel(id, "1", url: "http://h/1.ts")], discoveredGuideURLs: [], for: id)
+        #expect(FileManager.default.fileExists(atPath: dir.path))
+        await #expect(throws: FailingDeleteSecretStore.Failure.self) { try await library.delete(id) }
+        #expect(!FileManager.default.fileExists(atPath: dir.path))
+    }
+
+    private struct FailingDeleteSecretStore: SecretStore {
+        struct Failure: Error {}
+        let base = InMemorySecretStore()
+        func data(for account: String) async throws -> Data? { try await base.data(for: account) }
+        func setData(_ data: Data?, for account: String) async throws {
+            if data == nil { throw Failure() }
+            try await base.setData(data, for: account)
+        }
+        func storeIfAbsent(_ data: Data, for account: String) async throws -> Data {
+            try await base.storeIfAbsent(data, for: account)
+        }
+    }
+
     @Test func noSecretReachesPlainFiles() async throws {
         let env = Env()
         defer { env.cleanup() }

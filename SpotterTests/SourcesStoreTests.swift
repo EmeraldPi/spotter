@@ -723,6 +723,43 @@ struct SourcesStoreTests {
         #expect(FileManager.default.fileExists(atPath: env.sourcesFile.appending(path: "keep").path(percentEncoded: false)))
     }
 
+    @Test func addRollbackCleansCacheWhenSecretDeletionFails() async throws {
+        let root = URL.temporaryDirectory.appending(path: "SpotterTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let library = SourceLibrary(
+            secrets: DeleteFailingSecretStore(), sourcesFile: root.appending(path: "sources.json"),
+            cacheRoot: { id in root.appending(path: id.rawValue.uuidString, directoryHint: .isDirectory) })
+        let loading = StubSourceLoading()
+        let store = SourcesStore(library: library, loading: loading)
+        let sourcesFile = root.appending(path: "sources.json")
+        try FileManager.default.createDirectory(at: sourcesFile, withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: sourcesFile.appending(path: "keep"))
+
+        await #expect(throws: SourceProblem.storage) { try await store.add(m3uDraft) }
+
+        #expect(store.sources.isEmpty)
+        #expect(store.libraryProblem == .storage)
+        let ids = await loading.channelSourceIDs
+        #expect(ids.count == 1)
+        for id in ids {
+            let dir = root.appending(path: id.rawValue.uuidString, directoryHint: .isDirectory)
+            #expect(!FileManager.default.fileExists(atPath: dir.path(percentEncoded: false)))
+        }
+    }
+
+    private struct DeleteFailingSecretStore: SecretStore {
+        struct Failure: Error {}
+        let base = InMemorySecretStore()
+        func data(for account: String) async throws -> Data? { try await base.data(for: account) }
+        func setData(_ data: Data?, for account: String) async throws {
+            if data == nil { throw Failure() }
+            try await base.setData(data, for: account)
+        }
+        func storeIfAbsent(_ data: Data, for account: String) async throws -> Data {
+            try await base.storeIfAbsent(data, for: account)
+        }
+    }
+
     @Test func cancelAfterValidationStillCompletesCommit() async throws {
         let env = makeGatedEnv()
         let gate = Gate()

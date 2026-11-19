@@ -139,15 +139,20 @@ public actor SourceLibrary {
     }
 
     /// Removes the source's secrets and its whole cache directory. Safe to call repeatedly.
+    /// Every step is attempted even if an earlier one fails; the first error is thrown at the end.
     public func delete(_ id: SourceID) async throws {
         try await serialized(id) { lib in
             lib.deleted.insert(id)
-            try await lib.secretStore.setSourceSecrets(nil, for: id)
+            var firstError: (any Error)?
+            do { try await lib.secretStore.setSourceSecrets(nil, for: id) } catch { firstError = error }
             do {
                 try FileManager.default.removeItem(at: lib.cacheRoot(id))
             } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
-                return
+                // Already gone.
+            } catch {
+                firstError = firstError ?? error
             }
+            if let firstError { throw firstError }
         }
     }
 
