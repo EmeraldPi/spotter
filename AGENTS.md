@@ -87,6 +87,7 @@ Follow the repo-level Swift/SwiftUI guide (Senior iOS Engineer rules: `@Observab
 | Coding subagents | `claude-agent/sonnet` (Sonnet 5.5) |
 | Research subagents | `opencode-go/muse-spark-1.3-contributor` |
 | Reviewer subagents | `openai/gpt-6-luna#max` (max reasoning) |
+| Adversarial plan review (every phase plan, before showing it to the owner) | `opencode-go/gemini-4-argon` |
 
 Relevant skills for this project: `swiftui-patterns`, `swiftui-liquid-glass`, `swiftui-navigation`, `swiftui-layout-components`, `swift-concurrency`, `swift-codable`, `swift-testing`, `ios-networking`, `swift-security`, `ios-accessibility`, `ios-simulator-skill`, `app-store-review` (phase 6).
 
