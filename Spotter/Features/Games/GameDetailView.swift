@@ -25,7 +25,7 @@ struct GameDetailView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .task(id: isLive) {
-            try? await Task.sleep(for: .milliseconds(300))
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
             scheduleStore.setLiveContentVisible(isLive)
         }
         .onDisappear { scheduleStore.setLiveContentVisible(false) }

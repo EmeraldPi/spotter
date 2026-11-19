@@ -11,5 +11,6 @@ struct DayPicker: View {
             }
         }
         .pickerStyle(.segmented)
+        .fixedSize()
     }
 }

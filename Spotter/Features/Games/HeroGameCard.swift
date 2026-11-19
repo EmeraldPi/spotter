@@ -25,7 +25,7 @@ struct HeroGameCard: View {
                 HStack {
                     HeroTeamColumn(competitor: game.away)
                     Spacer()
-                    centerText
+                    GameScoreOrTimeView(game: game, scoreFont: .title, timeFont: .title3)
                     Spacer()
                     HeroTeamColumn(competitor: game.home)
                 }
@@ -47,18 +47,7 @@ struct HeroGameCard: View {
     }
 
     private var metaText: String {
-        [game.league.abbreviation, game.primaryBroadcastName].compactMap { $0 }.joined(separator: " · ")
+        [game.league.abbreviation, game.nationalBroadcasts.first?.shortName].compactMap { $0 }.joined(separator: " · ")
     }
 
-    @ViewBuilder
-    private var centerText: some View {
-        if game.showsScore {
-            Text("\(game.away.scoreText) – \(game.home.scoreText)")
-                .font(.title.weight(.bold))
-                .monospacedDigit()
-        } else {
-            Text(game.startTimeText)
-                .font(.title3.weight(.semibold))
-        }
-    }
 }

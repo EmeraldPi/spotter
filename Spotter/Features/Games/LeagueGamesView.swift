@@ -33,7 +33,7 @@ struct LeagueGamesView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .task(id: hasLive) {
-            try? await Task.sleep(for: .milliseconds(300))
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
             scheduleStore.setLiveContentVisible(hasLive)
         }
         .onDisappear { scheduleStore.setLiveContentVisible(false) }

@@ -17,7 +17,8 @@ struct GameHeaderView: View {
             }
             HStack(alignment: .top) {
                 GameHeaderTeam(competitor: game.away)
-                centerText
+                GameScoreOrTimeView(game: game, scoreFont: .largeTitle, timeFont: .title3, startFormat: .dateTime.weekday(.abbreviated).hour().minute())
+                    .padding(.top, 24)
                 GameHeaderTeam(competitor: game.home)
             }
             if game.status.state == .final {
@@ -39,24 +40,6 @@ struct GameHeaderView: View {
         .background(TeamColor.gradient(for: game), in: .rect(cornerRadius: 24))
     }
 
-    @ViewBuilder
-    private var centerText: some View {
-        VStack(spacing: 4) {
-            if game.showsScore {
-                Text("\(game.away.scoreText) – \(game.home.scoreText)")
-                    .font(.largeTitle.weight(.bold))
-                    .monospacedDigit()
-                    .minimumScaleFactor(0.6)
-                    .lineLimit(1)
-            } else {
-                Text(game.startDate.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
-                    .font(.title3.weight(.semibold))
-                    .multilineTextAlignment(.center)
-            }
-        }
-        .padding(.top, 24)
-        .accessibilityLabel(game.accessibilitySummary)
-    }
 }
 
 #if DEBUG

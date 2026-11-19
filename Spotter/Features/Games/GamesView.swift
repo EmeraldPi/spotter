@@ -21,8 +21,6 @@ struct GamesView: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 20) {
-                    DayPicker(selection: $day)
-                        .padding(.horizontal)
                     FilterChipRow(filter: $filter, availableSports: feed.availableSports)
                     if let problem = scheduleStore.refreshProblem {
                         Text(problem)
@@ -47,6 +45,12 @@ struct GamesView: View {
                 .padding(.vertical)
             }
             .navigationTitle("Spotter")
+            .toolbarTitleDisplayMode(.inlineLarge)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    DayPicker(selection: $day)
+                }
+            }
             .refreshable { await scheduleStore.refresh() }
             .navigationDestination(for: GameRoute.self) { route in
                 switch route {
@@ -59,7 +63,7 @@ struct GamesView: View {
         }
         // Delayed so a pushed screen's own update lands after this view's disappear.
         .task(id: hasLive) {
-            try? await Task.sleep(for: .milliseconds(300))
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
             scheduleStore.setLiveContentVisible(hasLive)
         }
         .onDisappear { scheduleStore.setLiveContentVisible(false) }
