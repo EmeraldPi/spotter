@@ -1,0 +1,26 @@
+﻿#EXTINF:-1 tvg-id=unq.us group-title=Sports tvg-chno=7,Unquoted Net
+http://tv.example.net/live/a/b/1.ts
+#EXTINF:-1 tvg-id='sq.us' tvg-name='Single Q' group-title='Sports',Single Quoted
+http://tv.example.net/live/a/b/2.ts
+
+#EXTINF:-1 tvg-id="comma.us" group-title="Sports, Regional",ESPN, East
+http://tv.example.net/live/a/b/3.ts
+#EXTINF:-1,Grouped By Ext
+#EXTGRP:Extra Group
+http://tv.example.net/live/a/b/4.ts
+#EXTINF:-1 group-title="Sports",##### SPORTS #####
+http://tv.example.net/live/a/b/5.ts
+#EXTINF:-1 group-title="Sports",-----
+http://tv.example.net/live/a/b/6.ts
+#EXTINF:-1 group-title="Movies",Some Movie
+http://tv.example.net/movie/a/b/7.mkv
+#EXTINF:-1 group-title="Movies",Another Movie
+http://tv.example.net/movie/a/b/8
+#EXTINF:-1 group-title="Shows",Some Show
+http://tv.example.net/series/a/b/9.mp4
+#EXTINF:-1,Rtmp Thing
+rtmp://tv.example.net/live/10
+#EXTINF:-1 group-title="Sports",Phantom No URL
+#EXTINF:-1 group-title="Sports",WWE Raw
+http://tv.example.net/live/a/b/11.m3u8
+#EXTINF:-1 group-title="Sports",Trailing No URL

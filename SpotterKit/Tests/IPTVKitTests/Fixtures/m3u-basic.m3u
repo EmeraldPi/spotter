@@ -1,0 +1,7 @@
+#EXTM3U x-tvg-url="http://guide.example.com/epg.xml.gz"
+#EXTINF:-1 tvg-id="espn.us" tvg-name="ESPN HD" tvg-logo="http://logo.example.com/espn.png" group-title="Sports" tvg-chno="101",US: ESPN HD
+http://tv.example.com:8080/live/user/pass/1001.ts
+#EXTINF:-1 tvg-id="espn2.us" tvg-name="ESPN2" tvg-logo="" group-title="Sports" tvg-chno="102",ESPN2
+http://tv.example.com:8080/live/user/pass/1002.ts
+#EXTINF:-1 tvg-id="" group-title="News",CNN
+http://tv.example.com:8080/live/user/pass/1003.ts

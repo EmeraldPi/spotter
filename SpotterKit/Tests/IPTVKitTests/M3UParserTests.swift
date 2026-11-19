@@ -1,0 +1,124 @@
+import Foundation
+import Testing
+import SpotterModels
+@testable import IPTVKit
+
+@Suite struct M3UParserTests {
+    let sourceID = SourceID.new()
+
+    func fixture(_ name: String) throws -> URL {
+        try #require(Bundle.module.url(forResource: name, withExtension: "m3u", subdirectory: "Fixtures"))
+    }
+
+    func tempFile(_ data: Data) throws -> URL {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appending(path: "list.m3u")
+        try data.write(to: url)
+        return url
+    }
+
+    @Test func parsesBasicPlaylist() throws {
+        let list = try M3UParser.parse(fileURL: fixture("m3u-basic"), sourceID: sourceID)
+        #expect(list.guideURLs == [URL(string: "http://guide.example.com/epg.xml.gz")!])
+        #expect(list.channels.map(\.name) == ["US: ESPN HD", "ESPN2", "CNN"])
+        #expect(list.channels.map(\.group) == ["Sports", "Sports", "News"])
+        #expect(list.channels.map(\.number) == [101, 102, nil])
+        #expect(list.channels[0].logoURL == URL(string: "http://logo.example.com/espn.png"))
+        #expect(list.channels[1].logoURL == nil)
+        #expect(list.channels[2].tvgID == nil)
+        #expect(list.channels[0].normalizedName == "espn")
+        #expect(list.channels[0].quality == .hd)
+        #expect(list.channels[0].tvgName == "ESPN HD")
+        #expect(list.channels[0].streamURL.absoluteString == "http://tv.example.com:8080/live/user/pass/1001.ts")
+        #expect(list.channels[0].id == ChannelID(sourceID: sourceID, key: "espn.us|us-espn-hd"))
+    }
+
+    @Test func messyPlaylist() throws {
+        let list = try M3UParser.parse(fileURL: fixture("m3u-messy"), sourceID: sourceID)
+        #expect(list.guideURLs.isEmpty)
+        #expect(list.channels.map(\.name) == ["Unquoted Net", "Single Quoted", "ESPN, East", "Grouped By Ext", "WWE Raw"])
+        let c = list.channels
+        #expect(c[0].tvgID == "unq.us")
+        #expect(c[0].group == "Sports")
+        #expect(c[0].number == 7)
+        #expect(c[1].tvgID == "sq.us")
+        #expect(c[1].tvgName == "Single Q")
+        #expect(c[1].group == "Sports")
+        #expect(c[2].group == "Sports, Regional")
+        #expect(c[3].group == "Extra Group")
+        #expect(c[4].streamURL.pathExtension == "m3u8")
+        // CRLF must not leak into URLs or names.
+        #expect(c.allSatisfy { !$0.streamURL.absoluteString.contains("\r") && !$0.name.contains("\r") })
+    }
+
+    @Test func duplicateKeysGetSuffixes() throws {
+        let text = """
+        #EXTM3U
+        #EXTINF:-1 tvg-id="a",ESPN
+        http://example.com/1.ts
+        #EXTINF:-1 tvg-id="a",ESPN
+        http://example.com/2.ts
+        #EXTINF:-1 tvg-id="a",ESPN
+        http://example.com/3.ts
+        """
+        let list = try M3UParser.parse(fileURL: tempFile(Data(text.utf8)), sourceID: sourceID)
+        #expect(list.channels.map(\.id.rawValue.lastPathComponentish) == ["a|espn", "a|espn#2", "a|espn#3"])
+    }
+
+    @Test func notAPlaylistThrows() throws {
+        let url = try tempFile(Data("<html><body>Login</body></html>".utf8))
+        #expect(throws: SourceProblem.notAPlaylist) {
+            try M3UParser.parse(fileURL: url, sourceID: sourceID)
+        }
+    }
+
+    @Test func invalidUTF8LineIsReplacedNotFatal() throws {
+        var data = Data("#EXTM3U\n#EXTINF:-1,Caf".utf8)
+        data.append(0xE9)
+        data.append(Data("\nhttp://example.com/1.ts\n#EXTINF:-1,Fine\nhttp://example.com/2.ts\n".utf8))
+        let list = try M3UParser.parse(fileURL: tempFile(data), sourceID: sourceID)
+        #expect(list.channels.count == 2)
+        #expect(list.channels[0].name.contains("\u{FFFD}"))
+    }
+
+    @Test func stableKeysDistinguishVariants() throws {
+        let text = """
+        #EXTINF:-1 tvg-id="espn",ESPN HD
+        http://example.com/1.ts
+        #EXTINF:-1 tvg-id="espn",ESPN FHD
+        http://example.com/2.ts
+        """
+        let list = try M3UParser.parse(fileURL: tempFile(Data(text.utf8)), sourceID: sourceID)
+        #expect(list.channels[0].id != list.channels[1].id)
+    }
+
+    @Test func multipleGuideURLsAreSplit() throws {
+        let text = """
+        #EXTM3U url-tvg="http://a.example.com/x.xml, not a url ,http://b.example.com/y.xml"
+        #EXTINF:-1,One
+        http://example.com/1.ts
+        """
+        let list = try M3UParser.parse(fileURL: tempFile(Data(text.utf8)), sourceID: sourceID)
+        #expect(list.guideURLs.map(\.host) == ["a.example.com", "b.example.com"])
+    }
+
+    @Test func hundredThousandChannels() throws {
+        var text = "#EXTM3U\n"
+        text.reserveCapacity(100_000 * 160)
+        for i in 0..<100_000 {
+            text += "#EXTINF:-1 tvg-id=\"id\(i)\" tvg-name=\"Channel \(i) HD\" tvg-logo=\"http://logo.example.com/\(i).png\" group-title=\"Group \(i % 50)\" tvg-chno=\"\(i)\",US: Channel \(i) HD\nhttp://tv.example.com:8080/live/user/pass/\(i).ts\n"
+        }
+        let url = try tempFile(Data(text.utf8))
+        let clock = ContinuousClock()
+        let start = clock.now
+        let list = try M3UParser.parse(fileURL: url, sourceID: sourceID)
+        print("100k parse took \(clock.now - start)")
+        #expect(list.channels.count == 100_000)
+    }
+}
+
+private extension String {
+    /// Portion after the first "/" (the stable key).
+    var lastPathComponentish: String { String(split(separator: "/", maxSplits: 1)[1]) }
+}
