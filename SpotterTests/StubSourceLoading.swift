@@ -1,6 +1,7 @@
 import Foundation
 import IPTVKit
 import SpotterModels
+import Storage
 @testable import Spotter
 
 /// Suspends callers until `open()`; lets a test hold a load mid-flight.
@@ -85,5 +86,25 @@ actor StubSourceLoading: SourceLoading {
                 Programme(guideChannelID: "espn.us", start: now, stop: now.addingTimeInterval(3600), title: "Game"),
                 Programme(guideChannelID: "espn.us", start: now.addingTimeInterval(3600), stop: now.addingTimeInterval(7200), title: "Post"),
             ]))
+    }
+}
+
+/// Wraps a secret store; while armed, writes to per-source secrets suspend until the gate opens.
+/// Used to park an operation on a `SourceLibrary` per-source chain so later writes queue behind it.
+actor GatedSecretStore: SecretStore {
+    private let base = InMemorySecretStore()
+    private var gate: Gate?
+
+    func arm(_ gate: Gate) { self.gate = gate }
+
+    func data(for account: String) async throws -> Data? { try await base.data(for: account) }
+
+    func setData(_ data: Data?, for account: String) async throws {
+        if account.hasPrefix("source."), let gate { await gate.pass() }
+        try await base.setData(data, for: account)
+    }
+
+    func storeIfAbsent(_ data: Data, for account: String) async throws -> Data {
+        try await base.storeIfAbsent(data, for: account)
     }
 }

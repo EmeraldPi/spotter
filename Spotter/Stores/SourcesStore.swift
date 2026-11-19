@@ -17,6 +17,8 @@ final class SourcesStore {
 
     var hasSources: Bool { !sources.isEmpty }
 
+    /// Set until next launch when an unreadable sources file couldn't be moved aside: nothing may be written.
+    @ObservationIgnored private var isReadOnly = false
     @ObservationIgnored private let library: SourceLibrary
     @ObservationIgnored private let loading: any SourceLoading
     @ObservationIgnored private let now: () -> Date
@@ -54,7 +56,11 @@ final class SourcesStore {
             contentRevision += 1
         } catch {
             // Keep the unreadable file: a later save must not overwrite it.
-            try? await library.quarantineSourcesFile()
+            do {
+                try await library.quarantineSourcesFile()
+            } catch {
+                isReadOnly = true
+            }
             sources = []
             statuses = [:]
             libraryProblem = .storage
@@ -70,6 +76,7 @@ final class SourcesStore {
     // MARK: Editing
 
     func add(_ draft: SourceDraft) async throws -> SourceID {
+        guard !isReadOnly else { throw SourceProblem.storage }
         let parsed = try Self.parse(draft, existing: nil)
         let id = SourceID.new()
         let load = try await validate(parsed, sourceID: id)
@@ -95,6 +102,7 @@ final class SourcesStore {
     }
 
     func update(_ id: SourceID, with draft: SourceDraft) async throws {
+        guard !isReadOnly else { throw SourceProblem.storage }
         guard let old = sources.first(where: { $0.id == id }) else { return }
         let oldSecrets = try? await library.secrets(for: id)
         let parsed = try Self.parse(draft, existing: oldSecrets)
@@ -150,6 +158,7 @@ final class SourcesStore {
     }
 
     func setEnabled(_ enabled: Bool, id: SourceID) async {
+        guard !isReadOnly else { return }
         guard let index = sources.firstIndex(where: { $0.id == id }), sources[index].isEnabled != enabled else { return }
         sources[index].isEnabled = enabled
         guard await persist() else {
@@ -163,6 +172,7 @@ final class SourcesStore {
 
     /// Persists the shorter list first; if that fails nothing (source, secrets, cache) is touched.
     func delete(_ id: SourceID) async {
+        guard !isReadOnly else { return }
         guard let index = sources.firstIndex(where: { $0.id == id }) else { return }
         let removed = sources[index]
         let removedStatus = statuses[id]
@@ -179,6 +189,7 @@ final class SourcesStore {
     }
 
     func move(fromOffsets: IndexSet, toOffset: Int) async {
+        guard !isReadOnly else { return }
         let previousOrder = sources.map(\.id)
         sources.move(fromOffsets: fromOffsets, toOffset: toOffset)
         guard await persist() else {
@@ -430,6 +441,7 @@ final class SourcesStore {
 
     /// Serialized: each write waits for the previous one and saves the latest state.
     private func persist() async -> Bool {
+        guard !isReadOnly else { return false }
         let previous = persistTask
         let task = Task { () -> Bool in
             _ = await previous?.value

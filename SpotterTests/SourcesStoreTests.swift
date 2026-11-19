@@ -4,6 +4,7 @@ import SpotterModels
 import Storage
 import Testing
 @testable import Spotter
+@testable import Storage
 
 @MainActor
 final class TestClock {
@@ -364,7 +365,7 @@ struct SourcesStoreTests {
 
     // MARK: Review fix round 1
 
-    private func encoded(_ cache: SourceCache?) throws -> Data {
+    private func encoded<T: Encodable>(_ cache: T?) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         return try encoder.encode(cache)
@@ -523,5 +524,89 @@ struct SourcesStoreTests {
         #expect(env.store.libraryProblem == nil)
         #expect(try Data(contentsOf: copy) == garbage)
         #expect(try await env.library.load().sources.map(\.id) == [id])
+    }
+
+    @Test func deleteDuringUpdateValidationThatFailsDoesNotResurrect() async throws {
+        let env = makeEnv()
+        let id = try await addAndSettle(env, xtreamDraft)
+        let gate = Gate()
+        await env.loading.setChannels { _, _ in
+            await gate.pass()
+            throw SourceProblem.unreachable
+        }
+        var edited = try #require(await env.store.draft(for: id))
+        edited.xtreamPassword = "changed"
+        let update = Task { try await env.store.update(id, with: edited) }
+        while await gate.entered == 0 { await Task.yield() }
+        await env.store.delete(id)
+        await gate.open()
+        await #expect(throws: SourceProblem.unreachable) { try await update.value }
+        #expect(env.store.sources.isEmpty)
+        #expect(try await env.library.secrets(for: id) == nil)
+        #expect(try await env.library.cache(for: id) == nil)
+        #expect(try await env.library.load().sources.isEmpty)
+    }
+
+    /// Cancels while the guide write is in flight (parked behind another operation on the library's per-source
+    /// chain). The guide write was already committed, but the channel write that follows must not happen.
+    @Test func cancellationAfterGuideWriteSkipsChannelWrite() async throws {
+        let root = URL.temporaryDirectory.appending(path: "SpotterTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let secrets = GatedSecretStore()
+        let library = SourceLibrary(
+            secrets: secrets, sourcesFile: root.appending(path: "sources.json"),
+            cacheRoot: { id in root.appending(path: id.rawValue.uuidString, directoryHint: .isDirectory) })
+        let clock = TestClock()
+        let loading = StubSourceLoading()
+        let store = SourcesStore(library: library, loading: loading, now: { clock.now })
+        let id = try await store.add(m3uDraft)
+        await store.waitForRefresh(id)
+        let channelsBefore = try encoded(try await library.cache(for: id)?.channels)
+        #expect(try await library.cache(for: id)?.channels.contains { $0.guideChannelID != nil } == true)
+
+        clock.advance(hours: 5)   // only the guide is stale
+        let gate = Gate()
+        let sourceSecrets = try #require(try await library.secrets(for: id))
+        await loading.setGuide { _, _ in
+            // Park a blocker on this source's chain so the store's guide write queues behind it.
+            await secrets.arm(gate)
+            Task { try? await library.setSecrets(sourceSecrets, for: id) }
+            while await gate.entered == 0 { await Task.yield() }
+            let now = Date(timeIntervalSince1970: 1_800_000_000)
+            return GuideLoad(guide: XMLTVGuide(
+                channels: [GuideChannel(id: "other", displayNames: ["Other"])],
+                programmes: [Programme(guideChannelID: "other", start: now, stop: now.addingTimeInterval(60), title: "Changed")]))
+        }
+        let refresh = Task { await store.refresh(id, force: false) }
+        // Blocker + the store's saveGuide are both on the chain: the store is past its pre-write checks.
+        while await library.queuedOperationCount(for: id) < 2 { await Task.yield() }
+        await store.setEnabled(false, id: id)
+        await gate.open()
+        await refresh.value
+
+        let after = try await library.cache(for: id)
+        #expect(after?.programmes.first?.title == "Changed")          // the in-flight guide write landed
+        #expect(try encoded(after?.channels) == channelsBefore)       // but no channel write followed
+    }
+
+    @Test func unquarantinableSourcesFileMakesStoreReadOnly() async throws {
+        let env = makeEnv()
+        try FileManager.default.createDirectory(at: env.root, withIntermediateDirectories: true)
+        let garbage = Data("{ definitely not json".utf8)
+        try garbage.write(to: env.sourcesFile)
+        try setPermissions(0o555, env.root)   // the rename needs a writable directory
+        defer { try? setPermissions(0o755, env.root) }
+
+        await env.store.start()
+        #expect(env.store.libraryProblem == .storage)
+        await #expect(throws: SourceProblem.storage) { try await env.store.add(m3uDraft) }
+        #expect(await env.loading.channelCalls == 0)
+        try setPermissions(0o755, env.root)
+        #expect(try Data(contentsOf: env.sourcesFile) == garbage)
+        #expect(!FileManager.default.fileExists(atPath: env.root.appending(path: "sources.unreadable.json").path(percentEncoded: false)))
+        #expect(env.store.libraryProblem == .storage)
+        await env.store.setEnabled(false, id: SourceID.new())   // no-ops keep the problem
+        await env.store.move(fromOffsets: IndexSet(), toOffset: 0)
+        #expect(env.store.libraryProblem == .storage)
+        #expect(try Data(contentsOf: env.sourcesFile) == garbage)
     }
 }
