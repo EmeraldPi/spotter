@@ -14,8 +14,8 @@ A free, open-source iPhone/iPad app (tvOS later) that lists sports games on **to
 
 | Phase | Plan | State |
 |---|---|---|
-| 1 Foundation + Schedule | `docs/superpowers/plans/2026-11-17-phase-1-foundation-schedule.md` | Not started |
-| 2 IPTV Sources | to be written at start of phase | — |
+| 1 Foundation + Schedule | `docs/superpowers/plans/2026-11-17-phase-1-foundation-schedule.md` | Done (pending phase review) |
+| 2 IPTV Sources | to be written at start of phase | Next |
 | 3 Matching + Game page | to be written at start of phase | — |
 | 4 Playback + Multiview | to be written at start of phase | — |
 | 5 Search, Settings, About | to be written at start of phase | — |
@@ -92,6 +92,7 @@ Relevant skills for this project: `swiftui-patterns`, `swiftui-liquid-glass`, `s
 - 2026-11-17 — Architecture: Xcode project + local package `SpotterKit`; iPhone/iPad first, tvOS second.
 - 2026-11-17 — Small persistent data (favorites, hidden leagues, league order, sources, overrides) stored as Codable JSON files via `JSONFileStore` actor (not SwiftData) — keeps `SpotterKit` testable without an app.
 - 2026-11-17 — v1 sport coverage: team sports + head-to-head individual sports (tennis, MMA). Racing and golf (many competitors) are deferred.
+- 2026-11-18 — Search tab uses `Tab(value:role: .search)` with `.searchable` scoped inside the search tab's NavigationStack (on the TabView it leaks the field onto every tab) plus `.tabViewSearchActivation(.searchTabSelection)`; renders as a detached trailing glass button on iOS 27.2. Games header uses `.toolbarTitleDisplayMode(.inlineLarge)` with the Today/Tomorrow segmented picker in a `.topBarTrailing` toolbar item; on iPad the title isn't shown in-page (tab bar at top), accepted for now.
 
 ## Gotchas
 
@@ -108,3 +109,5 @@ Relevant skills for this project: `swiftui-patterns`, `swiftui-liquid-glass`, `s
 - **AetherEngine** is a `@MainActor ObservableObject` (Combine). Wrap it in an `@Observable` controller; don't spread `ObservableObject` into app code. Multiview: one engine per tile, one `.primary` and others `sharedOutputRole: .secondary`, set `logTag` before `load()`, audio switching = `volume`, always `stop()` every engine before releasing. Subscribe to `liveSourceReset` before the first live load.
 - **Xtream connection caps**: a panel at its connection limit answers with a short text body; AetherEngine surfaces `.sourceRateLimited` (509). Multiview tiles from the same Xtream account may hit this — show a clear message.
 - **Resolved dependency pins** (Package.resolved, 2026-11-17): AetherEngine 7.70.0 (`AetherEngine.version` is a `String`), FFmpegBuild 3.15.0, LibDovi 2.2.0 (needed for About/license disclosures). SMBClient 0.3.1 is also resolved transitively (AetherEngine's manifest declares it for the `AetherEngineSMB` product) but is not linked into the app.
+- **Simulator automation:** `idb ui tap/swipe` fail here (dtuhidd connection invalidated). Use the DEBUG launch argument `-SpotterInitialTab <games|multiview|sources|settings|search>`, and always screenshot from a clean install (fresh `-derivedDataPath`, terminate + uninstall, install, launch, wait ≥ 4 s) — screenshots from stale installs were misleading.
+- Preview fixtures live in `Spotter/Preview Content` (DEVELOPMENT_ASSET_PATHS).

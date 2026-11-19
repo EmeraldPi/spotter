@@ -1,6 +1,6 @@
 # Phase 1: Foundation + Schedule — Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** A buildable Spotter iOS app whose Games tab shows today's and tomorrow's games from ESPN (Featured hero row, league rows, filters, hide league, favorite teams) inside the final tab shell, on a clean-room GPL-3.0 codebase with AetherEngine linked.
 
@@ -71,11 +71,11 @@ Spotter/Preview Content/                  PreviewData (fixture-backed sample gam
 
 **Interfaces:** Produces `scripts/test.sh` used by every later task's verification.
 
-- [ ] **Step 1: Write `LICENSE`.** Structure exactly as Sodalite's `LICENSE` (`https://raw.githubusercontent.com/superuser404notfound/Sodalite/main/LICENSE`), with: title `Spotter License`; `Copyright (C) 2026 EmeraldPi and Spotter contributors`; the statement "Spotter is licensed under the GNU General Public License, version 3, with the Apple Store / DRM Exception below. The full text of GPL v3 follows after the exception."; the **APP STORE / DRM EXCEPTION** section with Sodalite's wording, replacing "Sodalite" with "Spotter" (it is a §7 additional permission written by Sodalite's author for this purpose; reusing that license text is fine). Remove the "(and, where this license is the GNU Lesser General Public License v3 …)" parenthetical only if it reads wrong for an app; otherwise keep verbatim. Then append the unmodified GPL v3 text from `https://www.gnu.org/licenses/gpl-3.0.txt`.
-- [ ] **Step 2: Write `README.md`** — one-paragraph description (from AGENTS.md "What Spotter is"), "Spotter provides no content; bring your own IPTV service", requirements (Xcode 27.2, iOS 26), build/test commands, license line, credits (AetherEngine, ESPN data "not affiliated with ESPN", skills repos `github.com/dpearson2699/swift-ios-skills` and `github.com/conorluddy/ios-simulator-skill`, Superpowers).
-- [ ] **Step 3: Write `scripts/test.sh`** (`set -euo pipefail`; runs `swift test --package-path SpotterKit`, then the `xcodebuild … build` from AGENTS.md with destination `platform=iOS Simulator,name=iPhone 18 Pro`; skips the xcodebuild step with a message if `Spotter.xcodeproj` does not exist yet). `chmod +x`.
-- [ ] **Step 4: Verify** `grep -c "APP STORE / DRM EXCEPTION" LICENSE` → `1`; `grep -c "TERMS AND CONDITIONS" LICENSE` → `1`; `bash -n scripts/test.sh` → no output.
-- [ ] **Step 5: Commit** `chore: add GPL-3.0 license with App Store exception, README, test script`
+- [x] **Step 1: Write `LICENSE`.** Structure exactly as Sodalite's `LICENSE` (`https://raw.githubusercontent.com/superuser404notfound/Sodalite/main/LICENSE`), with: title `Spotter License`; `Copyright (C) 2026 EmeraldPi and Spotter contributors`; the statement "Spotter is licensed under the GNU General Public License, version 3, with the Apple Store / DRM Exception below. The full text of GPL v3 follows after the exception."; the **APP STORE / DRM EXCEPTION** section with Sodalite's wording, replacing "Sodalite" with "Spotter" (it is a §7 additional permission written by Sodalite's author for this purpose; reusing that license text is fine). Remove the "(and, where this license is the GNU Lesser General Public License v3 …)" parenthetical only if it reads wrong for an app; otherwise keep verbatim. Then append the unmodified GPL v3 text from `https://www.gnu.org/licenses/gpl-3.0.txt`.
+- [x] **Step 2: Write `README.md`** — one-paragraph description (from AGENTS.md "What Spotter is"), "Spotter provides no content; bring your own IPTV service", requirements (Xcode 27.2, iOS 26), build/test commands, license line, credits (AetherEngine, ESPN data "not affiliated with ESPN", skills repos `github.com/dpearson2699/swift-ios-skills` and `github.com/conorluddy/ios-simulator-skill`, Superpowers).
+- [x] **Step 3: Write `scripts/test.sh`** (`set -euo pipefail`; runs `swift test --package-path SpotterKit`, then the `xcodebuild … build` from AGENTS.md with destination `platform=iOS Simulator,name=iPhone 18 Pro`; skips the xcodebuild step with a message if `Spotter.xcodeproj` does not exist yet). `chmod +x`.
+- [x] **Step 4: Verify** `grep -c "APP STORE / DRM EXCEPTION" LICENSE` → `1`; `grep -c "TERMS AND CONDITIONS" LICENSE` → `1`; `bash -n scripts/test.sh` → no output.
+- [x] **Step 5: Commit** `chore: add GPL-3.0 license with App Store exception, README, test script`
 
 ---
 
@@ -89,10 +89,10 @@ Spotter/Preview Content/                  PreviewData (fixture-backed sample gam
 - Produces library products `SpotterModels`, `ESPNClient`, `SpotterFeed`, `Storage`. Dependencies: `ESPNClient → SpotterModels`; `SpotterFeed → SpotterModels`; `Storage → SpotterModels`.
 - Test targets: `SpotterModelsTests`, `ESPNClientTests` (with `resources: [.copy("Fixtures")]`), `SpotterFeedTests`, `StorageTests`.
 
-- [ ] **Step 1: Write `Package.swift`** — `// swift-tools-version: 6.2`, name `SpotterKit`, platforms per Global Constraints, `swiftLanguageModes: [.v6]`, targets/products above. No external dependencies.
-- [ ] **Step 2: Add smoke tests** — e.g. `@Test func moduleLoads() { #expect(true) }` in each test target; create `SpotterKit/Tests/ESPNClientTests/Fixtures/.gitkeep`.
-- [ ] **Step 3: Verify** `swift test --package-path SpotterKit` → 4 tests pass, 0 warnings.
-- [ ] **Step 4: Commit** `chore: add SpotterKit package skeleton`
+- [x] **Step 1: Write `Package.swift`** — `// swift-tools-version: 6.2`, name `SpotterKit`, platforms per Global Constraints, `swiftLanguageModes: [.v6]`, targets/products above. No external dependencies.
+- [x] **Step 2: Add smoke tests** — e.g. `@Test func moduleLoads() { #expect(true) }` in each test target; create `SpotterKit/Tests/ESPNClientTests/Fixtures/.gitkeep`.
+- [x] **Step 3: Verify** `swift test --package-path SpotterKit` → 4 tests pass, 0 warnings.
+- [x] **Step 4: Commit** `chore: add SpotterKit package skeleton`
 
 ---
 
@@ -106,10 +106,10 @@ Spotter/Preview Content/                  PreviewData (fixture-backed sample gam
 - Produces: scheme `Spotter`; app target links `SpotterModels`, `ESPNClient`, `SpotterFeed`, `Storage`, `AetherEngine`.
 - Produces: `enum EngineInfo { static var aetherEngineVersion: String }` returning `AetherEngine.version` (used by About in Phase 5).
 
-- [ ] **Step 1: Create the project.** Prefer the Xcode MCP if available; otherwise hand-write a modern `project.pbxproj` (objectVersion 77) where the `Spotter/` folder is a `PBXFileSystemSynchronizedRootGroup` (so later files need no pbxproj edits). Settings: iOS app, product name `Spotter`, bundle id `io.github.emeraldpi.Spotter`, `IPHONEOS_DEPLOYMENT_TARGET = 26.0`, `TARGETED_DEVICE_FAMILY = "1,2"`, `SWIFT_VERSION = 6.0`, `SWIFT_STRICT_CONCURRENCY = complete`, `GENERATE_INFOPLIST_FILE = YES`, `INFOPLIST_KEY_UILaunchScreen_Generation = YES`, `INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES`, no `DEVELOPMENT_TEAM`. Local package reference `SpotterKit` (relative path), remote package `AetherEngine` with requirement `exactVersion 7.70.0`. Shared scheme `Spotter`.
-- [ ] **Step 2: Write `SpotterApp.swift`** — `@main struct SpotterApp: App` showing `Text("Spotter")` (replaced in Task 10) and `EngineInfo.swift` as specified.
-- [ ] **Step 3: Verify** `xcodebuild -project Spotter.xcodeproj -scheme Spotter -destination 'platform=iOS Simulator,name=iPhone 18 Pro' build` → `** BUILD SUCCEEDED **`; `Spotter.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved` lists `aetherengine` at `7.70.0`. Record the resolved FFmpegBuild version in AGENTS.md Gotchas (needed for About disclosures).
-- [ ] **Step 4: Commit** (include `Package.resolved`) `chore: add Xcode project linking SpotterKit and AetherEngine 7.70.0`
+- [x] **Step 1: Create the project.** Prefer the Xcode MCP if available; otherwise hand-write a modern `project.pbxproj` (objectVersion 77) where the `Spotter/` folder is a `PBXFileSystemSynchronizedRootGroup` (so later files need no pbxproj edits). Settings: iOS app, product name `Spotter`, bundle id `io.github.emeraldpi.Spotter`, `IPHONEOS_DEPLOYMENT_TARGET = 26.0`, `TARGETED_DEVICE_FAMILY = "1,2"`, `SWIFT_VERSION = 6.0`, `SWIFT_STRICT_CONCURRENCY = complete`, `GENERATE_INFOPLIST_FILE = YES`, `INFOPLIST_KEY_UILaunchScreen_Generation = YES`, `INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES`, no `DEVELOPMENT_TEAM`. Local package reference `SpotterKit` (relative path), remote package `AetherEngine` with requirement `exactVersion 7.70.0`. Shared scheme `Spotter`.
+- [x] **Step 2: Write `SpotterApp.swift`** — `@main struct SpotterApp: App` showing `Text("Spotter")` (replaced in Task 10) and `EngineInfo.swift` as specified.
+- [x] **Step 3: Verify** `xcodebuild -project Spotter.xcodeproj -scheme Spotter -destination 'platform=iOS Simulator,name=iPhone 18 Pro' build` → `** BUILD SUCCEEDED **`; `Spotter.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved` lists `aetherengine` at `7.70.0`. Record the resolved FFmpegBuild version in AGENTS.md Gotchas (needed for About disclosures).
+- [x] **Step 4: Commit** (include `Package.resolved`) `chore: add Xcode project linking SpotterKit and AetherEngine 7.70.0`
 
 ---
 
@@ -138,15 +138,15 @@ struct Preferences: Equatable { var favoriteTeams: [FavoriteTeam] = []; var hidd
   func isFavorite(_ key: TeamKey) -> Bool; mutating func toggleFavorite(_ team: FavoriteTeam); mutating func setHidden(_ hidden: Bool, leagueID: String) }
 ```
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
   - `nationalAndLocalSplitByIsNationalSortedByPriority`: game with broadcasts `[(KJZZ, national false, p2), (NBC, true, p3), (Spectrum, false, p1)]` → `nationalBroadcasts.map(\.name) == ["NBC"]`, `localBroadcasts.map(\.name) == ["Spectrum", "KJZZ"]`.
   - `involvesMatchesEitherCompetitor`: `involves(home.key)` and `involves(away.key)` true; other key false.
   - `toggleFavoriteAddsThenRemoves`, `setHiddenInsertsAndRemoves`.
   - `preferencesRoundTripCodable`: encode → decode equal.
-- [ ] **Step 2:** `swift test --package-path SpotterKit --filter SpotterModelsTests` → FAIL (types missing).
-- [ ] **Step 3: Implement** the types above, one per file; remove the placeholder file.
-- [ ] **Step 4:** same command → PASS.
-- [ ] **Step 5: Commit** `feat(models): add sport, league, game and preferences models`
+- [x] **Step 2:** `swift test --package-path SpotterKit --filter SpotterModelsTests` → FAIL (types missing).
+- [x] **Step 3: Implement** the types above, one per file; remove the placeholder file.
+- [x] **Step 4:** same command → PASS.
+- [x] **Step 5: Commit** `feat(models): add sport, league, game and preferences models`
 
 ---
 
@@ -179,21 +179,21 @@ Shared mapping rules (decoders decide nothing else):
 - String-or-number fields (`id`, `score`) accept both.
 - Events sharing one `id` within a response (UFC/tennis list per-bout rows under one event id): keep the **first** row. Verify against `header-mma-discovery.json` that the first row is the main event; if not, note the observed rule in AGENTS.md Gotchas and keep "first".
 
-- [ ] **Step 1: Record fixtures** with `curl -s` (no auth) using **dates = today…tomorrow** at time of recording (tennis and CFB: one day only), then pretty-print. Trim each to ≤ 6 events (≤ 3 leagues for discovery files), keeping at least one `pre`, one `in` or `post`, one with national and local broadcasts, one with no/null broadcasts. URLs (all append `&limit=500`):
+- [x] **Step 1: Record fixtures** with `curl -s` (no auth) using **dates = today…tomorrow** at time of recording (tennis and CFB: one day only), then pretty-print. Trim each to ≤ 6 events (≤ 3 leagues for discovery files), keeping at least one `pre`, one `in` or `post`, one with national and local broadcasts, one with no/null broadcasts. URLs (all append `&limit=500`):
   - `header?sport=basketball&league=nba&dates=…`, `header?sport=football&league=nfl&dates=…`, `header?sport=basketball&league=mens-college-basketball&dates=…&groups=50`, `header?sport=soccer&dates=…`, `header?sport=hockey&dates=…`, `header?sport=tennis&dates=<one day>`, `header?sport=mma&dates=…`
   - `https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?dates=<one day>&limit=500`
   - Write `header-edge-cases.json` by hand: a basketball/nba league with (a) an event missing `broadcasts`, `score`, `logo`, `color`; (b) `broadcasts: null`; (c) `status: "delayed"`; (d) one competitor; (e) `id` as a number; (f) `date: "2026-11-18T01:00Z"`; (g) two rows with the same `id`; (h) a broadcast with `"type": "Web"`.
-- [ ] **Step 2: Write failing tests**
+- [x] **Step 2: Write failing tests**
   - `decodesNBAFixture`: count > 0; every game `league.id == "basketball/nba"`; at least one game has non-empty `broadcasts`; `home.isHome == true`, `away.isHome == false`.
   - `decodesDiscoveryAcrossLeagues`: soccer and hockey fixtures each yield ≥ 2 distinct `league.id`s, prefixed `soccer/` / `hockey/`.
   - `idleSportWithoutLeaguesKeyIsEmpty`: `{"sports":[{"slug":"tennis",...}]}` with no `leagues` → `[]`.
   - `edgeCases`: (a) `broadcasts == []`, `home.score == nil`, `home.logoURL == nil`; (b) `broadcasts == []`; (c) `status.state == .unknown`; (d) absent; (e) `id == "<number as string>"`; (f) `startDate == 2026-11-18T01:00:00Z`; (g) one game for that id; (h) `medium == .web`.
   - `scoreboardDecodesCFB`: count > 0; `league.id == "football/college-football"`; a game with geoBroadcasts has a national broadcast with non-empty `shortName`; team `abbreviation`, `logoURL` populated.
   - `errorBodyThrowsBadResponse` (both decoders): `{"code":400,"message":"x"}` → `ESPNError.badResponse`.
-- [ ] **Step 3:** `swift test --package-path SpotterKit --filter ESPNClientTests` → FAIL.
-- [ ] **Step 4: Implement** DTOs (all fields optional), `LossyArray`, `FlexibleString`, both decoders.
-- [ ] **Step 5:** same command → PASS.
-- [ ] **Step 6: Commit** `feat(espn): decode ESPN header and scoreboard responses with recorded fixtures`
+- [x] **Step 3:** `swift test --package-path SpotterKit --filter ESPNClientTests` → FAIL.
+- [x] **Step 4: Implement** DTOs (all fields optional), `LossyArray`, `FlexibleString`, both decoders.
+- [x] **Step 5:** same command → PASS.
+- [x] **Step 6: Commit** `feat(espn): decode ESPN header and scoreboard responses with recorded fixtures`
 
 ---
 
@@ -243,7 +243,7 @@ public actor ESPNScheduleClient {
 - **`pollQuery(for:)`** (used for 30 s live polls of only the leagues that need it): college-football → its siteScoreboard perDay query; mens/womens college basketball → their groups-50 query; tennis leagues → tennis discovery perDay; every other league → `header · <league slug> · range` (single-league header works for discovery-found leagues like `eng.1`, `nhl`).
 - **`fetch`:** all URLs of all queries run concurrently in a `TaskGroup`; a query fails if any of its URLs throws, returns status ≠ 200 (`ESPNError.http`), or fails decoding. Header responses → `ESPNHeaderDecoder`; siteScoreboard → `ESPNScoreboardDecoder(sport:)`. Games deduplicated by `id` (first occurrence in catalog order wins), sorted by `startDate`. `isCompleteFailure == (games.isEmpty && failedQueries.count == queries.count)`.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
   - `headerRangeURL`: nba query, now = 2026-11-17 12:00 America/New_York → exactly `["https://site.web.api.espn.com/apis/v2/scoreboard/header?sport=basketball&league=nba&dates=20261116-20261119&limit=500"]`.
   - `discoveryURLHasNoLeague`: soccer discovery → no `league` item.
   - `collegeBasketballAddsGroups50`; `nonBasketballNeverHasGroups` (iterate `defaultQueries`).
@@ -254,10 +254,10 @@ public actor ESPNScheduleClient {
   - `partialFailureKeepsOtherLeagues`: stub returns `header-nba.json` for nba, HTTP 400 for nfl → games non-empty, `failedQueries == [nfl]`, `isCompleteFailure == false`. *(Review Focus 2)*
   - `allFailIsCompleteFailure`.
   - `deduplicatesAcrossQueries`: same event id returned by soccer discovery and by a `soccer/eng.1` poll query → appears once. *(Review Focus 4)*
-- [ ] **Step 2:** `swift test --package-path SpotterKit --filter ESPNClientTests` → new tests FAIL.
-- [ ] **Step 3: Implement** the types above.
-- [ ] **Step 4:** same command → PASS.
-- [ ] **Step 5: Commit** `feat(espn): fetch schedule with 13-request catalog, per-league live polling and partial-failure handling`
+- [x] **Step 2:** `swift test --package-path SpotterKit --filter ESPNClientTests` → new tests FAIL.
+- [x] **Step 3: Implement** the types above.
+- [x] **Step 4:** same command → PASS.
+- [x] **Step 5: Commit** `feat(espn): fetch schedule with 13-request catalog, per-league live polling and partial-failure handling`
 
 ---
 
@@ -295,7 +295,7 @@ Rules:
 - Rows: group by league, excluding hidden leagues; games by `startDate`; rows ordered by index in `preferences.leagueOrder` (listed leagues first), then game count descending, then league name. Empty rows dropped.
 - `shouldRefreshOnForeground`: `true` if `lastFetch == nil` or `now - lastFetch >= 300 s`. `pollInterval`: `.seconds(30)` if visible else `nil`.
 
-- [ ] **Step 1: Write failing tests** (calendar fixed to `America/New_York`, now = 2026-11-17 20:00 local)
+- [x] **Step 1: Write failing tests** (calendar fixed to `America/New_York`, now = 2026-11-17 20:00 local)
   - `lateLiveGameFromYesterdayIsToday` (start 2026-11-16 23:30, `.live`) → in `.today`. *(Review Focus 1)*
   - `gameAfterMidnightOfDayAfterTomorrowIsExcluded` (start 2026-11-19 00:30) → not in `.tomorrow`; start 2026-11-18 23:59 → in `.tomorrow`. *(Review Focus 1)*
   - `featuredLiveFirstThenFavoritesCappedAtTen`: 12 live + 3 favorite scheduled → `featured.count == 10`, all live; with 2 live + 3 favorite → order live, live, fav (by start), and finals never included.
@@ -304,10 +304,10 @@ Rules:
   - `rowsOrderedByLeagueOrderThenCountThenName`.
   - `availableSportsIgnoresFilters`.
   - `RefreshPolicy`: nil → true; 299 s → false; 300 s → true; `pollInterval(true) == .seconds(30)`, `pollInterval(false) == nil`.
-- [ ] **Step 2:** `swift test --package-path SpotterKit --filter SpotterFeedTests` → FAIL.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4:** same command → PASS.
-- [ ] **Step 5: Commit** `feat(feed): build home feed for today/tomorrow with featured, filters and refresh policy`
+- [x] **Step 2:** `swift test --package-path SpotterKit --filter SpotterFeedTests` → FAIL.
+- [x] **Step 3: Implement.**
+- [x] **Step 4:** same command → PASS.
+- [x] **Step 5: Commit** `feat(feed): build home feed for today/tomorrow with featured, filters and refresh policy`
 
 ---
 
@@ -330,11 +330,11 @@ public struct ScheduleSnapshot: Codable, Sendable, Equatable { public let fetche
 ```
 - `load()` returns `nil` when the file doesn't exist; a corrupt file throws. `save` writes atomically (`.atomic`), creating parent directories. ISO8601 date strategy.
 
-- [ ] **Step 1: Write failing tests** (temp directory per test): `missingFileLoadsNil`, `saveThenLoadRoundTrips` (Preferences and ScheduleSnapshot), `saveCreatesParentDirectories`, `corruptFileThrows`.
-- [ ] **Step 2:** `swift test --package-path SpotterKit --filter StorageTests` → FAIL.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4:** PASS.
-- [ ] **Step 5: Commit** `feat(storage): add JSON file store and schedule snapshot`
+- [x] **Step 1: Write failing tests** (temp directory per test): `missingFileLoadsNil`, `saveThenLoadRoundTrips` (Preferences and ScheduleSnapshot), `saveCreatesParentDirectories`, `corruptFileThrows`.
+- [x] **Step 2:** `swift test --package-path SpotterKit --filter StorageTests` → FAIL.
+- [x] **Step 3: Implement.**
+- [x] **Step 4:** PASS.
+- [x] **Step 5: Commit** `feat(storage): add JSON file store and schedule snapshot`
 
 ---
 
@@ -366,9 +366,9 @@ public struct ScheduleSnapshot: Codable, Sendable, Equatable { public let fetche
   func load() async; func toggleFavorite(_ team: FavoriteTeam); func setHidden(_ hidden: Bool, leagueID: String)   // each mutation saves
 }
 ```
-- [ ] **Step 1: Implement** the two stores. Typical live poll is 1–7 requests, not 13. Polling task is cancelled when `setLiveContentVisible(false)` or on deinit; only one polling task at a time.
-- [ ] **Step 2: Verify** `scripts/test.sh` → package tests pass, `** BUILD SUCCEEDED **`, no concurrency warnings in the build log (`grep -c "warning:"` on the xcodebuild output for `Spotter/` files → 0).
-- [ ] **Step 3: Commit** `feat(app): add schedule and preferences stores with caching and live polling`
+- [x] **Step 1: Implement** the two stores. Typical live poll is 1–7 requests, not 13. Polling task is cancelled when `setLiveContentVisible(false)` or on deinit; only one polling task at a time.
+- [x] **Step 2: Verify** `scripts/test.sh` → package tests pass, `** BUILD SUCCEEDED **`, no concurrency warnings in the build log (`grep -c "warning:"` on the xcodebuild output for `Spotter/` files → 0).
+- [x] **Step 3: Commit** `feat(app): add schedule and preferences stores with caching and live polling`
 
 ---
 
@@ -383,9 +383,9 @@ public struct ScheduleSnapshot: Codable, Sendable, Equatable { public let fetche
 - Consumes: stores via `@Environment` (Task 9).
 - Produces: `RootTabView` with `@State var selection: AppTab`; exposes `selection` to children through a `@Binding`-free approach: Games tab's sources banner switches tabs via an environment action `OpenTabAction` (`struct OpenTabAction { let open: (AppTab) -> Void }` in `Spotter/App/OpenTabAction.swift`, installed with `.environment`).
 
-- [ ] **Step 1: Implement** `TabView(selection:)` with `Tab("Games", systemImage: "sportscourt", value: .games)`, `Tab("Multiview", systemImage: "rectangle.split.2x2", value: .multiview)`, `Tab("Sources", systemImage: "antenna.radiowaves.left.and.right", value: .sources)`, `Tab("Settings", systemImage: "gearshape", value: .settings)`, and `Tab(value: .search, role: .search)` (search field via `.searchable` inside the search tab's `NavigationStack`). Apply `.tabBarMinimizeBehavior(.onScrollDown)`. Confirm API names with Xcode `DocumentationSearch` if available (iOS 26 `Tab(role: .search)`, `tabBarMinimizeBehavior`).
-- [ ] **Step 2: Verify** build succeeds; run on the iPhone 18 Pro simulator (ios-simulator-skill), screenshot showing four tabs + separate search button on the trailing side; save to `docs/screenshots/phase-1/tab-shell.png`.
-- [ ] **Step 3: Commit** `feat(app): add tab shell with minimizing tab bar and search tab`
+- [x] **Step 1: Implement** `TabView(selection:)` with `Tab("Games", systemImage: "sportscourt", value: .games)`, `Tab("Multiview", systemImage: "rectangle.split.2x2", value: .multiview)`, `Tab("Sources", systemImage: "antenna.radiowaves.left.and.right", value: .sources)`, `Tab("Settings", systemImage: "gearshape", value: .settings)`, and `Tab(value: .search, role: .search)` (search field via `.searchable` inside the search tab's `NavigationStack`). Apply `.tabBarMinimizeBehavior(.onScrollDown)`. Confirm API names with Xcode `DocumentationSearch` if available (iOS 26 `Tab(role: .search)`, `tabBarMinimizeBehavior`).
+- [x] **Step 2: Verify** build succeeds; run on the iPhone 18 Pro simulator (ios-simulator-skill), screenshot showing four tabs + separate search button on the trailing side; save to `docs/screenshots/phase-1/tab-shell.png`.
+- [x] **Step 3: Commit** `feat(app): add tab shell with minimizing tab bar and search tab`
 
 ---
 
@@ -412,10 +412,10 @@ Behavior (spec §7.2, §7.3 header only):
 - Empty states: no games for the day/filter → `ContentUnavailableView` ("No games today" / "No live games right now" with a "Show all" button clearing filters).
 - Accessibility: cards combine children with a label like "Lakers 87, Celtics 82, live, 3rd quarter 4:12"; star buttons labelled "Favorite Lakers"/"Unfavorite Lakers". Dynamic Type: no fixed font sizes.
 
-- [ ] **Step 1: Implement** the views with `#Preview`s backed by `PreviewData` (Featured with live + scheduled, league rows, empty state, game header live and scheduled).
-- [ ] **Step 2: Verify** previews render (Xcode `RenderPreview` if available) and `scripts/test.sh` passes.
-- [ ] **Step 3: Simulator check** (ios-simulator-skill, iPhone 18 Pro, then iPad Pro 11-inch (M5)): app launches to Games with real ESPN data; switch Today/Tomorrow; toggle Live and a sport chip; open a league list; open a game; favorite a team and see it in Featured; hide a league and see its row disappear; scroll and confirm the tab bar minimizes. Save screenshots to `docs/screenshots/phase-1/` (`games-today.png`, `games-tomorrow.png`, `game-header.png`, `ipad-games.png`).
-- [ ] **Step 4: Commit** `feat(games): add games home, league list and game header`
+- [x] **Step 1: Implement** the views with `#Preview`s backed by `PreviewData` (Featured with live + scheduled, league rows, empty state, game header live and scheduled).
+- [x] **Step 2: Verify** previews render (Xcode `RenderPreview` if available) and `scripts/test.sh` passes.
+- [x] **Step 3: Simulator check** (ios-simulator-skill, iPhone 18 Pro, then iPad Pro 11-inch (M5)): app launches to Games with real ESPN data; switch Today/Tomorrow; toggle Live and a sport chip; open a league list; open a game; favorite a team and see it in Featured; hide a league and see its row disappear; scroll and confirm the tab bar minimizes. Save screenshots to `docs/screenshots/phase-1/` (`games-today.png`, `games-tomorrow.png`, `game-header.png`, `ipad-games.png`).
+- [x] **Step 4: Commit** `feat(games): add games home, league list and game header`
 
 ---
 
@@ -424,7 +424,7 @@ Behavior (spec §7.2, §7.3 header only):
 **Files:**
 - Modify: `AGENTS.md` (Status: Phase 1 → Done, Phase 2 → Next; Gotchas: FFmpegBuild resolved version, anything learned about ESPN/AetherEngine/Xcode), `docs/superpowers/plans/2026-11-17-phase-1-foundation-schedule.md` (all boxes checked)
 
-- [ ] **Step 1:** `scripts/test.sh` → all package tests pass, `** BUILD SUCCEEDED **`.
-- [ ] **Step 2:** `grep -rn "import UIKit" SpotterKit/Sources` → no matches. `grep -rnE "DispatchQueue|ObservableObject|@Published|foregroundColor\(|cornerRadius\(|NavigationView|DateFormatter" Spotter SpotterKit/Sources` → no matches.
-- [ ] **Step 3:** Update `AGENTS.md`; commit `docs: mark phase 1 complete`.
+- [x] **Step 1:** `scripts/test.sh` → all package tests pass, `** BUILD SUCCEEDED **`.
+- [x] **Step 2:** `grep -rn "import UIKit" SpotterKit/Sources` → no matches. `grep -rnE "DispatchQueue|ObservableObject|@Published|foregroundColor\(|cornerRadius\(|NavigationView|DateFormatter" Spotter SpotterKit/Sources` → no matches.
+- [x] **Step 3:** Update `AGENTS.md`; commit `docs: mark phase 1 complete`.
 - [ ] **Step 4:** Whole-phase review by a reviewer subagent (`openai/gpt-6-luna#max`) against the spec sections §6.1, §7.1, §7.2 and the Review Focus list; fix findings before Phase 2 planning.
