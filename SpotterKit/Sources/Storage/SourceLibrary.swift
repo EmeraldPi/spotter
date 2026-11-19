@@ -26,6 +26,7 @@ public actor SourceLibrary {
     }
 
     private let secretStore: any SecretStore
+    private let sourcesFile: URL
     private let sourcesStore: JSONFileStore<SourcesFile>
     private let cacheRoot: @Sendable (SourceID) -> URL
     private let keyProvider: CacheKeyProvider
@@ -42,6 +43,7 @@ public actor SourceLibrary {
         cacheRoot: @escaping @Sendable (SourceID) -> URL = StorageLocation.sourceCacheDirectory
     ) {
         self.secretStore = secrets
+        self.sourcesFile = sourcesFile
         self.sourcesStore = JSONFileStore(fileURL: sourcesFile)
         self.cacheRoot = cacheRoot
         self.keyProvider = CacheKeyProvider(store: secrets)
@@ -52,6 +54,16 @@ public actor SourceLibrary {
         var statuses: [SourceID: SourceStatus] = [:]
         for entry in file.statuses { statuses[entry.id] = entry.status }
         return (file.sources, statuses)
+    }
+
+    /// Moves an unreadable `sources.json` aside to `sources.unreadable.json` (replacing an older copy)
+    /// so a later save can't destroy it. No-op when the file doesn't exist.
+    public func quarantineSourcesFile() throws {
+        let fileManager = FileManager.default
+        guard fileManager.fileExists(atPath: sourcesFile.path(percentEncoded: false)) else { return }
+        let copy = sourcesFile.deletingLastPathComponent().appending(path: "sources.unreadable.json")
+        if fileManager.fileExists(atPath: copy.path(percentEncoded: false)) { try fileManager.removeItem(at: copy) }
+        try fileManager.moveItem(at: sourcesFile, to: copy)
     }
 
     public func save(sources: [Source], statuses: [SourceID: SourceStatus]) async throws {

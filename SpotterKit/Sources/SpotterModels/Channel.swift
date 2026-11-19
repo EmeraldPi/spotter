@@ -14,7 +14,8 @@ public struct Channel: Identifiable, Codable, Sendable, Hashable {
     public let isBackup: Bool
     /// Secret-bearing; only ever stored encrypted.
     public let streamURL: URL
-    /// Set by the guide linker.
+    /// Set by the guide linker. Consumers must treat an ID with no matching `GuideChannel` as unlinked
+    /// (the cached guide and channel list can briefly disagree after a partial save).
     public var guideChannelID: String?
 
     public init(

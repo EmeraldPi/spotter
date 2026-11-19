@@ -194,7 +194,7 @@ struct SourcesStoreTests {
         while await gate.entered == 0 { await Task.yield() }
         await env.store.delete(id)
         await gate.open()
-        try await Task.sleep(for: .milliseconds(300))
+        await env.store.waitForRefresh(id)
 
         #expect(env.store.sources.isEmpty)
         #expect(env.store.refreshing.isEmpty)
@@ -213,9 +213,10 @@ struct SourcesStoreTests {
         while await gate.entered == 0 { await Task.yield() }
         await env.store.setEnabled(false, id: id)
         await gate.open()
-        try await Task.sleep(for: .milliseconds(300))
+        await env.store.waitForRefresh(id)
         #expect(env.store.refreshing.isEmpty)
         #expect(env.store.statuses[id]?.guideRefreshedAt == nil)
+        #expect(try await env.library.cache(for: id)?.programmes.isEmpty == true)
         #expect(await env.store.channels().isEmpty)
     }
 
@@ -359,5 +360,168 @@ struct SourcesStoreTests {
         #expect(!text.contains("secret-token"))
         #expect(!text.contains("list.m3u"))
         #expect(!text.contains("\"pw\""))
+    }
+
+    // MARK: Review fix round 1
+
+    private func encoded(_ cache: SourceCache?) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return try encoder.encode(cache)
+    }
+
+    private func setPermissions(_ mode: Int, _ url: URL) throws {
+        try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: url.path(percentEncoded: false))
+    }
+
+    @Test func sourceDisabledDuringAnotherRefreshIsNeverLoaded() async throws {
+        let env = makeEnv()
+        let a = try await addAndSettle(env)
+        var draft = m3uDraft
+        draft.name = "B"
+        let b = try await addAndSettle(env, draft)
+        env.clock.advance(hours: 25)
+        let gate = Gate()
+        await env.loading.setChannels { _, id in
+            await gate.pass()
+            return StubSourceLoading.channelLoad(id)
+        }
+        let before = await env.loading.channelSourceIDs.count
+        let sweep = Task { await env.store.refreshIfNeeded() }
+        while await gate.entered == 0 { await Task.yield() }
+        await env.store.setEnabled(false, id: b)
+        await gate.open()
+        await sweep.value
+        let loaded = await env.loading.channelSourceIDs.dropFirst(before)
+        #expect(Array(loaded) == [a])
+    }
+
+    @Test func disablingDuringGuideLoadLeavesCacheAndStatusUntouched() async throws {
+        let env = makeEnv()
+        let id = try await addAndSettle(env)
+        env.clock.advance(hours: 5)
+        let gate = Gate()
+        await env.loading.setGuide { _, _ in
+            await gate.pass()
+            let now = Date(timeIntervalSince1970: 1_800_000_000)
+            return GuideLoad(guide: XMLTVGuide(
+                channels: [GuideChannel(id: "other", displayNames: ["Other"])],
+                programmes: [Programme(guideChannelID: "other", start: now, stop: now.addingTimeInterval(60), title: "Changed")]))
+        }
+        let cacheBefore = try encoded(try await env.library.cache(for: id))
+        let refresh = Task { await env.store.refresh(id, force: false) }
+        while await gate.entered == 0 { await Task.yield() }
+        let statusBefore = env.store.statuses[id]
+        await env.store.setEnabled(false, id: id)
+        await gate.open()
+        await refresh.value
+        #expect(try encoded(try await env.library.cache(for: id)) == cacheBefore)
+        #expect(env.store.statuses[id] == statusBefore)
+    }
+
+    @Test func guideSaveFailureKeepsOldGuideAndChannels() async throws {
+        let env = makeEnv()
+        let id = try await addAndSettle(env)
+        let before = try encoded(try await env.library.cache(for: id))
+        let statusBefore = try #require(env.store.statuses[id])
+        await env.loading.setGuide { _, _ in
+            let now = Date(timeIntervalSince1970: 1_800_000_000)
+            return GuideLoad(guide: XMLTVGuide(
+                channels: [GuideChannel(id: "new", displayNames: ["New"])],
+                programmes: [Programme(guideChannelID: "new", start: now, stop: now.addingTimeInterval(60), title: "New")]))
+        }
+        env.clock.advance(hours: 5)
+        let directory = env.cacheDirectory(id)
+        try setPermissions(0o555, directory)
+        defer { try? setPermissions(0o755, directory) }
+        await env.store.refresh(id, force: false)
+        try setPermissions(0o755, directory)
+
+        #expect(env.store.statuses[id]?.guideProblem == .storage)
+        #expect(env.store.statuses[id]?.programmeCount == statusBefore.programmeCount)
+        #expect(try encoded(try await env.library.cache(for: id)) == before)
+    }
+
+    @Test func deleteDuringUpdateValidationDoesNotCrashOrResurrect() async throws {
+        let env = makeEnv()
+        let id = try await addAndSettle(env, xtreamDraft)
+        let gate = Gate()
+        await env.loading.setChannels { _, sid in
+            await gate.pass()
+            return StubSourceLoading.channelLoad(sid)
+        }
+        var edited = try #require(await env.store.draft(for: id))
+        edited.xtreamPassword = "changed"
+        let update = Task { try await env.store.update(id, with: edited) }
+        while await gate.entered == 0 { await Task.yield() }
+        await env.store.delete(id)
+        await gate.open()
+        try await update.value
+        await env.store.waitForRefresh(id)
+        #expect(env.store.sources.isEmpty)
+        #expect(try await env.library.secrets(for: id) == nil)
+        #expect(try await env.library.cache(for: id) == nil)
+        #expect(try await env.library.load().sources.isEmpty)
+    }
+
+    @Test func failedSaveKeepsDeletedSourceAndReportsProblem() async throws {
+        let env = makeEnv()
+        let id = try await addAndSettle(env)
+        try setPermissions(0o555, env.root)
+        defer { try? setPermissions(0o755, env.root) }
+        await env.store.delete(id)
+        try setPermissions(0o755, env.root)
+        #expect(env.store.sources.map(\.id) == [id])
+        #expect(env.store.statuses[id] != nil)
+        #expect(env.store.libraryProblem == .storage)
+        #expect(try await env.library.secrets(for: id) != nil)
+        #expect(try await env.library.cache(for: id) != nil)
+        #expect(try await env.library.load().sources.map(\.id) == [id])
+
+        await env.store.delete(id)   // disk is writable again
+        #expect(env.store.sources.isEmpty)
+        #expect(env.store.libraryProblem == nil)
+        #expect(try await env.library.secrets(for: id) == nil)
+    }
+
+    @Test func failedSaveRevertsSetEnabledAndMove() async throws {
+        let env = makeEnv()
+        let first = try await addAndSettle(env)
+        var draft = m3uDraft
+        draft.name = "Second"
+        let second = try await addAndSettle(env, draft)
+        let revision = env.store.contentRevision
+        try setPermissions(0o555, env.root)
+        defer { try? setPermissions(0o755, env.root) }
+
+        await env.store.setEnabled(false, id: first)
+        #expect(env.store.sources.first?.isEnabled == true)
+        #expect(env.store.libraryProblem == .storage)
+        await env.store.move(fromOffsets: IndexSet(integer: 1), toOffset: 0)
+        #expect(env.store.sources.map(\.id) == [first, second])
+        #expect(env.store.contentRevision == revision)
+
+        try setPermissions(0o755, env.root)
+        await env.store.move(fromOffsets: IndexSet(integer: 1), toOffset: 0)
+        #expect(env.store.sources.map(\.id) == [second, first])
+        #expect(env.store.libraryProblem == nil)
+    }
+
+    @Test func unreadableSourcesFileIsQuarantinedAndNotOverwritten() async throws {
+        let env = makeEnv()
+        try FileManager.default.createDirectory(at: env.root, withIntermediateDirectories: true)
+        let garbage = Data("{ definitely not json".utf8)
+        try garbage.write(to: env.sourcesFile)
+        let copy = env.root.appending(path: "sources.unreadable.json")
+
+        await env.store.start()
+        #expect(env.store.sources.isEmpty)
+        #expect(env.store.libraryProblem == .storage)
+        #expect(try Data(contentsOf: copy) == garbage)
+
+        let id = try await addAndSettle(env)
+        #expect(env.store.libraryProblem == nil)
+        #expect(try Data(contentsOf: copy) == garbage)
+        #expect(try await env.library.load().sources.map(\.id) == [id])
     }
 }

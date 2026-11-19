@@ -22,6 +22,8 @@ final class SourcesStore {
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let calendar: Calendar
     @ObservationIgnored private var refreshTasks: [SourceID: (token: UUID, task: Task<Void, Never>)] = [:]
+    /// Cancelled (disabled/deleted) tasks that haven't finished unwinding; only used to await them.
+    @ObservationIgnored private var detachedTasks: [UUID: (id: SourceID, task: Task<Void, Never>)] = [:]
     @ObservationIgnored private var persistTask: Task<Bool, Never>?
     @ObservationIgnored private var channelsCache: [Channel] = []
     @ObservationIgnored private var channelsRevision = -1
@@ -51,6 +53,10 @@ final class SourcesStore {
             libraryProblem = nil
             contentRevision += 1
         } catch {
+            // Keep the unreadable file: a later save must not overwrite it.
+            try? await library.quarantineSourcesFile()
+            sources = []
+            statuses = [:]
             libraryProblem = .storage
         }
         await refreshIfNeeded()
@@ -119,9 +125,10 @@ final class SourcesStore {
             if let load { try await commitChannels(id: id, load: load, token: nil) }
         } catch {
             try? await library.setSecrets(oldSecrets, for: id)
-            sources[index] = old
+            if let current = sources.firstIndex(where: { $0.id == id }) { sources[current] = old }
             throw SourceProblem.storage
         }
+        guard sources.contains(where: { $0.id == id }) else { return }
         guard await persist() else { throw SourceProblem.storage }
         if connectionChanged || overrideChanged {
             _ = startRefresh(id, forceChannels: false, forceGuide: true)
@@ -145,26 +152,41 @@ final class SourcesStore {
     func setEnabled(_ enabled: Bool, id: SourceID) async {
         guard let index = sources.firstIndex(where: { $0.id == id }), sources[index].isEnabled != enabled else { return }
         sources[index].isEnabled = enabled
+        guard await persist() else {
+            if let current = sources.firstIndex(where: { $0.id == id }) { sources[current].isEnabled = !enabled }
+            return
+        }
         if !enabled { cancelRefresh(id) }
         contentRevision += 1
-        _ = await persist()
         if enabled { _ = startRefresh(id, forceChannels: false, forceGuide: false) }
     }
 
+    /// Persists the shorter list first; if that fails nothing (source, secrets, cache) is touched.
     func delete(_ id: SourceID) async {
-        guard sources.contains(where: { $0.id == id }) else { return }
-        cancelRefresh(id)
-        sources.removeAll { $0.id == id }
+        guard let index = sources.firstIndex(where: { $0.id == id }) else { return }
+        let removed = sources[index]
+        let removedStatus = statuses[id]
+        sources.remove(at: index)
         statuses[id] = nil
+        guard await persist() else {
+            sources.insert(removed, at: min(index, sources.count))
+            statuses[id] = removedStatus
+            return
+        }
+        cancelRefresh(id)
         contentRevision += 1
-        _ = await persist()
         try? await library.delete(id)
     }
 
     func move(fromOffsets: IndexSet, toOffset: Int) async {
+        let previousOrder = sources.map(\.id)
         sources.move(fromOffsets: fromOffsets, toOffset: toOffset)
+        guard await persist() else {
+            let position = Dictionary(uniqueKeysWithValues: previousOrder.enumerated().map { ($1, $0) })
+            sources.sort { (position[$0.id] ?? .max) < (position[$1.id] ?? .max) }
+            return
+        }
         contentRevision += 1
-        _ = await persist()
     }
 
     // MARK: Refreshing
@@ -182,6 +204,7 @@ final class SourcesStore {
     /// Resolves when the source's in-flight refresh (if any) has finished.
     func waitForRefresh(_ id: SourceID) async {
         await refreshTasks[id]?.task.value
+        for entry in detachedTasks.values where entry.id == id { await entry.task.value }
     }
 
     // MARK: Content
@@ -214,7 +237,7 @@ final class SourcesStore {
 
     private func startRefresh(_ id: SourceID, forceChannels: Bool, forceGuide: Bool) -> Task<Void, Never>? {
         if let existing = refreshTasks[id] { return existing.task }
-        guard sources.contains(where: { $0.id == id }) else { return nil }
+        guard sources.first(where: { $0.id == id })?.isEnabled == true else { return nil }
         let status = statuses[id] ?? .empty
         guard forceChannels || forceGuide
             || SourceRefreshPolicy.needsChannels(status, now: now())
@@ -229,7 +252,10 @@ final class SourcesStore {
     }
 
     private func cancelRefresh(_ id: SourceID) {
-        refreshTasks[id]?.task.cancel()
+        if let entry = refreshTasks[id] {
+            entry.task.cancel()
+            detachedTasks[entry.token] = (id, entry.task)
+        }
         refreshTasks[id] = nil
         refreshing.remove(id)
     }
@@ -237,10 +263,12 @@ final class SourcesStore {
     private func isLive(_ id: SourceID, _ token: UUID?) -> Bool {
         guard let token else { return true }
         return !Task.isCancelled && refreshTasks[id]?.token == token
+            && sources.first(where: { $0.id == id })?.isEnabled == true
     }
 
     private func runRefresh(_ id: SourceID, token: UUID, forceChannels: Bool, forceGuide: Bool) async {
         defer {
+            detachedTasks[token] = nil
             if refreshTasks[id]?.token == token {
                 refreshTasks[id] = nil
                 refreshing.remove(id)
@@ -266,15 +294,23 @@ final class SourcesStore {
             await persistIfLive(id, token)
             return
         }
+        let load: ChannelLoad
         do {
-            let load = try await loading.loadChannels(configuration, sourceID: id)
-            guard isLive(id, token) else { return }
-            try await commitChannels(id: id, load: load, token: token)
+            load = try await loading.loadChannels(configuration, sourceID: id)
         } catch {
             guard isLive(id, token) else { return }
             if let problem = Self.problem(from: error, fallback: .unreachable) {
                 setProblem(id) { $0.channelsProblem = problem }
             }
+            await persistIfLive(id, token)
+            return
+        }
+        guard isLive(id, token) else { return }
+        do {
+            try await commitChannels(id: id, load: load, token: token)
+        } catch {
+            guard isLive(id, token) else { return }
+            setProblem(id) { $0.channelsProblem = .storage }
         }
         await persistIfLive(id, token)
     }
@@ -305,19 +341,39 @@ final class SourcesStore {
             let load = try await loading.loadGuide(urls: urls, window: GuideWindow.around(now: now(), calendar: calendar))
             guard isLive(id, token) else { return }
             let relinked = GuideLinker.link(cache?.channels ?? [], to: load.guide.channels)
-            if let cache, !cache.channels.isEmpty {
-                try await library.saveChannels(relinked, discoveredGuideURLs: discovered, for: id)
-            }
-            try await library.saveGuide(channels: load.guide.channels, programmes: load.guide.programmes, for: id)
-            guard isLive(id, token) else { return }
-            let linked = relinked.count { $0.guideChannelID != nil }
             let programmeCount = load.guide.programmes.count
             let date = now()
+
+            // Guide first: if the guide write fails nothing changed; if only the channel write fails the guide
+            // is new and the stored links are stale (consumers treat unknown guide ids as unlinked).
+            do {
+                try await library.saveGuide(channels: load.guide.channels, programmes: load.guide.programmes, for: id)
+            } catch {
+                guard isLive(id, token) else { return }
+                setProblem(id) { $0.guideProblem = .storage }
+                await persistIfLive(id, token)
+                return
+            }
+            guard isLive(id, token) else { return }
+            var channelsSaved = true
+            if let cache, !cache.channels.isEmpty {
+                do {
+                    try await library.saveChannels(relinked, discoveredGuideURLs: discovered, for: id)
+                } catch {
+                    channelsSaved = false
+                }
+                guard isLive(id, token) else { return }
+            }
+            let linked = relinked.count { $0.guideChannelID != nil }
             setProblem(id) {
                 $0.programmeCount = programmeCount
-                $0.linkedChannelCount = linked
                 $0.guideRefreshedAt = date
-                $0.guideProblem = nil
+                if channelsSaved {
+                    $0.linkedChannelCount = linked
+                    $0.guideProblem = nil
+                } else {
+                    $0.guideProblem = .storage
+                }
             }
             bumpIfEnabled(id)
         } catch {
@@ -334,6 +390,7 @@ final class SourcesStore {
         let cache = try await library.cache(for: id)
         let guideChannels = cache?.guideChannels ?? []
         let linked = guideChannels.isEmpty ? load.channels : GuideLinker.link(load.channels, to: guideChannels)
+        guard isLive(id, token) else { return }
         try await library.saveChannels(linked, discoveredGuideURLs: load.guideURLs, for: id)
         guard isLive(id, token) else { return }
         let count = linked.count
@@ -376,7 +433,9 @@ final class SourcesStore {
         let previous = persistTask
         let task = Task { () -> Bool in
             _ = await previous?.value
-            return await self.writeLibrary()
+            let saved = await self.writeLibrary()
+            self.libraryProblem = saved ? nil : .storage
+            return saved
         }
         persistTask = task
         return await task.value

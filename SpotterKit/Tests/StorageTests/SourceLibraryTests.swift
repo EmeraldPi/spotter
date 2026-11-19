@@ -270,4 +270,25 @@ import Testing
         }
         return (scanned, leaks)
     }
+
+    @Test func quarantineMovesUnreadableSourcesFileAndReplacesOlderCopy() async throws {
+        let env = Env()
+        defer { env.cleanup() }
+        let directory = env.root.appending(path: "support")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appending(path: "sources.json")
+        let copy = directory.appending(path: "sources.unreadable.json")
+        try Data("old copy".utf8).write(to: copy)
+        let garbage = Data("{ not json".utf8)
+        try garbage.write(to: file)
+
+        await #expect(throws: (any Error).self) { try await env.library.load() }
+        try await env.library.quarantineSourcesFile()
+
+        #expect(!FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
+        #expect(try Data(contentsOf: copy) == garbage)
+        #expect(try await env.library.load().sources.isEmpty)
+        try await env.library.quarantineSourcesFile()   // nothing to move: no-op
+        #expect(try Data(contentsOf: copy) == garbage)
+    }
 }

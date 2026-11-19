@@ -29,6 +29,7 @@ actor StubSourceLoading: SourceLoading {
     private var channelsHandler: ChannelsHandler
     private var guideHandler: GuideHandler
     private(set) var channelCalls = 0
+    private(set) var channelSourceIDs: [SourceID] = []
     private(set) var guideCalls = 0
     private(set) var guideURLsHistory: [[URL]] = []
     private(set) var configurations: [SourceConfiguration] = []
@@ -46,6 +47,7 @@ actor StubSourceLoading: SourceLoading {
 
     func loadChannels(_ configuration: SourceConfiguration, sourceID: SourceID) async throws -> ChannelLoad {
         channelCalls += 1
+        channelSourceIDs.append(sourceID)
         configurations.append(configuration)
         let handler = channelsHandler
         return try await handler(configuration, sourceID)
