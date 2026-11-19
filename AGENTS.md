@@ -25,7 +25,6 @@ A free, open-source iPhone/iPad app (tvOS later) that lists sports games on **to
 **Carry-over into Phase 2's plan (from the Phase 1 review):**
 - Move `ESPNDateParserTests` out of `FlexibleStringTests.swift` into its own file (one type per file).
 - Add an app unit-test target and cover `PreferencesStore` save ordering / `saveProblem` (currently covered only by build + review).
-- Owner preference pending: whether the iPad Games screen should show an in-page "Spotter" title (currently system behavior: none).
 
 Update this table (and the plan checkboxes) as tasks land. Record notable decisions and gotchas in **Decision log** / **Gotchas** below in the same commit that introduces them.
 
@@ -97,7 +96,7 @@ Relevant skills for this project: `swiftui-patterns`, `swiftui-liquid-glass`, `s
 - 2026-11-17 — Architecture: Xcode project + local package `SpotterKit`; iPhone/iPad first, tvOS second.
 - 2026-11-17 — Small persistent data (favorites, hidden leagues, league order, sources, overrides) stored as Codable JSON files via `JSONFileStore` actor (not SwiftData) — keeps `SpotterKit` testable without an app.
 - 2026-11-17 — v1 sport coverage: team sports + head-to-head individual sports (tennis, MMA). Racing and golf (many competitors) are deferred.
-- 2026-11-18 — Search tab uses `Tab(value:role: .search)` with `.searchable` scoped inside the search tab's NavigationStack (on the TabView it leaks the field onto every tab) plus `.tabViewSearchActivation(.searchTabSelection)`; renders as a detached trailing glass button on iOS 27.2. Games header uses `.toolbarTitleDisplayMode(.inlineLarge)` with the Today/Tomorrow segmented picker in a `.topBarTrailing` toolbar item; on iPad the title isn't shown in-page (tab bar at top), accepted for now.
+- 2026-11-18 — Search tab uses `Tab(value:role: .search)` with `.searchable` scoped inside the search tab's NavigationStack (on the TabView it leaks the field onto every tab) plus `.tabViewSearchActivation(.searchTabSelection)`; renders as a detached trailing glass button on iOS 27.2. Games header uses `.toolbarTitleDisplayMode(.inlineLarge)` with the Today/Tomorrow segmented picker in a `.topBarTrailing` toolbar item; on iPad the title isn't shown in-page (tab bar at top) — owner confirmed 2026-11-18.
 
 ## Gotchas
 
