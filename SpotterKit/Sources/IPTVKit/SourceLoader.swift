@@ -1,0 +1,97 @@
+import Foundation
+import SpotterModels
+import SpotterNetworking
+
+/// Loads a source's channels and guide. Errors are fixed-copy `SourceProblem`s; URLs never appear in them.
+public struct SourceLoader: Sendable {
+    private let loader: any HTTPDataLoading
+    private let workDirectory: URL
+
+    public init(loader: any HTTPDataLoading, workDirectory: URL) {
+        self.loader = loader
+        self.workDirectory = workDirectory
+    }
+
+    public func loadChannels(_ configuration: SourceConfiguration, sourceID: SourceID) async throws -> ChannelLoad {
+        switch configuration {
+        case .m3u(let url, let override):
+            let playlist = try await loadPlaylist(url: url, sourceID: sourceID)
+            guard !playlist.channels.isEmpty else { throw SourceProblem.empty }
+            return ChannelLoad(
+                channels: playlist.channels,
+                guideURLs: GuideURLs.candidates(override: override, discovered: playlist.guideURLs),
+                account: nil
+            )
+        case .xtream(let credentials, let override):
+            let client = XtreamClient(loader: loader)
+            let account = try await client.authenticate(credentials)
+            let channels = try await client.liveChannels(credentials, sourceID: sourceID, account: account)
+            guard !channels.isEmpty else { throw SourceProblem.empty }
+            return ChannelLoad(
+                channels: channels,
+                guideURLs: GuideURLs.candidates(override: override, discovered: [XtreamClient.guideURL(credentials)]),
+                account: account
+            )
+        }
+    }
+
+    /// Tries each URL in order; the first that downloads and parses wins.
+    public func loadGuide(urls: [URL], window: GuideWindow) async throws -> GuideLoad {
+        var downloadedAny = false
+        for url in urls {
+            let directory = try makeWorkDirectory()
+            defer { try? FileManager.default.removeItem(at: directory) }
+            guard let file = try? await download(url, into: directory) else { continue }
+            downloadedAny = true
+            if let guide = try? await Self.parseGuide(file: file, directory: directory, window: window) {
+                return GuideLoad(guide: guide)
+            }
+        }
+        throw downloadedAny ? SourceProblem.guideUnreadable : SourceProblem.guideUnavailable
+    }
+
+    // MARK: - Helpers
+
+    private func loadPlaylist(url: URL, sourceID: SourceID) async throws -> M3UPlaylist {
+        let directory = try makeWorkDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file: URL
+        do { file = try await download(url, into: directory) } catch { throw SourceProblem.unreachable }
+        return try await Self.parsePlaylist(file: file, sourceID: sourceID)
+    }
+
+    private func makeWorkDirectory() throws -> URL {
+        let directory = workDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        } catch {
+            throw SourceProblem.storage
+        }
+        return directory
+    }
+
+    /// Downloads and moves the file into `directory`. Throws on transport failure or a non-2xx status.
+    private func download(_ url: URL, into directory: URL) async throws -> URL {
+        let (temporary, response) = try await loader.download(for: .spotter(url, timeout: 120))
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        guard (200..<300).contains(response.statusCode) else { throw SourceProblem.unreachable }
+        let destination = directory.appending(path: "download")
+        try FileManager.default.moveItem(at: temporary, to: destination)
+        return destination
+    }
+
+    @concurrent
+    private static func parsePlaylist(file: URL, sourceID: SourceID) async throws -> M3UPlaylist {
+        try M3UParser.parse(fileURL: file, sourceID: sourceID)
+    }
+
+    @concurrent
+    private static func parseGuide(file: URL, directory: URL, window: GuideWindow) async throws -> XMLTVGuide {
+        if try GzipInflater.isGzip(fileURL: file) {
+            let inflated = directory.appending(path: "inflated.xml")
+            try GzipInflater.inflate(fileURL: file, to: inflated)
+            return try XMLTVParser.parse(fileURL: inflated, window: window)
+        }
+        return try XMLTVParser.parse(fileURL: file, window: window)
+    }
+}

@@ -1,0 +1,152 @@
+import Foundation
+import Testing
+import SpotterModels
+@testable import IPTVKit
+
+@Suite struct SourceLoaderTests {
+    let sourceID = SourceID.new()
+    let credentials = XtreamCredentials(server: URL(string: "http://example.com:8080")!, username: "demo", password: "s3cret")
+    let window = GuideWindow(start: Date(timeIntervalSince1970: 1_700_000_000), end: Date(timeIntervalSince1970: 1_900_000_000))
+
+    func fixture(_ name: String, _ ext: String) throws -> URL {
+        try #require(Bundle.module.url(forResource: name, withExtension: ext, subdirectory: "Fixtures"))
+    }
+
+    func workDirectory() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appending(path: "work-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    func leftovers(_ dir: URL) throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: dir.path(percentEncoded: false))
+    }
+
+    @Test func m3uHappyPath() async throws {
+        let work = try workDirectory()
+        let loader = try FileStubLoader([("playlist.m3u", .file(fixture("m3u-basic", "m3u"), status: 200))])
+        let load = try await SourceLoader(loader: loader, workDirectory: work)
+            .loadChannels(.m3u(url: URL(string: "http://x.example.com/playlist.m3u")!, guideOverride: nil), sourceID: sourceID)
+        #expect(load.channels.count == 3)
+        #expect(load.guideURLs == [URL(string: "http://guide.example.com/epg.xml.gz")!])
+        #expect(load.account == nil)
+        #expect(try leftovers(work).isEmpty)
+    }
+
+    @Test func m3uGuideOverrideComesFirst() async throws {
+        let work = try workDirectory()
+        let loader = try FileStubLoader([("playlist.m3u", .file(fixture("m3u-basic", "m3u"), status: 200))])
+        let override = URL(string: "http://mine.example.com/g.xml")!
+        let load = try await SourceLoader(loader: loader, workDirectory: work)
+            .loadChannels(.m3u(url: URL(string: "http://x.example.com/playlist.m3u")!, guideOverride: override), sourceID: sourceID)
+        #expect(load.guideURLs == [override, URL(string: "http://guide.example.com/epg.xml.gz")!])
+    }
+
+    @Test func m3u404IsUnreachable() async throws {
+        let work = try workDirectory()
+        let loader = try FileStubLoader([("playlist.m3u", .file(fixture("m3u-basic", "m3u"), status: 404))])
+        let sut = SourceLoader(loader: loader, workDirectory: work)
+        await #expect(throws: SourceProblem.unreachable) {
+            try await sut.loadChannels(.m3u(url: URL(string: "http://x.example.com/playlist.m3u")!, guideOverride: nil), sourceID: sourceID)
+        }
+        #expect(try leftovers(work).isEmpty)
+    }
+
+    @Test func transportFailureIsUnreachable() async throws {
+        let work = try workDirectory()
+        let sut = SourceLoader(loader: FileStubLoader([("playlist.m3u", .failure)]), workDirectory: work)
+        await #expect(throws: SourceProblem.unreachable) {
+            try await sut.loadChannels(.m3u(url: URL(string: "http://x.example.com/playlist.m3u")!, guideOverride: nil), sourceID: sourceID)
+        }
+    }
+
+    @Test func emptyPlaylistIsEmpty() async throws {
+        let work = try workDirectory()
+        let loader = FileStubLoader([("playlist.m3u", .body(Data("#EXTM3U\n#EXTINF:-1,##### SPORTS #####\nhttp://tv.example.com/live/u/p/1.ts\n".utf8), status: 200))])
+        let sut = SourceLoader(loader: loader, workDirectory: work)
+        await #expect(throws: SourceProblem.empty) {
+            try await sut.loadChannels(.m3u(url: URL(string: "http://x.example.com/playlist.m3u")!, guideOverride: nil), sourceID: sourceID)
+        }
+        #expect(try leftovers(work).isEmpty)
+    }
+
+    @Test func xtreamHappyPath() async throws {
+        let work = try workDirectory()
+        let loader = try FileStubLoader([
+            ("get_live_streams", .file(fixture("xtream-live-streams", "json"), status: 200)),
+            ("get_live_categories", .file(fixture("xtream-live-categories", "json"), status: 200)),
+            ("player_api.php", .file(fixture("xtream-auth-active", "json"), status: 200)),
+        ])
+        let load = try await SourceLoader(loader: loader, workDirectory: work)
+            .loadChannels(.xtream(credentials, guideOverride: nil), sourceID: sourceID)
+        #expect(!load.channels.isEmpty)
+        #expect(load.account?.maxConnections == 2)
+        #expect(load.guideURLs == [XtreamClient.guideURL(credentials)])
+        #expect(try leftovers(work).isEmpty)
+    }
+
+    @Test func xtreamGuideOverrideComesFirst() async throws {
+        let work = try workDirectory()
+        let loader = try FileStubLoader([
+            ("get_live_streams", .file(fixture("xtream-live-streams", "json"), status: 200)),
+            ("get_live_categories", .file(fixture("xtream-live-categories", "json"), status: 200)),
+            ("player_api.php", .file(fixture("xtream-auth-active", "json"), status: 200)),
+        ])
+        let override = URL(string: "http://mine.example.com/g.xml")!
+        let load = try await SourceLoader(loader: loader, workDirectory: work)
+            .loadChannels(.xtream(credentials, guideOverride: override), sourceID: sourceID)
+        #expect(load.guideURLs == [override, XtreamClient.guideURL(credentials)])
+    }
+
+    @Test func guideFirstURL404ThenSecondOK() async throws {
+        let work = try workDirectory()
+        let loader = try FileStubLoader([
+            ("bad.xml", .body(Data(), status: 404)),
+            ("good.xml", .file(fixture("xmltv-basic", "xml"), status: 200)),
+        ])
+        let load = try await SourceLoader(loader: loader, workDirectory: work).loadGuide(
+            urls: [URL(string: "http://g.example.com/bad.xml")!, URL(string: "http://g.example.com/good.xml")!], window: window
+        )
+        #expect(load.guide.channels.map(\.id) == ["espn.us", "cnn.us"])
+        #expect(try leftovers(work).isEmpty)
+    }
+
+    @Test func gzipGuideIsInflated() async throws {
+        let work = try workDirectory()
+        let loader = try FileStubLoader([("g.xml.gz", .file(fixture("xmltv-basic", "xml.gz"), status: 200))])
+        let load = try await SourceLoader(loader: loader, workDirectory: work)
+            .loadGuide(urls: [URL(string: "http://g.example.com/g.xml.gz")!], window: window)
+        #expect(load.guide.channels.count == 2)
+        #expect(try leftovers(work).isEmpty)
+    }
+
+    @Test func garbageGuideIsUnreadable() async throws {
+        let work = try workDirectory()
+        let loader = FileStubLoader([("g.xml", .body(Data("not xml at all <<<".utf8), status: 200))])
+        let sut = SourceLoader(loader: loader, workDirectory: work)
+        await #expect(throws: SourceProblem.guideUnreadable) {
+            try await sut.loadGuide(urls: [URL(string: "http://g.example.com/g.xml")!], window: window)
+        }
+        #expect(try leftovers(work).isEmpty)
+    }
+
+    @Test func nothingDownloadedIsUnavailable() async throws {
+        let work = try workDirectory()
+        let loader = FileStubLoader([("g.xml", .body(Data(), status: 500))])
+        let sut = SourceLoader(loader: loader, workDirectory: work)
+        await #expect(throws: SourceProblem.guideUnavailable) {
+            try await sut.loadGuide(urls: [URL(string: "http://g.example.com/g.xml")!], window: window)
+        }
+    }
+
+    @Test func emptyURLListIsUnavailable() async throws {
+        let sut = SourceLoader(loader: FileStubLoader([]), workDirectory: try workDirectory())
+        await #expect(throws: SourceProblem.guideUnavailable) { try await sut.loadGuide(urls: [], window: window) }
+    }
+
+    @Test func candidatesDeduplicateKeepingOrder() {
+        let a = URL(string: "http://a.example.com")!, b = URL(string: "http://b.example.com")!
+        #expect(GuideURLs.candidates(override: b, discovered: [a, b]) == [b, a])
+        #expect(GuideURLs.candidates(override: nil, discovered: [a, a]) == [a])
+    }
+}
