@@ -8,7 +8,8 @@ struct SpotterApp: App {
 
     var body: some Scene {
         WindowGroup {
-            Text("Spotter")
+            RootTabView()
+                .preferredColorScheme(.dark)
                 .environment(scheduleStore)
                 .environment(preferencesStore)
                 .task {
