@@ -1,6 +1,6 @@
 # Phase 2: IPTV Sources — Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Users can add, validate, edit, refresh, disable and delete IPTV sources (M3U URL or Xtream Codes login) with XMLTV guides; Spotter keeps an up-to-date, cached, secret-safe channel list and a today/tomorrow programme window per source, ready for Phase 3 matching.
 
@@ -94,11 +94,11 @@ public extension URLRequest { static func spotter(_ url: URL, timeout: TimeInter
 - `ESPNScheduleClient` keeps its behavior and its no-argument default (`URLSessionLoader()`); it now builds `URLRequest.spotter(url, timeout: 15)` and calls `data(for:)`.
 - Also in this task: add `INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsArbitraryLoads = YES` to the Spotter app target (Debug + Release) in `project.pbxproj`; the app must still build.
 
-- [ ] **Step 1:** Move `ESPNDateParserTests` into its own file; run `swift test --package-path SpotterKit --filter ESPNClientTests` → PASS (pure move).
-- [ ] **Step 2: Write failing test** `URLSessionLoaderTests.setsUserAgentAndTimeout`: a `URLProtocol` subclass registered on an ephemeral `URLSessionConfiguration` captures the request → header `User-Agent == "Spotter/test"`, `timeoutInterval == 20`, `cachePolicy == .reloadIgnoringLocalAndRemoteCacheData`; `defaultSessionHasNoCacheOrCookies` (`makeSession().configuration.urlCache == nil`, `httpCookieStorage == nil`, `httpShouldSetCookies == false`); `callerUserAgentWins`; `downloadMovesFileToCallerOwnedURL`: the returned file exists after the call and its contents equal the stub body.
-- [ ] **Step 3:** Implement; update ESPNClient + its `StubLoader` to the new protocol.
-- [ ] **Step 4:** `swift test --package-path SpotterKit` → all PASS, 0 `warning:`.
-- [ ] **Step 5: Commit** `refactor: shared SpotterNetworking loader with downloads; split date parser tests`
+- [x] **Step 1:** Move `ESPNDateParserTests` into its own file; run `swift test --package-path SpotterKit --filter ESPNClientTests` → PASS (pure move).
+- [x] **Step 2: Write failing test** `URLSessionLoaderTests.setsUserAgentAndTimeout`: a `URLProtocol` subclass registered on an ephemeral `URLSessionConfiguration` captures the request → header `User-Agent == "Spotter/test"`, `timeoutInterval == 20`, `cachePolicy == .reloadIgnoringLocalAndRemoteCacheData`; `defaultSessionHasNoCacheOrCookies` (`makeSession().configuration.urlCache == nil`, `httpCookieStorage == nil`, `httpShouldSetCookies == false`); `callerUserAgentWins`; `downloadMovesFileToCallerOwnedURL`: the returned file exists after the call and its contents equal the stub body.
+- [x] **Step 3:** Implement; update ESPNClient + its `StubLoader` to the new protocol.
+- [x] **Step 4:** `swift test --package-path SpotterKit` → all PASS, 0 `warning:`.
+- [x] **Step 5: Commit** `refactor: shared SpotterNetworking loader with downloads; split date parser tests`
 
 ---
 
@@ -136,9 +136,9 @@ struct SourceStatus: Equatable { var channelCount: Int; var linkedChannelCount: 
 ```
 - `SourceProblem.message` copy (exact): invalidAddress "Enter a full address, like http://example.com:8080."; credentialsMissing "Re-enter this source's login. It isn't on this device anymore."; unreachable "Couldn't reach the server."; unauthorized "The username or password was rejected."; accountExpired "This account has expired." (with a date: "This account expired on <date.formatted(date: .abbreviated, time: .omitted)>."); accountDisabled "This account is disabled."; connectionLimit "The provider says too many devices are connected."; notAPlaylist "That address didn't return an M3U playlist."; empty "No live channels were found."; guideUnavailable "The TV guide couldn't be downloaded."; guideUnreadable "The TV guide couldn't be read."; storage "Spotter couldn't save this source on your device."
 
-- [ ] **Step 1: Failing tests** — `channelIDCombinesSourceAndKey`; `sourceProblemMessagesNeverContainURLs` (every case's message contains no "http", "@", "/"); `sourceCodableRoundTrip` (and its JSON contains no `password`/`streamURL` keys); `programmeCodableRoundTrip`.
-- [ ] **Step 2–4:** RED → implement → GREEN (`swift test --package-path SpotterKit --filter SpotterModelsTests`).
-- [ ] **Step 5: Commit** `feat(models): add source, channel and programme models`
+- [x] **Step 1: Failing tests** — `channelIDCombinesSourceAndKey`; `sourceProblemMessagesNeverContainURLs` (every case's message contains no "http", "@", "/"); `sourceCodableRoundTrip` (and its JSON contains no `password`/`streamURL` keys); `programmeCodableRoundTrip`.
+- [x] **Step 2–4:** RED → implement → GREEN (`swift test --package-path SpotterKit --filter SpotterModelsTests`).
+- [x] **Step 5: Commit** `feat(models): add source, channel and programme models`
 
 ---
 
@@ -170,9 +170,9 @@ Rules:
 - `stableKey` = `"\(tvgID ?? "")|\(rawSlug)"` where `rawSlug` = the raw display name lowercased with runs of non-alphanumerics collapsed to `-` (quality words kept, so `ESPN HD` and `ESPN FHD` differ); exact duplicates get `#2`, `#3` suffixes in file order.
 - `ChannelNameNormalizer`: lowercase, strip diacritics, drop leading country/provider prefixes `^[a-z]{2,3}\s*[:|\-]\s*` (e.g. `US:`, `UK |`, `CA -`), drop quality/variant tokens as whole words `hd fhd uhd 4k 2160p 1080p 720p sd hevc h265 h264 backup bkp` (not `raw` — it is a show name), drop bracketed/parenthesized text, collapse non-alphanumerics to single spaces, trim.
 
-- [ ] **Step 1: Failing tests** — `parsesBasicPlaylist` (count, names, groups, numbers, logo, guide URL from `x-tvg-url`); `messyPlaylist` (each Review Focus 1 case asserted: CRLF/BOM handled, `"ESPN, East"` name kept whole, unquoted/single-quoted attrs, `#EXTGRP`, no headers/VOD/phantoms, exact expected channel count); `duplicateKeysGetSuffixes`; `notAPlaylistThrows` (HTML body); `hundredThousandChannels` (generate a 100 000-entry file in a temp dir, parse, `count == 100_000`, completes under the default test timeout); normalizer table tests (`"US: ESPN HD"`→`"espn"`, `"UK | Sky Sports Main Event FHD"`→`"sky sports main event"`, `"ESPN2 (Backup)"`→`"espn2"`, `"TSN 1 4K"`→`"tsn 1"`, `"Fox Sports 1"` unchanged except lowercase, `"WWE Raw"`→`"wwe raw"`); quality table (`"ESPN FHD"`→`.fhd`, `"TSN 1 4K"`→`.uhd`, `"CBS SD"`→`.sd`, `"CBS"`→`.unknown`); `isBackup("ESPN (Backup)")` true; `invalidUTF8LineIsReplacedNotFatal` (a Latin-1 byte in one name; the playlist still parses); `stableKeysDistinguishVariants` (`ESPN HD` / `ESPN FHD` sharing a tvg-id get different keys).
-- [ ] **Step 2–4:** RED → implement → GREEN (`--filter IPTVKitTests`).
-- [ ] **Step 5: Commit** `feat(iptv): streaming M3U parser with VOD/section filtering and name normalizer`
+- [x] **Step 1: Failing tests** — `parsesBasicPlaylist` (count, names, groups, numbers, logo, guide URL from `x-tvg-url`); `messyPlaylist` (each Review Focus 1 case asserted: CRLF/BOM handled, `"ESPN, East"` name kept whole, unquoted/single-quoted attrs, `#EXTGRP`, no headers/VOD/phantoms, exact expected channel count); `duplicateKeysGetSuffixes`; `notAPlaylistThrows` (HTML body); `hundredThousandChannels` (generate a 100 000-entry file in a temp dir, parse, `count == 100_000`, completes under the default test timeout); normalizer table tests (`"US: ESPN HD"`→`"espn"`, `"UK | Sky Sports Main Event FHD"`→`"sky sports main event"`, `"ESPN2 (Backup)"`→`"espn2"`, `"TSN 1 4K"`→`"tsn 1"`, `"Fox Sports 1"` unchanged except lowercase, `"WWE Raw"`→`"wwe raw"`); quality table (`"ESPN FHD"`→`.fhd`, `"TSN 1 4K"`→`.uhd`, `"CBS SD"`→`.sd`, `"CBS"`→`.unknown`); `isBackup("ESPN (Backup)")` true; `invalidUTF8LineIsReplacedNotFatal` (a Latin-1 byte in one name; the playlist still parses); `stableKeysDistinguishVariants` (`ESPN HD` / `ESPN FHD` sharing a tvg-id get different keys).
+- [x] **Step 2–4:** RED → implement → GREEN (`--filter IPTVKitTests`).
+- [x] **Step 5: Commit** `feat(iptv): streaming M3U parser with VOD/section filtering and name normalizer`
 
 ---
 
@@ -199,9 +199,9 @@ Rules:
 - Auth mapping: HTTP failure/timeout → `.unreachable`; `auth != 1` → `.unauthorized`; `status` "Expired" or `exp_date` in the past → `.accountExpired(date)`; `status` "Banned"/"Disabled" → `.accountDisabled`; a 2xx short non-JSON text body → `.connectionLimit`.
 - Streams: keep `stream_type` "live" or "created_live" (or missing); skip section headers; channel `group` = category name via `category_id`; `number` = `num`; `tvgID` = `epg_channel_id` (empty → nil); `logoURL` = `stream_icon` (invalid → nil); `streamURL` = `{server}/live/{username}/{password}/{stream_id}.{ext}` with `ext = "ts"` if `allowedFormats` contains "ts" or is empty, else `"m3u8"`; username/password path-segment encoded; `stableKey` = `stream_id`.
 
-- [ ] **Step 1: Failing tests** — normalize table (above + `"  HOST.tv  "`, `"ftp://x"` and `""` throw `.invalidAddress`); `authActiveParsesAccount` (expiry date from unix-seconds string, max/active connections); `authRejected`, `authExpired`, `unlimitedAccountHasNoExpiry` (`exp_date` null / "" / "0"), `connectionLimitTextBody`, `unreachableOnHTTP500`; `liveChannelsMapping` (count excludes headers/VOD-type rows; group names; `.ts` vs `.m3u8` choice; numbers-as-strings; `stableKey` from `stream_id`); `neverRequestsVOD` (stub records URLs; none contain `vod`/`series`).
-- [ ] **Step 2–4:** RED → implement → GREEN.
-- [ ] **Step 5: Commit** `feat(iptv): Xtream Codes client for live channels`
+- [x] **Step 1: Failing tests** — normalize table (above + `"  HOST.tv  "`, `"ftp://x"` and `""` throw `.invalidAddress`); `authActiveParsesAccount` (expiry date from unix-seconds string, max/active connections); `authRejected`, `authExpired`, `unlimitedAccountHasNoExpiry` (`exp_date` null / "" / "0"), `connectionLimitTextBody`, `unreachableOnHTTP500`; `liveChannelsMapping` (count excludes headers/VOD-type rows; group names; `.ts` vs `.m3u8` choice; numbers-as-strings; `stableKey` from `stream_id`); `neverRequestsVOD` (stub records URLs; none contain `vod`/`series`).
+- [x] **Step 2–4:** RED → implement → GREEN.
+- [x] **Step 5: Commit** `feat(iptv): Xtream Codes client for live channels`
 
 ---
 
@@ -233,9 +233,9 @@ public enum XMLTVParser {
 ```
 Rules: the `XMLParser` delegate is a private final class used only inside the synchronous `parse` call (never shared across tasks); in `didStartElement("programme")` parse `start`/`stop`, apply the missing/invalid-stop rule, and if the programme is outside `window` skip all its children; buffer characters only inside `display-name`, `title`, `sub-title`, `desc`, `category`; `summary` keeps the full `<desc>` text (Phase 3 takes the first sentence). `GuideWindow.around` = `calendar.startOfDay(for: now)` + `calendar.date(byAdding: .day, value: 2, ...)` for the end (DST-safe) and `now − 6 h` for the start. No `DateFormatter`/`ISO8601DateFormatter` (build `DateComponents` with a UTC Gregorian calendar, then apply the offset). Element text is accumulated per element and trimmed; first `<title>`/`<sub-title>`/`<desc>` win; all `<category>` collected; `channel` attribute trimmed; programmes with `stop <= start` or missing `stop` get `stop = start + 1 h`. Not `@MainActor`; callers run it from a nonisolated async context.
 
-- [ ] **Step 1: Failing tests** — `inflateMatchesPlainFixture` (inflated bytes == `xmltv-basic.xml`); `inflateRejectsCorruptTrailer` (flip a CRC byte → throws); `inflateConcatenatedMembers` (two gzip members back-to-back → both contents); `isGzipDetectsMagic`; time table (`"20261118193000 +0000"`, `"20261118143000 -0500"` equal instants; `"+0530"`; no offset = UTC; `"202611181930"`; garbage → nil); `parsesChannelsAndProgrammes` (display names, icon, title/desc/categories); `windowDropsOutsideProgrammes` (Review Focus 4: ends before window, starts at window end → dropped; overlapping start → kept); `truncatedFileReturnsPartial`; `notXMLTVThrows`; `guideWindowAcrossDST` (America/New_York on 2026-11-01 → end is 2026-11-03 00:00 local); `sixtyThousandProgrammesGzip` (the test writes a generated 60 000-programme XMLTV file to a temp dir and gzips it with `/usr/bin/gzip -n` via `Process` — package tests run on macOS only, guard with `#if os(macOS)`; inflate + parse; assert `programmes.count` equals the number generated inside the window).
-- [ ] **Step 2–4:** RED → implement → GREEN.
-- [ ] **Step 5: Commit** `feat(iptv): gzip inflater and streaming XMLTV parser with guide window`
+- [x] **Step 1: Failing tests** — `inflateMatchesPlainFixture` (inflated bytes == `xmltv-basic.xml`); `inflateRejectsCorruptTrailer` (flip a CRC byte → throws); `inflateConcatenatedMembers` (two gzip members back-to-back → both contents); `isGzipDetectsMagic`; time table (`"20261118193000 +0000"`, `"20261118143000 -0500"` equal instants; `"+0530"`; no offset = UTC; `"202611181930"`; garbage → nil); `parsesChannelsAndProgrammes` (display names, icon, title/desc/categories); `windowDropsOutsideProgrammes` (Review Focus 4: ends before window, starts at window end → dropped; overlapping start → kept); `truncatedFileReturnsPartial`; `notXMLTVThrows`; `guideWindowAcrossDST` (America/New_York on 2026-11-01 → end is 2026-11-03 00:00 local); `sixtyThousandProgrammesGzip` (the test writes a generated 60 000-programme XMLTV file to a temp dir and gzips it with `/usr/bin/gzip -n` via `Process` — package tests run on macOS only, guard with `#if os(macOS)`; inflate + parse; assert `programmes.count` equals the number generated inside the window).
+- [x] **Step 2–4:** RED → implement → GREEN.
+- [x] **Step 5: Commit** `feat(iptv): gzip inflater and streaming XMLTV parser with guide window`
 
 ---
 
@@ -266,9 +266,9 @@ public actor EncryptedFileStore<Value: Codable & Sendable> {
 ```
 Keychain attributes per Global Constraints; `errSecItemNotFound` → nil; update-or-add on set.
 
-- [ ] **Step 1: Failing tests** — `inMemoryRoundTripAndDelete`; `keychainRoundTripAndDelete` (unique service per test run, cleans up; if `SecItemAdd` returns `errSecMissingEntitlement` on this host, record `withKnownIssue` with that reason instead of failing); `cacheKeyIsStable` (same key twice); `encryptedRoundTrip`; `ciphertextHasNoPlaintext` (save a value containing `"http://host/live/user/SECRET/1.ts"`, raw file bytes do not contain `"SECRET"`); `wrongKeyIsUnreadable`; `missingFileIsNil`.
-- [ ] **Step 2–4:** RED → implement → GREEN (`--filter StorageTests`).
-- [ ] **Step 5: Commit** `feat(storage): keychain secret store and AES-GCM encrypted file store`
+- [x] **Step 1: Failing tests** — `inMemoryRoundTripAndDelete`; `keychainRoundTripAndDelete` (unique service per test run, cleans up; if `SecItemAdd` returns `errSecMissingEntitlement` on this host, record `withKnownIssue` with that reason instead of failing); `cacheKeyIsStable` (same key twice); `encryptedRoundTrip`; `ciphertextHasNoPlaintext` (save a value containing `"http://host/live/user/SECRET/1.ts"`, raw file bytes do not contain `"SECRET"`); `wrongKeyIsUnreadable`; `missingFileIsNil`.
+- [x] **Step 2–4:** RED → implement → GREEN (`--filter StorageTests`).
+- [x] **Step 5: Commit** `feat(storage): keychain secret store and AES-GCM encrypted file store`
 
 ---
 
@@ -309,9 +309,9 @@ public enum GuideURLs {
 ```
 Rules: temp files under `workDirectory` are deleted after use (success or failure); M3U download non-2xx → `.unreachable`, parsed with `M3UParser`; zero channels → `.empty`; `loadGuide` with an empty URL list → `.guideUnavailable`.
 
-- [ ] **Step 1: Failing tests** — linker: tvg-id exact, case/whitespace-insensitive (Review Focus 4), name fallback, ambiguous name (two GuideChannels) not linked, three playlist variants all link to one GuideChannel; loader with stub loader + fixtures: M3U happy path (channels + guide URL discovered), Xtream happy path (account + xmltv URL), M3U 404 → `.unreachable`, empty playlist → `.empty`, guide override preferred over discovered, first guide URL 404 then second OK, gzip guide inflated, guide garbage → `.guideUnreadable`, temp dir empty after each call; policy: nil dates → true; 23 h → false / 24 h → true for channels; 3 h 59 m / 4 h for guides; channels newer than guide → `needsGuide` true.
-- [ ] **Step 2–4:** RED → implement → GREEN.
-- [ ] **Step 5: Commit** `feat(iptv): guide linking, source loader and refresh policy`
+- [x] **Step 1: Failing tests** — linker: tvg-id exact, case/whitespace-insensitive (Review Focus 4), name fallback, ambiguous name (two GuideChannels) not linked, three playlist variants all link to one GuideChannel; loader with stub loader + fixtures: M3U happy path (channels + guide URL discovered), Xtream happy path (account + xmltv URL), M3U 404 → `.unreachable`, empty playlist → `.empty`, guide override preferred over discovered, first guide URL 404 then second OK, gzip guide inflated, guide garbage → `.guideUnreadable`, temp dir empty after each call; policy: nil dates → true; 23 h → false / 24 h → true for channels; 3 h 59 m / 4 h for guides; channels newer than guide → `needsGuide` true.
+- [x] **Step 2–4:** RED → implement → GREEN.
+- [x] **Step 5: Commit** `feat(iptv): guide linking, source loader and refresh policy`
 
 ---
 
@@ -340,9 +340,9 @@ public actor SourceLibrary {
   public func delete(_ id: SourceID) async throws                              // removes secrets + cache directory
 }
 ```
-- [ ] **Step 1: Failing tests** (temp dirs + `InMemorySecretStore`) — round trip of sources/statuses; channels + discovered guide URLs round trip through the encrypted file; guide round trip; `unreadableChannelsFileIsDeletedAndTreatedAsMissing` (write garbage to channels.bin → `cache(for:)` returns guide-only/nil channels and the file is gone); `delete` removes secrets and directory; **Review Focus 2:** after saving an Xtream source (password `"S3cretPW"`), an M3U source (URL `http://host/get.php?username=u&password=S3cretPW`) and channels whose stream URLs contain `S3cretPW`, recursively read every file under the temp roots → none contains `S3cretPW`.
-- [ ] **Step 2–4:** RED → implement → GREEN.
-- [ ] **Step 5: Commit** `feat(storage): source library with encrypted channel cache`
+- [x] **Step 1: Failing tests** (temp dirs + `InMemorySecretStore`) — round trip of sources/statuses; channels + discovered guide URLs round trip through the encrypted file; guide round trip; `unreadableChannelsFileIsDeletedAndTreatedAsMissing` (write garbage to channels.bin → `cache(for:)` returns guide-only/nil channels and the file is gone); `delete` removes secrets and directory; **Review Focus 2:** after saving an Xtream source (password `"S3cretPW"`), an M3U source (URL `http://host/get.php?username=u&password=S3cretPW`) and channels whose stream URLs contain `S3cretPW`, recursively read every file under the temp roots → none contains `S3cretPW`.
+- [x] **Step 2–4:** RED → implement → GREEN.
+- [x] **Step 5: Commit** `feat(storage): source library with encrypted channel cache`
 
 ---
 
@@ -390,11 +390,11 @@ Refresh workflow (exact):
 5. `add` runs step 1 (throwing its `SourceProblem` to the caller, saving nothing on failure), persists, then starts step 2 as the tracked task and returns; tests await it via `refresh(id, force: false)` or a `waitForRefresh(_:)` helper.
 Rules: a source already in `refreshing` is not refreshed again; on refresh failure keep the previous cache and set the matching `*Problem`; on success clear it; statuses persisted after every change; `add`/`update` with an unparseable M3U/guide URL (not http(s) with a host) or Xtream server (`XtreamServer.normalize` throws) throws `.invalidAddress` before any network call; deleting removes secrets and cache.
 
-- [ ] **Step 1: Failing tests** (in `SpotterTests`, using `InMemorySecretStore`, temp dirs, `StubSourceLoading`) — `PreferencesStoreTests`: rapid toggles end with the last state on disk; a failing store sets `saveProblem`, the next success clears it. `SourcesStoreTests`: add M3U → source + status (`channelCount`, `channelsRefreshedAt`); add rejected → throws `.unauthorized`, nothing saved; guide failure → channels kept, `guideProblem == .guideUnavailable` (Review Focus 3); later total failure keeps previous counts and sets `channelsProblem`; `guideLoadLinksChannels` (after add + guide, `linkedChannelCount > 0` and `channels()` has non-nil `guideChannelID`); `channelRefreshLinksAgainstCachedGuide`; `guideOnlyRefreshUsesDiscoveredURLs` (M3U header guide URL reused after 4 h without re-downloading channels); `missingSecretsSetCredentialsMissing`; `deleteDuringRefreshLeavesNoFiles`; `moveChangesOrderAndRevision`; `contentRevisionIncrementsOnGuideLoad`; refresh skipped while in flight; update with blank password keeps the old secret; `draft(for:)` returns empty password; delete clears everything; `refreshIfNeeded` skips disabled and fresh sources.
-- [ ] **Step 2:** `scripts/test.sh` → new app tests FAIL.
-- [ ] **Step 3:** Implement the target, `SourcesStore`, production `SourceLoading` conformance (`LiveSourceLoading` in `Spotter/Stores/LiveSourceLoading.swift`), wiring in `SpotterApp`.
-- [ ] **Step 4:** `scripts/test.sh` → package + app tests PASS, `** BUILD SUCCEEDED **`, 0 `warning:` in `Spotter/`, `SpotterTests/`, `SpotterKit/`.
-- [ ] **Step 5: Commit** `feat(app): sources store with refresh policy and app unit-test target`
+- [x] **Step 1: Failing tests** (in `SpotterTests`, using `InMemorySecretStore`, temp dirs, `StubSourceLoading`) — `PreferencesStoreTests`: rapid toggles end with the last state on disk; a failing store sets `saveProblem`, the next success clears it. `SourcesStoreTests`: add M3U → source + status (`channelCount`, `channelsRefreshedAt`); add rejected → throws `.unauthorized`, nothing saved; guide failure → channels kept, `guideProblem == .guideUnavailable` (Review Focus 3); later total failure keeps previous counts and sets `channelsProblem`; `guideLoadLinksChannels` (after add + guide, `linkedChannelCount > 0` and `channels()` has non-nil `guideChannelID`); `channelRefreshLinksAgainstCachedGuide`; `guideOnlyRefreshUsesDiscoveredURLs` (M3U header guide URL reused after 4 h without re-downloading channels); `missingSecretsSetCredentialsMissing`; `deleteDuringRefreshLeavesNoFiles`; `moveChangesOrderAndRevision`; `contentRevisionIncrementsOnGuideLoad`; refresh skipped while in flight; update with blank password keeps the old secret; `draft(for:)` returns empty password; delete clears everything; `refreshIfNeeded` skips disabled and fresh sources.
+- [x] **Step 2:** `scripts/test.sh` → new app tests FAIL.
+- [x] **Step 3:** Implement the target, `SourcesStore`, production `SourceLoading` conformance (`LiveSourceLoading` in `Spotter/Stores/LiveSourceLoading.swift`), wiring in `SpotterApp`.
+- [x] **Step 4:** `scripts/test.sh` → package + app tests PASS, `** BUILD SUCCEEDED **`, 0 `warning:` in `Spotter/`, `SpotterTests/`, `SpotterKit/`.
+- [x] **Step 5: Commit** `feat(app): sources store with refresh policy and app unit-test target`
 
 ---
 
@@ -411,10 +411,10 @@ Behavior (spec §7.5):
 - Empty state: `ContentUnavailableView` "No sources yet" / "Add an M3U playlist or an Xtream Codes login. Spotter shows streams only from services you already have." with an "Add Source" button.
 - Accessibility: each row combines into one element with a label covering name, kind, counts and problems; actions exposed as accessibility actions.
 
-- [ ] **Step 1:** Implement with `#Preview`s (empty, several sources incl. problems and refreshing) using a DEBUG preview initializer on `SourcesStore` backed by temp dirs + `InMemorySecretStore` + stub loading.
-- [ ] **Step 2:** `scripts/test.sh` green, 0 `warning:` in `Spotter/`.
-- [ ] **Step 3: Screenshots** (clean install per AGENTS.md Gotchas; `-SpotterInitialTab sources`): `docs/screenshots/phase-2/sources-empty.png`; render previews to `sources-list-preview.png` via Xcode MCP `RenderPreview` if reachable. Read each and describe.
-- [ ] **Step 4: Commit** `feat(sources): sources tab with status and empty state`
+- [x] **Step 1:** Implement with `#Preview`s (empty, several sources incl. problems and refreshing) using a DEBUG preview initializer on `SourcesStore` backed by temp dirs + `InMemorySecretStore` + stub loading.
+- [x] **Step 2:** `scripts/test.sh` green, 0 `warning:` in `Spotter/`.
+- [x] **Step 3: Screenshots** (clean install per AGENTS.md Gotchas; `-SpotterInitialTab sources`): `docs/screenshots/phase-2/sources-empty.png`; render previews to `sources-list-preview.png` via Xcode MCP `RenderPreview` if reachable. Read each and describe.
+- [x] **Step 4: Commit** `feat(sources): sources tab with status and empty state`
 
 ---
 
@@ -428,10 +428,10 @@ Behavior:
 - Submit: shows inline `ProgressView("Checking…")`, disables the form; on `SourceProblem` shows the message in a red-styled section footer and keeps the sheet open; on success dismisses. Address problems come from the store as `SourceProblem.invalidAddress` (single source of the rule, Task 9); the model only checks required fields locally.
 - `SourceEditorModel` is unit-tested: required-field rules per kind, default names, blank-password-on-edit keeps secret (delegates to store), problem surfaced, `isSubmitting` toggles.
 
-- [ ] **Step 1: Failing tests** `SourceEditorModelTests` (above) → RED.
-- [ ] **Step 2:** Implement model + views → GREEN; `scripts/test.sh` green, 0 `warning:`.
-- [ ] **Step 3: Screenshots** via `RenderPreview` (add M3U, add Xtream, edit with problem) into `docs/screenshots/phase-2/`; the owner checks the live add flow by hand (list what to try in the report).
-- [ ] **Step 4: Commit** `feat(sources): add and edit source sheet with validation`
+- [x] **Step 1: Failing tests** `SourceEditorModelTests` (above) → RED.
+- [x] **Step 2:** Implement model + views → GREEN; `scripts/test.sh` green, 0 `warning:`.
+- [x] **Step 3: Screenshots** via `RenderPreview` (add M3U, add Xtream, edit with problem) into `docs/screenshots/phase-2/`; the owner checks the live add flow by hand (list what to try in the report).
+- [x] **Step 4: Commit** `feat(sources): add and edit source sheet with validation`
 
 ---
 
@@ -439,7 +439,7 @@ Behavior:
 
 **Files:** Modify `AGENTS.md` (Status: Phase 2 → Done (pending phase review), Phase 3 → Next; remove the two completed carry-overs, remove the iPad title carry-over (owner decided 2026-11-18: no in-page title on iPad); Decision log: secrets model (Keychain + AES-GCM channel cache), guide window, refresh policy; Gotchas learned), this plan's checkboxes.
 
-- [ ] **Step 1:** `scripts/test.sh` → package + app tests pass, `** BUILD SUCCEEDED **`.
-- [ ] **Step 2:** `grep -rn "import UIKit" SpotterKit/Sources` → none; `grep -rnE "DispatchQueue|ObservableObject|@Published|foregroundColor\(|cornerRadius\(|NavigationView|\b(ISO8601)?DateFormatter\b|print\(" Spotter SpotterKit/Sources` → none; `grep -rnE "get_vod|get_series|/movie/|/series/" SpotterKit/Sources` → only `VODFilter`.
-- [ ] **Step 3:** Update `AGENTS.md`; commit `docs: mark phase 2 complete`.
+- [x] **Step 1:** `scripts/test.sh` → package + app tests pass, `** BUILD SUCCEEDED **`.
+- [x] **Step 2:** `grep -rn "import UIKit" SpotterKit/Sources` → none; `grep -rnE "DispatchQueue|ObservableObject|@Published|foregroundColor\(|cornerRadius\(|NavigationView|\b(ISO8601)?DateFormatter\b|print\(" Spotter SpotterKit/Sources` → none; `grep -rnE "get_vod|get_series|/movie/|/series/" SpotterKit/Sources` → only `VODFilter`.
+- [x] **Step 3:** Update `AGENTS.md`; commit `docs: mark phase 2 complete`.
 - [ ] **Step 4:** Whole-phase review (reviewer model per AGENTS.md) against spec §6.2, §6.5, §7.5 and this plan's Review Focus; one fix wave.

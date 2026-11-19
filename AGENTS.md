@@ -15,16 +15,12 @@ A free, open-source iPhone/iPad app (tvOS later) that lists sports games on **to
 | Phase | Plan | State |
 |---|---|---|
 | 1 Foundation + Schedule | `docs/superpowers/plans/2026-11-17-phase-1-foundation-schedule.md` | Done |
-| 2 IPTV Sources | `docs/superpowers/plans/2026-11-18-phase-2-iptv-sources.md` | In progress |
-| 3 Matching + Game page | to be written at start of phase | — |
+| 2 IPTV Sources | `docs/superpowers/plans/2026-11-18-phase-2-iptv-sources.md` | Done (pending phase review) |
+| 3 Matching + Game page | to be written at start of phase | Next |
 | 4 Playback + Multiview | to be written at start of phase | — |
 | 5 Search, Settings, About | to be written at start of phase | — |
 | 6 Hardening + release readiness | to be written at start of phase | — |
 | 7 tvOS | needs its own design pass | — |
-
-**Carry-over into Phase 2's plan (from the Phase 1 review):**
-- Move `ESPNDateParserTests` out of `FlexibleStringTests.swift` into its own file (one type per file).
-- Add an app unit-test target and cover `PreferencesStore` save ordering / `saveProblem` (currently covered only by build + review).
 
 Update this table (and the plan checkboxes) as tasks land. Record notable decisions and gotchas in **Decision log** / **Gotchas** below in the same commit that introduces them.
 
@@ -98,6 +94,10 @@ Relevant skills for this project: `swiftui-patterns`, `swiftui-liquid-glass`, `s
 - 2026-11-17 — Small persistent data (favorites, hidden leagues, league order, sources, overrides) stored as Codable JSON files via `JSONFileStore` actor (not SwiftData) — keeps `SpotterKit` testable without an app.
 - 2026-11-17 — v1 sport coverage: team sports + head-to-head individual sports (tennis, MMA). Racing and golf (many competitors) are deferred.
 - 2026-11-18 — Search tab uses `Tab(value:role: .search)` with `.searchable` scoped inside the search tab's NavigationStack (on the TabView it leaks the field onto every tab) plus `.tabViewSearchActivation(.searchTabSelection)`; renders as a detached trailing glass button on iOS 27.2. Games header uses `.toolbarTitleDisplayMode(.inlineLarge)` with the Today/Tomorrow segmented picker in a `.topBarTrailing` toolbar item; on iPad the title isn't shown in-page (tab bar at top) — owner confirmed 2026-11-18.
+- 2026-11-19 — Secrets model: Xtream passwords and credential-bearing URLs live in Keychain generic passwords (service `io.github.emeraldpi.Spotter.secrets`, `AfterFirstUnlockThisDeviceOnly`). The channel cache is AES-GCM encrypted with a per-install key supplied by a single `CacheKeyProvider`. `sources.json` holds no secrets. No URLCache/cookies for source traffic.
+- 2026-11-19 — Guide window is [now−6h, start of the day after tomorrow). Refresh policy: channels 24 h, guides 4 h.
+- 2026-11-19 — Source order = priority (owner choice).
+- 2026-11-19 — Plain HTTP is allowed app-wide via a partial `Spotter/Info.plist` (ATS exception); TLS is never weakened and self-signed HTTPS is unsupported. gzip uses system zlib.
 
 ## Gotchas
 
@@ -116,3 +116,9 @@ Relevant skills for this project: `swiftui-patterns`, `swiftui-liquid-glass`, `s
 - **Resolved dependency pins** (Package.resolved, 2026-11-17): AetherEngine 7.70.0 (`AetherEngine.version` is a `String`), FFmpegBuild 3.15.0, LibDovi 2.2.0 (needed for About/license disclosures). SMBClient 0.3.1 is also resolved transitively (AetherEngine's manifest declares it for the `AetherEngineSMB` product) but is not linked into the app.
 - **Simulator automation:** `idb ui tap/swipe` fail here (dtuhidd connection invalidated). Use the DEBUG launch argument `-SpotterInitialTab <games|multiview|sources|settings|search>`, and always screenshot from a clean install (fresh `-derivedDataPath`, terminate + uninstall, install, launch, wait ≥ 4 s) — screenshots from stale installs were misleading.
 - Preview fixtures live in `Spotter/Preview Content` (DEVELOPMENT_ASSET_PATHS).
+- **`INFOPLIST_KEY_*` can't express nested dictionaries** (ATS). Use a partial `Spotter/Info.plist` + `INFOPLIST_FILE` with a synchronized-group membership exception for it.
+- **Swift 6.4 plain `nonisolated async` functions run on the caller's actor** — heavy parsing must be `@concurrent`.
+- **`URL.lines` is unsuitable for playlists** (drops/throws on bad UTF-8, slow) — read in chunks via `FileHandle`.
+- **Hosted `SpotterTests`** must not link package products (duplicate static types); it resolves package imports through the host app.
+- **Xcode MCP `RenderPreview`** needs the owner to approve access in the Xcode MCP menu-bar item.
+- **Two simulators may be booted** — target by UDID.
