@@ -15,7 +15,7 @@ A free, open-source iPhone/iPad app (tvOS later) that lists sports games on **to
 | Phase | Plan | State |
 |---|---|---|
 | 1 Foundation + Schedule | `docs/superpowers/plans/2026-11-17-phase-1-foundation-schedule.md` | Done |
-| 2 IPTV Sources | to be written at start of phase | Next |
+| 2 IPTV Sources | `docs/superpowers/plans/2026-11-18-phase-2-iptv-sources.md` | In progress |
 | 3 Matching + Game page | to be written at start of phase | — |
 | 4 Playback + Multiview | to be written at start of phase | — |
 | 5 Search, Settings, About | to be written at start of phase | — |
