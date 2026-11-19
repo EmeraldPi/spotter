@@ -2,6 +2,7 @@ import SwiftUI
 
 struct RootTabView: View {
     @State private var selection: AppTab = .games
+    @State private var searchText = ""
 
     var body: some View {
         TabView(selection: $selection) {
@@ -18,9 +19,10 @@ struct RootTabView: View {
                 SettingsPlaceholderView()
             }
             Tab(value: AppTab.search, role: .search) {
-                SearchPlaceholderView()
+                SearchPlaceholderView(query: searchText)
             }
         }
+        .searchable(text: $searchText)
         .tabBarMinimizeBehavior(.onScrollDown)
         .environment(\.openTab, OpenTabAction { selection = $0 })
     }
