@@ -686,4 +686,81 @@ struct SourcesStoreTests {
         #expect(try await env.library.secrets(for: id) == secretsBefore)
         #expect(try Data(contentsOf: env.sourcesFile) == before)
     }
+
+    // MARK: Atomic commit
+
+    private func makeGatedEnv() -> (store: SourcesStore, library: SourceLibrary, secrets: GatedSecretStore, root: URL) {
+        let root = URL.temporaryDirectory.appending(path: "SpotterTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let secrets = GatedSecretStore()
+        let library = SourceLibrary(
+            secrets: secrets, sourcesFile: root.appending(path: "sources.json"),
+            cacheRoot: { id in root.appending(path: id.rawValue.uuidString, directoryHint: .isDirectory) })
+        return (SourcesStore(library: library, loading: StubSourceLoading()), library, secrets, root)
+    }
+
+    @Test func addCommitFailureRollsBackEverything() async throws {
+        let env = makeEnv()
+        // A non-empty directory where sources.json belongs makes the final save fail
+        // after secrets and the channel cache were already written.
+        try FileManager.default.createDirectory(at: env.sourcesFile, withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: env.sourcesFile.appending(path: "keep"))
+
+        await #expect(throws: SourceProblem.storage) { try await env.store.add(m3uDraft) }
+
+        #expect(env.store.sources.isEmpty)
+        #expect(env.store.statuses.isEmpty)
+        let ids = await env.loading.channelSourceIDs
+        #expect(ids.count == 1)
+        for id in ids {
+            #expect(try await env.library.secrets(for: id) == nil)
+            #expect(!FileManager.default.fileExists(atPath: env.cacheDirectory(id).path(percentEncoded: false)))
+        }
+        #expect(FileManager.default.fileExists(atPath: env.sourcesFile.appending(path: "keep").path(percentEncoded: false)))
+    }
+
+    @Test func cancelAfterValidationStillCompletesCommit() async throws {
+        let env = makeGatedEnv()
+        let gate = Gate()
+        await env.secrets.arm(gate)
+        let store = env.store
+        let draft = m3uDraft
+        let task = Task { try await store.add(draft) }
+        while await gate.entered == 0 { await Task.yield() }   // validation done, commit under way
+        task.cancel()
+        await gate.open()
+        let result = await task.result
+        let id = try result.get()   // the commit is not cancellable
+
+        #expect(env.store.sources.map(\.id) == [id])
+        #expect(try await env.library.secrets(for: id) != nil)
+        #expect(try await env.library.cache(for: id) != nil)
+        #expect(try await env.library.load().sources.map(\.id) == [id])
+    }
+
+    @Test func updateCommitFailureRestoresOldState() async throws {
+        let env = makeEnv()
+        let id = try await addAndSettle(env, xtreamDraft)
+        let oldSecrets = try await env.library.secrets(for: id)
+        let oldChannels = try await env.library.cache(for: id)?.channels.map(\.name)
+        #expect(oldChannels == ["ESPN HD", "Mystery"])
+
+        // Break the final save: sources.json becomes a non-empty directory.
+        try FileManager.default.removeItem(at: env.sourcesFile)
+        try FileManager.default.createDirectory(at: env.sourcesFile, withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: env.sourcesFile.appending(path: "keep"))
+        await env.loading.setChannels { _, id in
+            let load = StubSourceLoading.channelLoad(id)
+            return ChannelLoad(channels: [load.channels[0]], guideURLs: load.guideURLs, account: nil)
+        }
+
+        var edited = xtreamDraft
+        edited.name = "Renamed"
+        edited.xtreamPassword = "other"
+        await #expect(throws: SourceProblem.storage) { try await env.store.update(id, with: edited) }
+
+        #expect(env.store.sources.first?.name == "Xt")
+        #expect(try await env.library.secrets(for: id) == oldSecrets)
+        #expect(try await env.library.cache(for: id)?.channels.map(\.name) == oldChannels)
+        #expect(env.store.statuses[id]?.channelCount == 2)
+    }
 }

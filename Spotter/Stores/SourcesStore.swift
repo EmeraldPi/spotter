@@ -86,18 +86,9 @@ final class SourcesStore {
             id: id, name: parsed.name, kind: parsed.kind, xtreamServer: parsed.server,
             xtreamUsername: parsed.username, hasGuideOverride: parsed.secrets.guideOverrideURL != nil,
             addedAt: now())
-        do {
-            try await library.setSecrets(parsed.secrets, for: id)
-            sources.append(source)
-            statuses[id] = .empty
-            try await commitChannels(id: id, load: load, token: nil)
-            guard await persist() else { throw SourceProblem.storage }
-        } catch {
-            sources.removeAll { $0.id == id }
-            statuses[id] = nil
-            try? await library.delete(id)
-            throw (error is SourceProblem || error is CancellationError) ? error : SourceProblem.storage
-        }
+        // Past this point cancellation no longer applies: the commit is a separate task that always finishes.
+        let secrets = parsed.secrets
+        try await Task { try await self.commitNew(source, secrets: secrets, load: load) }.value
         _ = startRefresh(id, forceChannels: false, forceGuide: true)
         return id
     }
@@ -120,28 +111,67 @@ final class SourcesStore {
         guard sources.contains(where: { $0.id == id }) else { return }
         cancelRefresh(id)
 
-        do {
-            try await library.setSecrets(parsed.secrets, for: id)
-        } catch {
-            throw SourceProblem.storage
+        // Same as `add`: the commit runs to completion and rolls back as a whole.
+        let secrets = parsed.secrets
+        let committed = try await Task {
+            try await self.commitUpdate(
+                id, old: old, oldSecrets: oldSecrets, parsed: parsed, secrets: secrets, load: load)
+        }.value
+        if committed, connectionChanged || overrideChanged {
+            _ = startRefresh(id, forceChannels: false, forceGuide: true)
         }
-        guard let index = sources.firstIndex(where: { $0.id == id }) else { return }
-        sources[index].name = parsed.name
-        sources[index].kind = parsed.kind
-        sources[index].xtreamServer = parsed.server
-        sources[index].xtreamUsername = parsed.username
-        sources[index].hasGuideOverride = parsed.secrets.guideOverrideURL != nil
+    }
+
+    /// Writes secrets, channel cache and `sources.json` for a new source; undoes all of it on failure.
+    private func commitNew(_ source: Source, secrets: SourceSecrets, load: ChannelLoad) async throws {
+        let id = source.id
         do {
+            try await library.setSecrets(secrets, for: id)
+            sources.append(source)
+            statuses[id] = .empty
+            try await commitChannels(id: id, load: load, token: nil)
+            guard await persist() else { throw SourceProblem.storage }
+        } catch {
+            sources.removeAll { $0.id == id }
+            statuses[id] = nil
+            try? await library.delete(id)
+            _ = await persist()
+            throw (error as? SourceProblem) ?? SourceProblem.storage
+        }
+    }
+
+    /// `false` when the source disappeared meanwhile (nothing to refresh).
+    private func commitUpdate(
+        _ id: SourceID, old: Source, oldSecrets: SourceSecrets?, parsed: Parsed, secrets: SourceSecrets,
+        load: ChannelLoad?
+    ) async throws -> Bool {
+        guard sources.contains(where: { $0.id == id }) else { return false }
+        let oldStatus = statuses[id]
+        let oldCache = load == nil ? nil : try? await library.cache(for: id)
+        do {
+            try await library.setSecrets(secrets, for: id)
+            guard let index = sources.firstIndex(where: { $0.id == id }) else { return false }
+            sources[index].name = parsed.name
+            sources[index].kind = parsed.kind
+            sources[index].xtreamServer = parsed.server
+            sources[index].xtreamUsername = parsed.username
+            sources[index].hasGuideOverride = secrets.guideOverrideURL != nil
             if let load { try await commitChannels(id: id, load: load, token: nil) }
+            guard sources.contains(where: { $0.id == id }) else { return false }
+            guard await persist() else { throw SourceProblem.storage }
+            return true
         } catch {
             try? await library.setSecrets(oldSecrets, for: id)
-            if let current = sources.firstIndex(where: { $0.id == id }) { sources[current] = old }
-            throw SourceProblem.storage
-        }
-        guard sources.contains(where: { $0.id == id }) else { return }
-        guard await persist() else { throw SourceProblem.storage }
-        if connectionChanged || overrideChanged {
-            _ = startRefresh(id, forceChannels: false, forceGuide: true)
+            if let cache = oldCache {
+                try? await library.saveChannels(cache.channels, discoveredGuideURLs: cache.discoveredGuideURLs, for: id)
+            }
+            if let current = sources.firstIndex(where: { $0.id == id }) {
+                sources[current] = old
+                statuses[id] = oldStatus
+                bumpIfEnabled(id)
+            }
+            _ = await persist()
+            throw (error as? SourceProblem) ?? SourceProblem.storage
         }
     }
 
