@@ -1,3 +1,4 @@
+import Foundation
 import Observation
 import SpotterModels
 import Storage
@@ -11,6 +12,14 @@ final class PreferencesStore {
     init(store: JSONFileStore<Preferences> = JSONFileStore(fileURL: StorageLocation.preferencesFile)) {
         self.store = store
     }
+
+    #if DEBUG
+    /// Preview seeding: throwaway file so previews never touch real preferences.
+    convenience init(previewPreferences: Preferences) {
+        self.init(store: JSONFileStore(fileURL: URL.temporaryDirectory.appending(path: "spotter-preview-preferences.json")))
+        preferences = previewPreferences
+    }
+    #endif
 
     func load() async {
         if let loaded = try? await store.load() {

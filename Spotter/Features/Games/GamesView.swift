@@ -1,0 +1,90 @@
+import SwiftUI
+import SpotterFeed
+
+struct GamesView: View {
+    @Environment(ScheduleStore.self) private var scheduleStore
+    @Environment(PreferencesStore.self) private var preferencesStore
+
+    @State private var day: ScheduleDay
+    @State private var filter = FeedFilter()
+
+    init(initialDay: ScheduleDay = .today) {
+        _day = State(initialValue: initialDay)
+    }
+
+    var body: some View {
+        let feed = HomeFeedBuilder.build(
+            games: scheduleStore.games, day: day, filter: filter,
+            preferences: preferencesStore.preferences, now: .now, calendar: .current)
+        let hasLive = feed.featured.contains(where: \.isLive) || feed.rows.contains { $0.games.contains(where: \.isLive) }
+
+        NavigationStack {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 20) {
+                    DayPicker(selection: $day)
+                        .padding(.horizontal)
+                    FilterChipRow(filter: $filter, availableSports: feed.availableSports)
+                    if let problem = scheduleStore.refreshProblem {
+                        Text(problem)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal)
+                    }
+                    SourcesBanner()
+                        .padding(.horizontal)
+                    if feed.isEmpty {
+                        GamesEmptyState(day: day, filter: $filter, isLoading: scheduleStore.lastFullFetch == nil && scheduleStore.isRefreshing)
+                            .padding(.horizontal)
+                    } else {
+                        if !feed.featured.isEmpty {
+                            FeaturedRow(games: feed.featured, preferences: preferencesStore.preferences)
+                        }
+                        ForEach(feed.rows) { row in
+                            LeagueRowView(row: row)
+                        }
+                    }
+                }
+                .padding(.vertical)
+            }
+            .navigationTitle("Spotter")
+            .refreshable { await scheduleStore.refresh() }
+            .navigationDestination(for: GameRoute.self) { route in
+                switch route {
+                case .game(let id):
+                    GameDetailView(gameID: id)
+                case .league(let id):
+                    LeagueGamesView(leagueID: id, day: day, filter: filter)
+                }
+            }
+        }
+        // Delayed so a pushed screen's own update lands after this view's disappear.
+        .task(id: hasLive) {
+            try? await Task.sleep(for: .milliseconds(300))
+            scheduleStore.setLiveContentVisible(hasLive)
+        }
+        .onDisappear { scheduleStore.setLiveContentVisible(false) }
+    }
+}
+
+#if DEBUG
+#Preview("Games – today") {
+    GamesView()
+        .environment(PreviewData.scheduleStore())
+        .environment(PreviewData.preferencesStore(PreviewData.preferences))
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Games – tomorrow") {
+    GamesView(initialDay: .tomorrow)
+        .environment(PreviewData.scheduleStore())
+        .environment(PreviewData.preferencesStore(PreviewData.preferences))
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Games – empty") {
+    GamesView()
+        .environment(ScheduleStore(previewGames: []))
+        .environment(PreviewData.preferencesStore())
+        .preferredColorScheme(.dark)
+}
+#endif

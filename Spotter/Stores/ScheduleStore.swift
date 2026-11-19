@@ -26,6 +26,15 @@ final class ScheduleStore {
         self.cache = cache
     }
 
+    #if DEBUG
+    /// Preview/test seeding: in-memory games, cache pointed at a throwaway file.
+    convenience init(previewGames: [Game]) {
+        self.init(cache: JSONFileStore(fileURL: URL.temporaryDirectory.appending(path: "spotter-preview-schedule.json")))
+        games = previewGames
+        lastFullFetch = .now
+    }
+    #endif
+
     isolated deinit {
         pollTask?.cancel()
     }

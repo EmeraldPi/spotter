@@ -7,7 +7,7 @@ struct RootTabView: View {
     var body: some View {
         TabView(selection: $selection) {
             Tab("Games", systemImage: "sportscourt", value: AppTab.games) {
-                GamesPlaceholderView()
+                GamesView()
             }
             Tab("Multiview", systemImage: "rectangle.split.2x2", value: AppTab.multiview) {
                 MultiviewPlaceholderView()

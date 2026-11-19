@@ -1,0 +1,1834 @@
+{
+    "sports": [
+        {
+            "id": "40",
+            "uid": "s:40",
+            "guid": "cd70a58e-a830-330c-93ed-52360b51b632",
+            "name": "Basketball",
+            "slug": "basketball",
+            "leagues": [
+                {
+                    "id": "46",
+                    "uid": "s:40~l:46",
+                    "name": "National Basketball Association",
+                    "abbreviation": "NBA",
+                    "shortName": "NBA",
+                    "slug": "nba",
+                    "tag": "nba",
+                    "isTournament": false,
+                    "events": [
+                        {
+                            "id": "401910007",
+                            "uid": "s:40~l:46~e:401910007~c:401910007",
+                            "guid": "beef4f12-6c9a-3950-9ff0-47d403adaf7f",
+                            "date": "2026-11-19T00:00:00Z",
+                            "timeValid": true,
+                            "recent": false,
+                            "name": "Memphis Grizzlies at Cleveland Cavaliers",
+                            "shortName": "MEM @ CLE",
+                            "seriesSummary": "Series starts 11/18",
+                            "gamecastAvailable": false,
+                            "playByPlayAvailable": false,
+                            "commentaryAvailable": false,
+                            "wallclockAvailable": false,
+                            "fauxcastAvailable": true,
+                            "onWatch": false,
+                            "competitionId": "401910007",
+                            "location": "Rocket Mortgage FieldHouse",
+                            "season": 2027,
+                            "seasonStartDate": "2026-09-30T07:00:00Z",
+                            "seasonEndDate": "2027-04-12T06:59:00Z",
+                            "seasonType": "2",
+                            "playoff": false,
+                            "seasonTypeHasGroups": false,
+                            "group": {
+                                "groupId": "2",
+                                "name": "Regular Season",
+                                "abbreviation": "reg",
+                                "shortName": "reg"
+                            },
+                            "week": 5,
+                            "weekText": "Week 5",
+                            "link": "https://www.espn.com/nba/game/_/gameId/401910007/grizzlies-cavaliers",
+                            "status": "pre",
+                            "summary": "11/18 - 7:00 PM EST",
+                            "period": 0,
+                            "clock": "0.0",
+                            "broadcasts": [
+                                {
+                                    "typeId": 4,
+                                    "priority": 1,
+                                    "type": "Streaming",
+                                    "isNational": false,
+                                    "broadcasterId": 1480,
+                                    "broadcastId": 1480,
+                                    "name": "DAZN CLE",
+                                    "shortName": "DAZN CLE",
+                                    "callLetters": "DAZN CLE",
+                                    "station": "DAZN CLE",
+                                    "lang": "en",
+                                    "region": "us",
+                                    "slug": "dazn-cle"
+                                },
+                                {
+                                    "typeId": 4,
+                                    "priority": 2,
+                                    "type": "Streaming",
+                                    "isNational": false,
+                                    "broadcasterId": 1482,
+                                    "broadcastId": 1482,
+                                    "name": "DAZN MEM",
+                                    "shortName": "DAZN MEM",
+                                    "callLetters": "DAZN MEM",
+                                    "station": "DAZN MEM",
+                                    "lang": "en",
+                                    "region": "us",
+                                    "slug": "dazn-mem"
+                                }
+                            ],
+                            "broadcast": "",
+                            "fullStatus": {
+                                "clock": 0.0,
+                                "displayClock": "0.0",
+                                "period": 0,
+                                "type": {
+                                    "id": "1",
+                                    "name": "STATUS_SCHEDULED",
+                                    "state": "pre",
+                                    "completed": false,
+                                    "description": "Scheduled",
+                                    "detail": "Wed, November 18th at 7:00 PM EST",
+                                    "shortDetail": "11/18 - 7:00 PM EST"
+                                }
+                            },
+                            "competitors": [
+                                {
+                                    "id": "29",
+                                    "guid": "af5d4942-aeb5-2d07-2a8a-f70b54617e51",
+                                    "uid": "s:40~l:46~t:29",
+                                    "type": "team",
+                                    "order": 1,
+                                    "homeAway": "away",
+                                    "winner": false,
+                                    "displayName": "Memphis Grizzlies",
+                                    "name": "Grizzlies",
+                                    "abbreviation": "MEM",
+                                    "location": "Memphis",
+                                    "color": "5d76a9",
+                                    "alternateColor": "12173f",
+                                    "score": "",
+                                    "record": "10-4",
+                                    "group": "10",
+                                    "logo": "https://a.espncdn.com/i/teamlogos/nba/500/scoreboard/mem.png",
+                                    "logoDark": "https://a.espncdn.com/i/teamlogos/nba/500-dark/scoreboard/mem.png"
+                                },
+                                {
+                                    "id": "5",
+                                    "guid": "ec79ad1f-e6d2-7762-a2db-7fe97d35126b",
+                                    "uid": "s:40~l:46~t:5",
+                                    "type": "team",
+                                    "order": 0,
+                                    "homeAway": "home",
+                                    "winner": false,
+                                    "displayName": "Cleveland Cavaliers",
+                                    "name": "Cavaliers",
+                                    "abbreviation": "CLE",
+                                    "location": "Cleveland",
+                                    "color": "860038",
+                                    "alternateColor": "bc945c",
+                                    "score": "",
+                                    "record": "8-7",
+                                    "group": "2",
+                                    "logo": "https://a.espncdn.com/i/teamlogos/nba/500/scoreboard/cle.png",
+                                    "logoDark": "https://a.espncdn.com/i/teamlogos/nba/500-dark/scoreboard/cle.png"
+                                }
+                            ],
+                            "neutralSite": false,
+                            "pccEventId": "401910007",
+                            "onDisneyNetwork": false
+                        },
+                        {
+                            "id": "401910006",
+                            "uid": "s:40~l:46~e:401910006~c:401910006",
+                            "guid": "81d34e50-13c5-3906-8ed3-64ee29e132c1",
+                            "date": "2026-11-18T03:30:00Z",
+                            "timeValid": true,
+                            "recent": true,
+                            "name": "Utah Jazz at LA Clippers",
+                            "shortName": "UTAH @ LAC",
+                            "seriesSummary": "",
+                            "gamecastAvailable": true,
+                            "playByPlayAvailable": true,
+                            "commentaryAvailable": false,
+                            "wallclockAvailable": true,
+                            "fauxcastAvailable": true,
+                            "onWatch": false,
+                            "competitionId": "401910006",
+                            "location": "Intuit Dome",
+                            "season": 2027,
+                            "seasonStartDate": "2026-09-30T07:00:00Z",
+                            "seasonEndDate": "2027-04-12T06:59:00Z",
+                            "seasonType": "2",
+                            "playoff": false,
+                            "seasonTypeHasGroups": false,
+                            "group": {
+                                "groupId": "2",
+                                "name": "Regular Season",
+                                "abbreviation": "reg",
+                                "shortName": "reg"
+                            },
+                            "week": 5,
+                            "weekText": "Week 5",
+                            "link": "https://www.espn.com/nba/game?gameId=401910006",
+                            "status": "in",
+                            "summary": "6:17 - 2nd",
+                            "period": 2,
+                            "clock": "6:17",
+                            "broadcasts": [
+                                {
+                                    "typeId": 4,
+                                    "priority": 1,
+                                    "type": "Streaming",
+                                    "isNational": false,
+                                    "broadcasterId": 852,
+                                    "broadcastId": 852,
+                                    "name": "ClipperVision",
+                                    "shortName": "ClipperVision",
+                                    "callLetters": "ClipperVision",
+                                    "station": "ClipperVision",
+                                    "lang": "en",
+                                    "region": "us",
+                                    "slug": "clippervision"
+                                },
+                                {
+                                    "typeId": 1,
+                                    "priority": 2,
+                                    "type": "TV",
+                                    "isNational": false,
+                                    "broadcasterId": 867,
+                                    "broadcastId": 867,
+                                    "name": "KJZZ-TV",
+                                    "shortName": "KJZZ-TV",
+                                    "callLetters": "KJZZ-TV",
+                                    "station": "KJZZ-TV",
+                                    "lang": "en",
+                                    "region": "us",
+                                    "slug": "kjzz-tv"
+                                },
+                                {
+                                    "typeId": 4,
+                                    "priority": 3,
+                                    "type": "Streaming",
+                                    "isNational": false,
+                                    "broadcasterId": 1107,
+                                    "broadcastId": 1107,
+                                    "name": "Jazz+",
+                                    "shortName": "Jazz+",
+                                    "callLetters": "Jazz+",
+                                    "station": "Jazz+",
+                                    "lang": "en",
+                                    "region": "us",
+                                    "slug": "jazzplus"
+                                }
+                            ],
+                            "broadcast": "",
+                            "fullStatus": {
+                                "clock": 377.0,
+                                "displayClock": "6:17",
+                                "period": 2,
+                                "displayPeriod": "2nd",
+                                "type": {
+                                    "id": "2",
+                                    "name": "STATUS_IN_PROGRESS",
+                                    "state": "in",
+                                    "completed": false,
+                                    "description": "In Progress",
+                                    "detail": "6:17 - 2nd Quarter",
+                                    "shortDetail": "6:17 - 2nd"
+                                }
+                            },
+                            "competitors": [
+                                {
+                                    "id": "26",
+                                    "guid": "77cea2fb-1388-b7c8-d171-2e72b3aecbfb",
+                                    "uid": "s:40~l:46~t:26",
+                                    "type": "team",
+                                    "order": 1,
+                                    "homeAway": "away",
+                                    "winner": false,
+                                    "displayName": "Utah Jazz",
+                                    "name": "Jazz",
+                                    "abbreviation": "UTAH",
+                                    "location": "Utah",
+                                    "color": "4e008e",
+                                    "alternateColor": "79a3dc",
+                                    "score": "47",
+                                    "record": "1-13",
+                                    "group": "11",
+                                    "logo": "https://a.espncdn.com/i/teamlogos/nba/500/scoreboard/utah.png",
+                                    "logoDark": "https://a.espncdn.com/i/teamlogos/nba/500-dark/scoreboard/utah.png"
+                                },
+                                {
+                                    "id": "12",
+                                    "guid": "083a58a6-b849-3501-e67b-059290d12295",
+                                    "uid": "s:40~l:46~t:12",
+                                    "type": "team",
+                                    "order": 0,
+                                    "homeAway": "home",
+                                    "winner": false,
+                                    "displayName": "LA Clippers",
+                                    "name": "Clippers",
+                                    "abbreviation": "LAC",
+                                    "location": "LA",
+                                    "color": "12173f",
+                                    "alternateColor": "c8102e",
+                                    "score": "42",
+                                    "record": "4-8",
+                                    "group": "4",
+                                    "logo": "https://a.espncdn.com/i/teamlogos/nba/500/scoreboard/lac.png",
+                                    "logoDark": "https://a.espncdn.com/i/teamlogos/nba/500-dark/scoreboard/lac.png"
+                                }
+                            ],
+                            "neutralSite": false,
+                            "pccEventId": "401910006",
+                            "onDisneyNetwork": false
+                        },
+                        {
+                            "id": "401910005",
+                            "uid": "s:40~l:46~e:401910005~c:401910005",
+                            "guid": "876145c6-56a9-30fa-a903-1200fc10fc5f",
+                            "date": "2026-11-18T04:00:00Z",
+                            "timeValid": true,
+                            "recent": true,
+                            "name": "Charlotte Hornets at Los Angeles Lakers",
+                            "shortName": "CHA @ LAL",
+                            "seriesSummary": "",
+                            "gamecastAvailable": true,
+                            "playByPlayAvailable": true,
+                            "commentaryAvailable": false,
+                            "wallclockAvailable": true,
+                            "fauxcastAvailable": true,
+                            "onWatch": false,
+                            "competitionId": "401910005",
+                            "location": "Staples Center",
+                            "season": 2027,
+                            "seasonStartDate": "2026-09-30T07:00:00Z",
+                            "seasonEndDate": "2027-04-12T06:59:00Z",
+                            "seasonType": "2",
+                            "playoff": false,
+                            "seasonTypeHasGroups": false,
+                            "group": {
+                                "groupId": "2",
+                                "name": "Regular Season",
+                                "abbreviation": "reg",
+                                "shortName": "reg"
+                            },
+                            "week": 5,
+                            "weekText": "Week 5",
+                            "link": "https://www.espn.com/nba/game?gameId=401910005",
+                            "status": "in",
+                            "summary": "7:29 - 1st",
+                            "period": 1,
+                            "clock": "7:29",
+                            "broadcasts": [
+                                {
+                                    "typeId": 1,
+                                    "priority": 1,
+                                    "type": "TV",
+                                    "isNational": false,
+                                    "broadcasterId": 912,
+                                    "broadcastId": 912,
+                                    "name": "Spectrum Sports Network",
+                                    "shortName": "Spectrum Sports Net",
+                                    "callLetters": "Spectrum Sports Net",
+                                    "station": "Spectrum Sports Net",
+                                    "lang": "en",
+                                    "region": "us",
+                                    "slug": "spectrum-sports-net"
+                                },
+                                {
+                                    "typeId": 4,
+                                    "priority": 2,
+                                    "type": "Streaming",
+                                    "isNational": false,
+                                    "broadcasterId": 1175,
+                                    "broadcastId": 1175,
+                                    "name": "Spectrum Sports Net +",
+                                    "shortName": "Spectrum Sports Net +",
+                                    "callLetters": "Spectrum Sports Net +",
+                                    "station": "Spectrum Sports Net +",
+                                    "lang": "en",
+                                    "region": "us",
+                                    "slug": "spectrum-sports-net-plus"
+                                },
+                                {
+                                    "typeId": 1,
+                                    "priority": 3,
+                                    "type": "TV",
+                                    "isNational": true,
+                                    "broadcasterId": 379,
+                                    "broadcastId": 379,
+                                    "name": "NBC",
+                                    "shortName": "NBC",
+                                    "callLetters": "NBC",
+                                    "station": "NBC",
+                                    "lang": "en",
+                                    "region": "us",
+                                    "slug": "nbc"
+                                }
+                            ],
+                            "broadcast": "NBC",
+                            "fullStatus": {
+                                "clock": 449.0,
+                                "displayClock": "7:29",
+                                "period": 1,
+                                "displayPeriod": "1st",
+                                "type": {
+                                    "id": "2",
+                                    "name": "STATUS_IN_PROGRESS",
+                                    "state": "in",
+                                    "completed": false,
+                                    "description": "In Progress",
+                                    "detail": "7:29 - 1st Quarter",
+                                    "shortDetail": "7:29 - 1st"
+                                }
+                            },
+                            "competitors": [
+                                {
+                                    "id": "30",
+                                    "guid": "377633c2-0dd1-91a1-83c0-9ed2d0c00ea1",
+                                    "uid": "s:40~l:46~t:30",
+                                    "type": "team",
+                                    "order": 1,
+                                    "homeAway": "away",
+                                    "winner": false,
+                                    "displayName": "Charlotte Hornets",
+                                    "name": "Hornets",
+                                    "abbreviation": "CHA",
+                                    "location": "Charlotte",
+                                    "color": "008ca8",
+                                    "alternateColor": "1d1060",
+                                    "score": "12",
+                                    "record": "4-9",
+                                    "group": "9",
+                                    "logo": "https://a.espncdn.com/i/teamlogos/nba/500/scoreboard/cha.png",
+                                    "logoDark": "https://a.espncdn.com/i/teamlogos/nba/500-dark/scoreboard/cha.png"
+                                },
+                                {
+                                    "id": "13",
+                                    "guid": "2876e98b-b9bc-2920-4319-46e6943f8be4",
+                                    "uid": "s:40~l:46~t:13",
+                                    "type": "team",
+                                    "order": 0,
+                                    "homeAway": "home",
+                                    "winner": false,
+                                    "displayName": "Los Angeles Lakers",
+                                    "name": "Lakers",
+                                    "abbreviation": "LAL",
+                                    "location": "Los Angeles",
+                                    "color": "552583",
+                                    "alternateColor": "fdb927",
+                                    "score": "8",
+                                    "record": "12-2",
+                                    "group": "4",
+                                    "logo": "https://a.espncdn.com/i/teamlogos/nba/500/scoreboard/lal.png",
+                                    "logoDark": "https://a.espncdn.com/i/teamlogos/nba/500-dark/scoreboard/lal.png"
+                                }
+                            ],
+                            "neutralSite": false,
+                            "pccEventId": "401910005",
+                            "onDisneyNetwork": false
+                        },
+                        {
+                            "id": "401910002",
+                            "uid": "s:40~l:46~e:401910002~c:401910002",
+                            "guid": "b25cec9c-9695-3d17-98b9-bfc68053f6a7",
+                            "date": "2026-11-18T00:30:00Z",
+                            "timeValid": true,
+                            "recent": true,
+                            "name": "New York Knicks at Toronto Raptors",
+                            "shortName": "NY @ TOR",
+                            "seriesSummary": "NY leads series 2-0",
+                            "gamecastAvailable": true,
+                            "playByPlayAvailable": true,
+                            "commentaryAvailable": false,
+                            "wallclockAvailable": true,
+                            "fauxcastAvailable": true,
+                            "onWatch": false,
+                            "competitionId": "401910002",
+                            "location": "Scotiabank Arena",
+                            "season": 2027,
+                            "seasonStartDate": "2026-09-30T07:00:00Z",
+                            "seasonEndDate": "2027-04-12T06:59:00Z",
+                            "seasonType": "2",
+                            "playoff": false,
+                            "seasonTypeHasGroups": false,
+                            "group": {
+                                "groupId": "2",
+                                "name": "Regular Season",
+                                "abbreviation": "reg",
+                                "shortName": "reg"
+                            },
+                            "week": 5,
+                            "weekText": "Week 5",
+                            "link": "https://www.espn.com/nba/game/_/gameId/401910002/knicks-raptors",
+                            "status": "post",
+                            "summary": "Final",
+                            "period": 4,
+                            "clock": "12:00",
+                            "fullStatus": {
+                                "clock": 720.0,
+                                "displayClock": "12:00",
+                                "period": 4,
+                                "displayPeriod": "4th",
+                                "type": {
+                                    "id": "3",
+                                    "name": "STATUS_FINAL",
+                                    "state": "post",
+                                    "completed": true,
+                                    "description": "Final",
+                                    "detail": "Final",
+                                    "shortDetail": "Final"
+                                }
+                            },
+                            "competitors": [
+                                {
+                                    "id": "18",
+                                    "guid": "61719eb2-11c3-4e3d-90c3-0a1319fd850b",
+                                    "uid": "s:40~l:46~t:18",
+                                    "type": "team",
+                                    "order": 1,
+                                    "homeAway": "away",
+                                    "winner": true,
+                                    "displayName": "New York Knicks",
+                                    "name": "Knicks",
+                                    "abbreviation": "NY",
+                                    "location": "New York",
+                                    "color": "1d428a",
+                                    "alternateColor": "f58426",
+                                    "score": "111",
+                                    "record": "8-6",
+                                    "group": "1",
+                                    "logo": "https://a.espncdn.com/i/teamlogos/nba/500/scoreboard/ny.png",
+                                    "logoDark": "https://a.espncdn.com/i/teamlogos/nba/500-dark/scoreboard/ny.png"
+                                },
+                                {
+                                    "id": "28",
+                                    "guid": "5a9c33b8-63fd-ff34-a833-925fe89320a6",
+                                    "uid": "s:40~l:46~t:28",
+                                    "type": "team",
+                                    "order": 0,
+                                    "homeAway": "home",
+                                    "winner": false,
+                                    "displayName": "Toronto Raptors",
+                                    "name": "Raptors",
+                                    "abbreviation": "TOR",
+                                    "location": "Toronto",
+                                    "color": "d91244",
+                                    "alternateColor": "000000",
+                                    "score": "102",
+                                    "record": "5-9",
+                                    "group": "1",
+                                    "logo": "https://a.espncdn.com/i/teamlogos/nba/500/scoreboard/tor.png",
+                                    "logoDark": "https://a.espncdn.com/i/teamlogos/nba/500-dark/scoreboard/tor.png"
+                                }
+                            ],
+                            "neutralSite": false,
+                            "pccEventId": "401910002",
+                            "onDisneyNetwork": false,
+                            "video": {
+                                "id": 50516726,
+                                "dataSourceIdentifier": "db04ed7acc0cf",
+                                "cerebroId": "6afd16a3f141af2171a95422",
+                                "pccId": "556fc981-4c00-4e89-a87c-cd02850fa19c",
+                                "source": "espn",
+                                "headline": "New York Knicks vs. Toronto Raptors: Game Highlights",
+                                "shortHeadline": "New York Knicks vs. Toronto Raptors: Game Highlights",
+                                "caption": "New York Knicks vs. Toronto Raptors: Game Highlights",
+                                "title": "New York Knicks vs. Toronto Raptors: Game Highlights",
+                                "description": "New York Knicks vs. Toronto Raptors: Game Highlights",
+                                "shortDescription": "New York Knicks vs. Toronto Raptors: Game Highlights",
+                                "lastModified": "2026-11-18T03:09:32Z",
+                                "originalPublishDate": "2026-11-18T03:08:19Z",
+                                "premium": false,
+                                "syndicatable": true,
+                                "duration": 59,
+                                "videoRatio": "16:9,9:16",
+                                "timeRestrictions": {
+                                    "embargoDate": "2026-11-18T03:08:12Z",
+                                    "expirationDate": "2027-07-31T04:00:00Z"
+                                },
+                                "deviceRestrictions": {
+                                    "devices": [
+                                        "settop",
+                                        "tablet",
+                                        "handset",
+                                        "ipad",
+                                        "desktop"
+                                    ],
+                                    "type": "whitelist"
+                                },
+                                "geoRestrictions": {
+                                    "countries": [
+                                        "PR",
+                                        "HN",
+                                        "PY",
+                                        "HT",
+                                        "IE",
+                                        "AG",
+                                        "ZA",
+                                        "AI",
+                                        "AM",
+                                        "AO",
+                                        "AR",
+                                        "AS",
+                                        "RE",
+                                        "ZM",
+                                        "AU",
+                                        "AW",
+                                        "ZW",
+                                        "BB",
+                                        "JM",
+                                        "BF",
+                                        "RW",
+                                        "BI",
+                                        "BJ",
+                                        "BM",
+                                        "BO",
+                                        "BQ",
+                                        "SC",
+                                        "BR",
+                                        "BS",
+                                        "BW",
+                                        "BZ",
+                                        "SL",
+                                        "KE",
+                                        "SN",
+                                        "SR",
+                                        "SS",
+                                        "CD",
+                                        "ST",
+                                        "KM",
+                                        "KN",
+                                        "SV",
+                                        "CF",
+                                        "CG",
+                                        "SX",
+                                        "CI",
+                                        "SZ",
+                                        "CL",
+                                        "CM",
+                                        "CO",
+                                        "KY",
+                                        "TC",
+                                        "CR",
+                                        "CU",
+                                        "TG",
+                                        "CV",
+                                        "LC",
+                                        "TT",
+                                        "TZ",
+                                        "LR",
+                                        "LS",
+                                        "DO",
+                                        "UG",
+                                        "UK",
+                                        "UM",
+                                        "MF",
+                                        "MG",
+                                        "US",
+                                        "EC",
+                                        "ML",
+                                        "MP",
+                                        "UY",
+                                        "MQ",
+                                        "MS",
+                                        "MU",
+                                        "MW",
+                                        "MX",
+                                        "VC",
+                                        "ER",
+                                        "MZ",
+                                        "VE",
+                                        "ET",
+                                        "VG",
+                                        "VI",
+                                        "NA",
+                                        "NE",
+                                        "NG",
+                                        "NI",
+                                        "NZ",
+                                        "GA",
+                                        "GB",
+                                        "GD",
+                                        "GF",
+                                        "GH",
+                                        "GM",
+                                        "GN",
+                                        "GP",
+                                        "GQ",
+                                        "GT",
+                                        "GU",
+                                        "GW",
+                                        "PA",
+                                        "GY",
+                                        "PE",
+                                        "PH"
+                                    ],
+                                    "type": "whitelist"
+                                },
+                                "gameId": 401910002,
+                                "plays": [
+                                    {
+                                        "id": 40191000236
+                                    }
+                                ],
+                                "thumbnail": "https://espnmedia-cdn.akamaized.net/espn/media/common/wsc/2026/1118/4f45d450-f247-4a64-a035-5ef328b8ea53/4f45d450-f247-4a64-a035-5ef328b8ea53.jpg",
+                                "images": [
+                                    {
+                                        "name": "Poster Image",
+                                        "caption": "",
+                                        "alt": "",
+                                        "credit": "",
+                                        "height": 324,
+                                        "width": 576,
+                                        "url": "https://espnmedia-cdn.akamaized.net/espn/media/common/wsc/2026/1118/4f45d450-f247-4a64-a035-5ef328b8ea53/4f45d450-f247-4a64-a035-5ef328b8ea53.jpg"
+                                    }
+                                ],
+                                "posterImages": {
+                                    "default": {
+                                        "href": "https://espnmedia-cdn.akamaized.net/espn/media/common/wsc/2026/1118/4f45d450-f247-4a64-a035-5ef328b8ea53/4f45d450-f247-4a64-a035-5ef328b8ea53_default.jpg",
+                                        "width": 576,
+                                        "height": 324
+                                    },
+                                    "firstFrame": {
+                                        "href": "https://cmp-espn.media.dssott.com/opp/img/espn/wsc/2026/1118/4f45d450-f247-4a64-a035-5ef328b8ea53/4f45d450-f247-4a64-a035-5ef328b8ea53/thumb-1-w720-h406-f4.jpg"
+                                    },
+                                    "full": {
+                                        "href": "https://espnmedia-cdn.akamaized.net/espn/media/common/wsc/2026/1118/4f45d450-f247-4a64-a035-5ef328b8ea53/4f45d450-f247-4a64-a035-5ef328b8ea53.jpg"
+                                    },
+                                    "square": {
+                                        "href": "https://espnmedia-cdn.akamaized.net/espn/media/common/wsc/2026/1118/4f45d450-f247-4a64-a035-5ef328b8ea53/4f45d450-f247-4a64-a035-5ef328b8ea53_1x1.jpg"
+                                    },
+                                    "vertical": {
+                                        "href": "https://espnmedia-cdn.akamaized.net/espn/media/common/wsc/2026/1118/4f45d450-f247-4a64-a035-5ef328b8ea53/4f45d450-f247-4a64-a035-5ef328b8ea53_9x16.jpg"
+                                    },
+                                    "verticalFirstFrame": {
+                                        "href": "https://cmp-espn.media.dssott.com/opp/img/espn/9x16/wsc/2026/1118/4f45d450-f247-4a64-a035-5ef328b8ea53/4f45d450-f247-4a64-a035-5ef328b8ea53/thumb-1-w406-h720-f4.jpg"
+                                    },
+                                    "wide": {
+                                        "href": "https://espnmedia-cdn.akamaized.net/espn/media/common/wsc/2026/1118/4f45d450-f247-4a64-a035-5ef328b8ea53/4f45d450-f247-4a64-a035-5ef328b8ea53_5x2.jpg"
+                                    }
+                                },
+                                "categories": [
+                                    {
+                                        "id": 168962,
+                                        "type": "athlete",
+                                        "uid": "s:40~l:46~a:3934719",
+                                        "guid": "31ec117d-6e14-d4f0-9414-9d2467197179",
+                                        "description": "OG Anunoby",
+                                        "sportId": 46,
+                                        "athleteId": 3934719,
+                                        "athlete": {
+                                            "id": 3934719,
+                                            "description": "OG Anunoby"
+                                        }
+                                    },
+                                    {
+                                        "id": 4469,
+                                        "type": "team",
+                                        "uid": "s:40~l:46~t:28",
+                                        "guid": "5a9c33b8-63fd-ff34-a833-925fe89320a6",
+                                        "description": "Toronto Raptors",
+                                        "sportId": 46,
+                                        "teamId": 28,
+                                        "team": {
+                                            "id": 28,
+                                            "description": "Toronto Raptors",
+                                            "abbreviation": "TOR",
+                                            "shortDisplayName": "Raptors"
+                                        }
+                                    },
+                                    {
+                                        "id": 4293,
+                                        "type": "team",
+                                        "uid": "s:40~l:46~t:18",
+                                        "guid": "61719eb2-11c3-4e3d-90c3-0a1319fd850b",
+                                        "description": "New York Knicks",
+                                        "sportId": 46,
+                                        "teamId": 18,
+                                        "team": {
+                                            "id": 18,
+                                            "description": "New York Knicks",
+                                            "abbreviation": "NY",
+                                            "shortDisplayName": "Knicks"
+                                        }
+                                    },
+                                    {
+                                        "id": 187348,
+                                        "type": "athlete",
+                                        "uid": "s:40~l:46~a:3934672",
+                                        "guid": "89519c75-cf8a-38e7-1151-b6247a2d4535",
+                                        "description": "Jalen Brunson",
+                                        "sportId": 46,
+                                        "athleteId": 3934672,
+                                        "athlete": {
+                                            "id": 3934672,
+                                            "description": "Jalen Brunson"
+                                        }
+                                    },
+                                    {
+                                        "id": 711821,
+                                        "type": "editorialindicator",
+                                        "guid": "f3e05446-8d07-3064-a239-c10c32884ea2",
+                                        "description": "SC4U - Full Highlight"
+                                    },
+                                    {
+                                        "id": 633425,
+                                        "type": "athlete",
+                                        "uid": "s:40~l:46~a:4684272",
+                                        "guid": "9dcb431c-2da6-3502-8a64-7812cfbe69ec",
+                                        "description": "Ja'Kobe Walter",
+                                        "sportId": 46,
+                                        "athleteId": 4684272,
+                                        "athlete": {
+                                            "id": 4684272,
+                                            "description": "Ja'Kobe Walter"
+                                        }
+                                    },
+                                    {
+                                        "id": 9577,
+                                        "type": "league",
+                                        "uid": "s:40~l:46",
+                                        "guid": "7b3729c9-7f69-308a-bf8a-ee15a6aba154",
+                                        "description": "NBA",
+                                        "sportId": 46,
+                                        "leagueId": 46,
+                                        "league": {
+                                            "id": 46,
+                                            "description": "NBA",
+                                            "abbreviation": "NBA"
+                                        }
+                                    },
+                                    {
+                                        "id": 711827,
+                                        "type": "editorialindicator",
+                                        "guid": "26380a67-7938-32a0-9c82-33abab9f7ad4",
+                                        "description": "3 Star Rating"
+                                    },
+                                    {
+                                        "id": 711824,
+                                        "type": "editorialindicator",
+                                        "guid": "d348c764-47d9-3e31-bd75-d39dfde52c26",
+                                        "description": "SC4U  - Eligible"
+                                    },
+                                    {
+                                        "id": 409228,
+                                        "type": "topic",
+                                        "guid": "3d170ccb-7b75-54f1-78c4-cfbf3ee3322d",
+                                        "description": "fantasy",
+                                        "sportId": 0,
+                                        "topicId": 785
+                                    },
+                                    {
+                                        "id": 191422,
+                                        "type": "topic",
+                                        "guid": "9660cd01-90a5-2726-f826-03bcf57d32ae",
+                                        "description": "nba highlight",
+                                        "sportId": 0,
+                                        "topicId": 707
+                                    },
+                                    {
+                                        "id": 12025,
+                                        "type": "league",
+                                        "guid": "12c6e39f-b760-49b1-8e4c-b3eb90814c34",
+                                        "description": "Fantasy NBA",
+                                        "sportId": 0,
+                                        "leagueId": 3090,
+                                        "league": {
+                                            "id": 3090,
+                                            "description": "Fantasy NBA"
+                                        }
+                                    },
+                                    {
+                                        "type": "event",
+                                        "uid": "s:40~l:46~e:401910002",
+                                        "guid": "b25cec9c-9695-3d17-98b9-bfc68053f6a7",
+                                        "description": "New York Knicks @ Toronto Raptors",
+                                        "eventId": 401910002,
+                                        "event": {
+                                            "id": 401910002,
+                                            "sport": "basketball",
+                                            "league": "nba",
+                                            "description": "New York Knicks @ Toronto Raptors"
+                                        }
+                                    }
+                                ],
+                                "ad": {
+                                    "bundle": "nba_top_plays",
+                                    "sport": "nba"
+                                },
+                                "contributingPartner": "wsc",
+                                "contributingSystem": "wsc",
+                                "tracking": {
+                                    "coverageType": "Final Game Highlight",
+                                    "leagueName": "NBA",
+                                    "program": "NBA",
+                                    "sportName": "basketball",
+                                    "trackingId": "dm_20261118_NBA_new_york_knicks_vs_toronto_raptors_game_highlights",
+                                    "trackingName": "NBA_One-Play (New York Knicks vs. Toronto Raptors: Game Highlights) 2026/11/18 ESHEET"
+                                }
+                            }
+                        },
+                        {
+                            "id": "401910003",
+                            "uid": "s:40~l:46~e:401910003~c:401910003",
+                            "guid": "cc472c14-28b7-344d-8364-bc49c8433a54",
+                            "date": "2026-11-18T01:00:00Z",
+                            "timeValid": true,
+                            "recent": true,
+                            "name": "Portland Trail Blazers at Minnesota Timberwolves",
+                            "shortName": "POR @ MIN",
+                            "seriesSummary": "MIN leads series 2-0",
+                            "gamecastAvailable": true,
+                            "playByPlayAvailable": true,
+                            "commentaryAvailable": false,
+                            "wallclockAvailable": true,
+                            "fauxcastAvailable": true,
+                            "onWatch": false,
+                            "competitionId": "401910003",
+                            "location": "Target Center",
+                            "season": 2027,
+                            "seasonStartDate": "2026-09-30T07:00:00Z",
+                            "seasonEndDate": "2027-04-12T06:59:00Z",
+                            "seasonType": "2",
+                            "playoff": false,
+                            "seasonTypeHasGroups": false,
+                            "group": {
+                                "groupId": "2",
+                                "name": "Regular Season",
+                                "abbreviation": "reg",
+                                "shortName": "reg"
+                            },
+                            "week": 5,
+                            "weekText": "Week 5",
+                            "link": "https://www.espn.com/nba/game/_/gameId/401910003/trail-blazers-timberwolves",
+                            "status": "post",
+                            "summary": "Final",
+                            "period": 4,
+                            "clock": "12:00",
+                            "broadcasts": [
+                                {
+                                    "typeId": 4,
+                                    "priority": 1,
+                                    "type": "Streaming",
+                                    "isNational": false,
+                                    "broadcasterId": 1173,
+                                    "broadcastId": 1173,
+                                    "name": "BlazerVision",
+                                    "shortName": "BlazerVision",
+                                    "callLetters": "BlazerVision",
+                                    "station": "BlazerVision",
+                                    "lang": "en",
+                                    "region": "us",
+                                    "slug": "blazervision"
+                                },
+                                {
+                                    "typeId": 4,
+                                    "priority": 2,
+                                    "type": "Streaming",
+                                    "isNational": false,
+                                    "broadcasterId": 1483,
+                                    "broadcastId": 1483,
+                                    "name": "DAZN MIN",
+                                    "shortName": "DAZN MIN",
+                                    "callLetters": "DAZN MIN",
+                                    "station": "DAZN MIN",
+                                    "lang": "en",
+                                    "region": "us",
+                                    "slug": "dazn-min"
+                                }
+                            ],
+                            "broadcast": "",
+                            "fullStatus": {
+                                "clock": 720.0,
+                                "displayClock": "12:00",
+                                "period": 4,
+                                "displayPeriod": "4th",
+                                "type": {
+                                    "id": "3",
+                                    "name": "STATUS_FINAL",
+                                    "state": "post",
+                                    "completed": true,
+                                    "description": "Final",
+                                    "detail": "Final",
+                                    "shortDetail": "Final"
+                                }
+                            },
+                            "competitors": [
+                                {
+                                    "id": "22",
+                                    "guid": "ed294c02-3c44-db14-9e06-1b4e8cff9558",
+                                    "uid": "s:40~l:46~t:22",
+                                    "type": "team",
+                                    "order": 1,
+                                    "homeAway": "away",
+                                    "winner": false,
+                                    "displayName": "Portland Trail Blazers",
+                                    "name": "Trail Blazers",
+                                    "abbreviation": "POR",
+                                    "location": "Portland",
+                                    "color": "e03a3e",
+                                    "alternateColor": "000000",
+                                    "score": "105",
+                                    "record": "9-5",
+                                    "group": "11",
+                                    "logo": "https://a.espncdn.com/i/teamlogos/nba/500/scoreboard/por.png",
+                                    "logoDark": "https://a.espncdn.com/i/teamlogos/nba/500-dark/scoreboard/por.png"
+                                },
+                                {
+                                    "id": "16",
+                                    "guid": "13f727cb-254d-b484-a337-93fcc0047add",
+                                    "uid": "s:40~l:46~t:16",
+                                    "type": "team",
+                                    "order": 0,
+                                    "homeAway": "home",
+                                    "winner": true,
+                                    "displayName": "Minnesota Timberwolves",
+                                    "name": "Timberwolves",
+                                    "abbreviation": "MIN",
+                                    "location": "Minnesota",
+                                    "color": "266092",
+                                    "alternateColor": "79bc43",
+                                    "score": "106",
+                                    "record": "11-4",
+                                    "group": "11",
+                                    "logo": "https://a.espncdn.com/i/teamlogos/nba/500/scoreboard/min.png",
+                                    "logoDark": "https://a.espncdn.com/i/teamlogos/nba/500-dark/scoreboard/min.png"
+                                }
+                            ],
+                            "neutralSite": false,
+                            "pccEventId": "401910003",
+                            "onDisneyNetwork": false,
+                            "video": {
+                                "id": 50517393,
+                                "dataSourceIdentifier": "692bff2edbec5",
+                                "cerebroId": "6afd26692f5e962a8dd8d135",
+                                "pccId": "f9094c9b-4cb7-43bd-a49a-19adc7b0761d",
+                                "source": "espn",
+                                "headline": "Portland Trail Blazers vs. Minnesota Timberwolves: Game Highlights",
+                                "shortHeadline": "Portland Trail Blazers vs. Minnesota Timberwolves: Game Highlights",
+                                "caption": "Portland Trail Blazers vs. Minnesota Timberwolves: Game Highlights",
+                                "title": "Portland Trail Blazers vs. Minnesota Timberwolves: Game Highlights",
+                                "description": "Portland Trail Blazers vs. Minnesota Timberwolves: Game Highlights",
+                                "shortDescription": "Portland Trail Blazers vs. Minnesota Timberwolves: Game Highlights",
+                                "lastModified": "2026-11-18T04:19:23Z",
+                                "originalPublishDate": "2026-11-18T04:15:38Z",
+                                "premium": false,
+                                "syndicatable": true,
+                                "duration": 73,
+                                "videoRatio": "16:9,9:16",
+                                "timeRestrictions": {
+                                    "embargoDate": "2026-11-18T04:15:29Z",
+                                    "expirationDate": "2027-07-31T04:00:00Z"
+                                },
+                                "deviceRestrictions": {
+                                    "devices": [
+                                        "settop",
+                                        "tablet",
+                                        "handset",
+                                        "ipad",
+                                        "desktop"
+                                    ],
+                                    "type": "whitelist"
+                                },
+                                "geoRestrictions": {
+                                    "countries": [
+                                        "PR",
+                                        "HN",
+                                        "PY",
+                                        "HT",
+                                        "IE",
+                                        "AG",
+                                        "ZA",
+                                        "AI",
+                                        "AM",
+                                        "AO",
+                                        "AR",
+                                        "AS",
+                                        "RE",
+                                        "ZM",
+                                        "AU",
+                                        "AW",
+                                        "ZW",
+                                        "BB",
+                                        "JM",
+                                        "BF",
+                                        "RW",
+                                        "BI",
+                                        "BJ",
+                                        "BM",
+                                        "BO",
+                                        "BQ",
+                                        "BR",
+                                        "SC",
+                                        "BS",
+                                        "BW",
+                                        "BZ",
+                                        "SL",
+                                        "KE",
+                                        "SN",
+                                        "SR",
+                                        "SS",
+                                        "ST",
+                                        "CD",
+                                        "KM",
+                                        "KN",
+                                        "SV",
+                                        "CF",
+                                        "CG",
+                                        "SX",
+                                        "CI",
+                                        "SZ",
+                                        "CL",
+                                        "CM",
+                                        "CO",
+                                        "KY",
+                                        "CR",
+                                        "TC",
+                                        "CU",
+                                        "CV",
+                                        "TG",
+                                        "LC",
+                                        "TT",
+                                        "LR",
+                                        "TZ",
+                                        "LS",
+                                        "DO",
+                                        "UG",
+                                        "UK",
+                                        "UM",
+                                        "MF",
+                                        "MG",
+                                        "US",
+                                        "EC",
+                                        "ML",
+                                        "MP",
+                                        "MQ",
+                                        "UY",
+                                        "MS",
+                                        "MU",
+                                        "MW",
+                                        "MX",
+                                        "MZ",
+                                        "VC",
+                                        "ER",
+                                        "VE",
+                                        "ET",
+                                        "VG",
+                                        "VI",
+                                        "NA",
+                                        "NE",
+                                        "NG",
+                                        "NI",
+                                        "NZ",
+                                        "GA",
+                                        "GB",
+                                        "GD",
+                                        "GF",
+                                        "GH",
+                                        "GM",
+                                        "GN",
+                                        "GP",
+                                        "GQ",
+                                        "GT",
+                                        "GU",
+                                        "GW",
+                                        "PA",
+                                        "GY",
+                                        "PE",
+                                        "PH"
+                                    ],
+                                    "type": "whitelist"
+                                },
+                                "gameId": 401910003,
+                                "plays": [
+                                    {
+                                        "id": 40191000368
+                                    }
+                                ],
+                                "thumbnail": "https://espnmedia-cdn.akamaized.net/espn/media/common/wsc/2026/1118/0f9bcacd-c83f-49b2-8ac0-f2c4eddccca4/0f9bcacd-c83f-49b2-8ac0-f2c4eddccca4.jpg",
+                                "images": [
+                                    {
+                                        "name": "Poster Image",
+                                        "caption": "",
+                                        "alt": "",
+                                        "credit": "",
+                                        "height": 324,
+                                        "width": 576,
+                                        "url": "https://espnmedia-cdn.akamaized.net/espn/media/common/wsc/2026/1118/0f9bcacd-c83f-49b2-8ac0-f2c4eddccca4/0f9bcacd-c83f-49b2-8ac0-f2c4eddccca4.jpg"
+                                    }
+                                ],
+                                "posterImages": {
+                                    "default": {
+                                        "href": "https://espnmedia-cdn.akamaized.net/espn/media/common/wsc/2026/1118/0f9bcacd-c83f-49b2-8ac0-f2c4eddccca4/0f9bcacd-c83f-49b2-8ac0-f2c4eddccca4_default.jpg",
+                                        "width": 576,
+                                        "height": 324
+                                    },
+                                    "firstFrame": {
+                                        "href": "https://cmp-espn.media.dssott.com/opp/img/espn/wsc/2026/1118/0f9bcacd-c83f-49b2-8ac0-f2c4eddccca4/0f9bcacd-c83f-49b2-8ac0-f2c4eddccca4/thumb-1-w720-h406-f4.jpg"
+                                    },
+                                    "full": {
+                                        "href": "https://espnmedia-cdn.akamaized.net/espn/media/common/wsc/2026/1118/0f9bcacd-c83f-49b2-8ac0-f2c4eddccca4/0f9bcacd-c83f-49b2-8ac0-f2c4eddccca4.jpg"
+                                    },
+                                    "square": {
+                                        "href": "https://espnmedia-cdn.akamaized.net/espn/media/common/wsc/2026/1118/0f9bcacd-c83f-49b2-8ac0-f2c4eddccca4/0f9bcacd-c83f-49b2-8ac0-f2c4eddccca4_1x1.jpg"
+                                    },
+                                    "vertical": {
+                                        "href": "https://espnmedia-cdn.akamaized.net/espn/media/common/wsc/2026/1118/0f9bcacd-c83f-49b2-8ac0-f2c4eddccca4/0f9bcacd-c83f-49b2-8ac0-f2c4eddccca4_9x16.jpg"
+                                    },
+                                    "verticalFirstFrame": {
+                                        "href": "https://cmp-espn.media.dssott.com/opp/img/espn/9x16/wsc/2026/1118/0f9bcacd-c83f-49b2-8ac0-f2c4eddccca4/0f9bcacd-c83f-49b2-8ac0-f2c4eddccca4/thumb-1-w406-h720-f4.jpg"
+                                    },
+                                    "wide": {
+                                        "href": "https://espnmedia-cdn.akamaized.net/espn/media/common/wsc/2026/1118/0f9bcacd-c83f-49b2-8ac0-f2c4eddccca4/0f9bcacd-c83f-49b2-8ac0-f2c4eddccca4_5x2.jpg"
+                                    }
+                                },
+                                "categories": [
+                                    {
+                                        "id": 4659,
+                                        "type": "team",
+                                        "uid": "s:40~l:46~t:22",
+                                        "guid": "ed294c02-3c44-db14-9e06-1b4e8cff9558",
+                                        "description": "Portland Trail Blazers",
+                                        "sportId": 46,
+                                        "teamId": 22,
+                                        "team": {
+                                            "id": 22,
+                                            "description": "Portland Trail Blazers",
+                                            "abbreviation": "POR",
+                                            "shortDisplayName": "Trail Blazers"
+                                        }
+                                    },
+                                    {
+                                        "id": 106453,
+                                        "type": "athlete",
+                                        "uid": "s:40~l:46~a:6606",
+                                        "guid": "c6bdd0b0-2176-2089-9b41-1ca3540f64f4",
+                                        "description": "Damian Lillard",
+                                        "sportId": 46,
+                                        "athleteId": 6606,
+                                        "athlete": {
+                                            "id": 6606,
+                                            "description": "Damian Lillard"
+                                        }
+                                    },
+                                    {
+                                        "id": 4533,
+                                        "type": "team",
+                                        "uid": "s:40~l:46~t:16",
+                                        "guid": "13f727cb-254d-b484-a337-93fcc0047add",
+                                        "description": "Minnesota Timberwolves",
+                                        "sportId": 46,
+                                        "teamId": 16,
+                                        "team": {
+                                            "id": 16,
+                                            "description": "Minnesota Timberwolves",
+                                            "abbreviation": "MIN",
+                                            "shortDisplayName": "Timberwolves"
+                                        }
+                                    },
+                                    {
+                                        "id": 711821,
+                                        "type": "editorialindicator",
+                                        "guid": "f3e05446-8d07-3064-a239-c10c32884ea2",
+                                        "description": "SC4U - Full Highlight"
+                                    },
+                                    {
+                                        "id": 9577,
+                                        "type": "league",
+                                        "uid": "s:40~l:46",
+                                        "guid": "7b3729c9-7f69-308a-bf8a-ee15a6aba154",
+                                        "description": "NBA",
+                                        "sportId": 46,
+                                        "leagueId": 46,
+                                        "league": {
+                                            "id": 46,
+                                            "description": "NBA",
+                                            "abbreviation": "NBA"
+                                        }
+                                    },
+                                    {
+                                        "id": 457695,
+                                        "type": "athlete",
+                                        "uid": "s:40~l:46~a:4431671",
+                                        "guid": "b7a78718-3dc4-395f-bbc5-dc5477126c1d",
+                                        "description": "Jaden McDaniels",
+                                        "sportId": 46,
+                                        "athleteId": 4431671,
+                                        "athlete": {
+                                            "id": 4431671,
+                                            "description": "Jaden McDaniels"
+                                        }
+                                    },
+                                    {
+                                        "id": 711824,
+                                        "type": "editorialindicator",
+                                        "guid": "d348c764-47d9-3e31-bd75-d39dfde52c26",
+                                        "description": "SC4U  - Eligible"
+                                    },
+                                    {
+                                        "id": 492138,
+                                        "type": "athlete",
+                                        "uid": "s:40~l:46~a:4397002",
+                                        "guid": "556e0df2-8aad-48d0-9881-913c026ec64d",
+                                        "description": "Ayo Dosunmu",
+                                        "sportId": 46,
+                                        "athleteId": 4397002,
+                                        "athlete": {
+                                            "id": 4397002,
+                                            "description": "Ayo Dosunmu"
+                                        }
+                                    },
+                                    {
+                                        "id": 599348,
+                                        "type": "athlete",
+                                        "uid": "s:40~l:46~a:4431736",
+                                        "guid": "29bc5947-de2e-3a0a-abe0-05de2767e34a",
+                                        "description": "Toumani Camara",
+                                        "sportId": 46,
+                                        "athleteId": 4431736,
+                                        "athlete": {
+                                            "id": 4431736,
+                                            "description": "Toumani Camara"
+                                        }
+                                    },
+                                    {
+                                        "id": 711828,
+                                        "type": "editorialindicator",
+                                        "guid": "b14f9e1f-2d2c-3b10-b39d-d781f4c4aba7",
+                                        "description": "4 Star Rating"
+                                    },
+                                    {
+                                        "id": 409228,
+                                        "type": "topic",
+                                        "guid": "3d170ccb-7b75-54f1-78c4-cfbf3ee3322d",
+                                        "description": "fantasy",
+                                        "sportId": 0,
+                                        "topicId": 785
+                                    },
+                                    {
+                                        "id": 191422,
+                                        "type": "topic",
+                                        "guid": "9660cd01-90a5-2726-f826-03bcf57d32ae",
+                                        "description": "nba highlight",
+                                        "sportId": 0,
+                                        "topicId": 707
+                                    },
+                                    {
+                                        "id": 12025,
+                                        "type": "league",
+                                        "guid": "12c6e39f-b760-49b1-8e4c-b3eb90814c34",
+                                        "description": "Fantasy NBA",
+                                        "sportId": 0,
+                                        "leagueId": 3090,
+                                        "league": {
+                                            "id": 3090,
+                                            "description": "Fantasy NBA"
+                                        }
+                                    },
+                                    {
+                                        "type": "event",
+                                        "uid": "s:40~l:46~e:401910003",
+                                        "guid": "cc472c14-28b7-344d-8364-bc49c8433a54",
+                                        "description": "Portland Trail Blazers @ Minnesota Timberwolves",
+                                        "eventId": 401910003,
+                                        "event": {
+                                            "id": 401910003,
+                                            "sport": "basketball",
+                                            "league": "nba",
+                                            "description": "Portland Trail Blazers @ Minnesota Timberwolves"
+                                        }
+                                    }
+                                ],
+                                "ad": {
+                                    "bundle": "nba_top_plays",
+                                    "sport": "nba"
+                                },
+                                "contributingPartner": "wsc",
+                                "contributingSystem": "wsc",
+                                "tracking": {
+                                    "coverageType": "Final Game Highlight",
+                                    "leagueName": "NBA",
+                                    "program": "NBA",
+                                    "sportName": "basketball",
+                                    "trackingId": "dm_20261118_NBA_portland_trail_blazers_vs_minnesota_timberwolves_game_highlights",
+                                    "trackingName": "NBA_One-Play (Portland Trail Blazers vs. Minnesota Timberwolves: Game Highlights) 2026/11/18 ESHEET"
+                                }
+                            }
+                        },
+                        {
+                            "id": "401910004",
+                            "uid": "s:40~l:46~e:401910004~c:401910004",
+                            "guid": "ac1121c5-3ecc-3414-8808-0e7f384f33f4",
+                            "date": "2026-11-18T01:00:00Z",
+                            "timeValid": true,
+                            "recent": true,
+                            "name": "Detroit Pistons at San Antonio Spurs",
+                            "shortName": "DET @ SA",
+                            "seriesSummary": "DET leads series 1-0",
+                            "gamecastAvailable": true,
+                            "playByPlayAvailable": true,
+                            "commentaryAvailable": false,
+                            "wallclockAvailable": true,
+                            "fauxcastAvailable": true,
+                            "onWatch": false,
+                            "competitionId": "401910004",
+                            "location": "AT&T Center",
+                            "season": 2027,
+                            "seasonStartDate": "2026-09-30T07:00:00Z",
+                            "seasonEndDate": "2027-04-12T06:59:00Z",
+                            "seasonType": "2",
+                            "playoff": false,
+                            "seasonTypeHasGroups": false,
+                            "group": {
+                                "groupId": "2",
+                                "name": "Regular Season",
+                                "abbreviation": "reg",
+                                "shortName": "reg"
+                            },
+                            "week": 5,
+                            "weekText": "Week 5",
+                            "link": "https://www.espn.com/nba/game/_/gameId/401910004/pistons-spurs",
+                            "status": "post",
+                            "summary": "Final",
+                            "period": 4,
+                            "clock": "12:00",
+                            "broadcasts": [
+                                {
+                                    "typeId": 1,
+                                    "priority": 1,
+                                    "type": "TV",
+                                    "isNational": true,
+                                    "broadcasterId": 379,
+                                    "broadcastId": 379,
+                                    "name": "NBC",
+                                    "shortName": "NBC",
+                                    "callLetters": "NBC",
+                                    "station": "NBC",
+                                    "lang": "en",
+                                    "region": "us",
+                                    "slug": "nbc"
+                                }
+                            ],
+                            "broadcast": "NBC",
+                            "fullStatus": {
+                                "clock": 720.0,
+                                "displayClock": "12:00",
+                                "period": 4,
+                                "displayPeriod": "4th",
+                                "type": {
+                                    "id": "3",
+                                    "name": "STATUS_FINAL",
+                                    "state": "post",
+                                    "completed": true,
+                                    "description": "Final",
+                                    "detail": "Final",
+                                    "shortDetail": "Final"
+                                }
+                            },
+                            "competitors": [
+                                {
+                                    "id": "8",
+                                    "guid": "4e096981-dc02-51d0-3dcd-2468fcc1e22d",
+                                    "uid": "s:40~l:46~t:8",
+                                    "type": "team",
+                                    "order": 1,
+                                    "homeAway": "away",
+                                    "winner": true,
+                                    "displayName": "Detroit Pistons",
+                                    "name": "Pistons",
+                                    "abbreviation": "DET",
+                                    "location": "Detroit",
+                                    "color": "1d428a",
+                                    "alternateColor": "c8102e",
+                                    "score": "105",
+                                    "record": "9-4",
+                                    "group": "2",
+                                    "logo": "https://a.espncdn.com/i/teamlogos/nba/500/scoreboard/det.png",
+                                    "logoDark": "https://a.espncdn.com/i/teamlogos/nba/500-dark/scoreboard/det.png"
+                                },
+                                {
+                                    "id": "24",
+                                    "guid": "8aef8547-32f5-0943-a1de-e734567674cc",
+                                    "uid": "s:40~l:46~t:24",
+                                    "type": "team",
+                                    "order": 0,
+                                    "homeAway": "home",
+                                    "winner": false,
+                                    "displayName": "San Antonio Spurs",
+                                    "name": "Spurs",
+                                    "abbreviation": "SA",
+                                    "location": "San Antonio",
+                                    "color": "000000",
+                                    "alternateColor": "c4ced4",
+                                    "score": "93",
+                                    "record": "12-3",
+                                    "group": "10",
+                                    "logo": "https://a.espncdn.com/i/teamlogos/nba/500/scoreboard/sa.png",
+                                    "logoDark": "https://a.espncdn.com/i/teamlogos/nba/500-dark/scoreboard/sa.png"
+                                }
+                            ],
+                            "neutralSite": false,
+                            "pccEventId": "401910004",
+                            "onDisneyNetwork": false,
+                            "video": {
+                                "id": 50517178,
+                                "dataSourceIdentifier": "b787105c1cef0",
+                                "cerebroId": "6afd2160f1fa107919739869",
+                                "pccId": "ae087c5a-8a98-419e-bc5a-9bfdeaa9c1b4",
+                                "source": "espn",
+                                "headline": "Detroit Pistons vs. San Antonio Spurs: Game Highlights",
+                                "shortHeadline": "Detroit Pistons vs. San Antonio Spurs: Game Highlights",
+                                "caption": "Detroit Pistons vs. San Antonio Spurs: Game Highlights",
+                                "title": "Detroit Pistons vs. San Antonio Spurs: Game Highlights",
+                                "description": "Detroit Pistons vs. San Antonio Spurs: Game Highlights",
+                                "shortDescription": "Detroit Pistons vs. San Antonio Spurs: Game Highlights",
+                                "lastModified": "2026-11-18T04:00:31Z",
+                                "originalPublishDate": "2026-11-18T03:54:08Z",
+                                "premium": false,
+                                "syndicatable": true,
+                                "duration": 107,
+                                "videoRatio": "16:9,9:16",
+                                "timeRestrictions": {
+                                    "embargoDate": "2026-11-18T03:54:00Z",
+                                    "expirationDate": "2027-07-31T04:00:00Z"
+                                },
+                                "deviceRestrictions": {
+                                    "devices": [
+                                        "settop",
+                                        "tablet",
+                                        "handset",
+                                        "ipad",
+                                        "desktop"
+                                    ],
+                                    "type": "whitelist"
+                                },
+                                "geoRestrictions": {
+                                    "countries": [
+                                        "PR",
+                                        "HN",
+                                        "PY",
+                                        "HT",
+                                        "IE",
+                                        "AG",
+                                        "ZA",
+                                        "AI",
+                                        "AM",
+                                        "AO",
+                                        "AR",
+                                        "AS",
+                                        "ZM",
+                                        "RE",
+                                        "AU",
+                                        "AW",
+                                        "ZW",
+                                        "BB",
+                                        "JM",
+                                        "BF",
+                                        "RW",
+                                        "BI",
+                                        "BJ",
+                                        "BM",
+                                        "BO",
+                                        "BQ",
+                                        "BR",
+                                        "SC",
+                                        "BS",
+                                        "BW",
+                                        "BZ",
+                                        "SL",
+                                        "KE",
+                                        "SN",
+                                        "SR",
+                                        "SS",
+                                        "ST",
+                                        "CD",
+                                        "KM",
+                                        "KN",
+                                        "SV",
+                                        "CF",
+                                        "CG",
+                                        "SX",
+                                        "CI",
+                                        "SZ",
+                                        "CL",
+                                        "CM",
+                                        "CO",
+                                        "KY",
+                                        "CR",
+                                        "TC",
+                                        "CU",
+                                        "TG",
+                                        "CV",
+                                        "LC",
+                                        "TT",
+                                        "LR",
+                                        "TZ",
+                                        "LS",
+                                        "DO",
+                                        "UG",
+                                        "UK",
+                                        "UM",
+                                        "MF",
+                                        "MG",
+                                        "EC",
+                                        "US",
+                                        "ML",
+                                        "MP",
+                                        "UY",
+                                        "MQ",
+                                        "MS",
+                                        "MU",
+                                        "MW",
+                                        "MX",
+                                        "ER",
+                                        "MZ",
+                                        "VC",
+                                        "ET",
+                                        "VE",
+                                        "VG",
+                                        "NA",
+                                        "VI",
+                                        "NE",
+                                        "NG",
+                                        "NI",
+                                        "NZ",
+                                        "GA",
+                                        "GB",
+                                        "GD",
+                                        "GF",
+                                        "GH",
+                                        "GM",
+                                        "GN",
+                                        "GP",
+                                        "GQ",
+                                        "GT",
+                                        "GU",
+                                        "GW",
+                                        "PA",
+                                        "GY",
+                                        "PE",
+                                        "PH"
+                                    ],
+                                    "type": "whitelist"
+                                },
+                                "gameId": 401910004,
+                                "plays": [
+                                    {
+                                        "id": 40191000414
+                                    }
+                                ],
+                                "thumbnail": "https://espnmedia-cdn.akamaized.net/espn/media/common/wsc/2026/1118/b32a508f-53ea-49a7-87d1-7f5a19b3dba7/b32a508f-53ea-49a7-87d1-7f5a19b3dba7.jpg",
+                                "images": [
+                                    {
+                                        "name": "Poster Image",
+                                        "caption": "",
+                                        "alt": "",
+                                        "credit": "",
+                                        "height": 324,
+                                        "width": 576,
+                                        "url": "https://espnmedia-cdn.akamaized.net/espn/media/common/wsc/2026/1118/b32a508f-53ea-49a7-87d1-7f5a19b3dba7/b32a508f-53ea-49a7-87d1-7f5a19b3dba7.jpg"
+                                    }
+                                ],
+                                "posterImages": {
+                                    "default": {
+                                        "href": "https://espnmedia-cdn.akamaized.net/espn/media/common/wsc/2026/1118/b32a508f-53ea-49a7-87d1-7f5a19b3dba7/b32a508f-53ea-49a7-87d1-7f5a19b3dba7_default.jpg",
+                                        "width": 576,
+                                        "height": 324
+                                    },
+                                    "firstFrame": {
+                                        "href": "https://cmp-espn.media.dssott.com/opp/img/espn/wsc/2026/1118/b32a508f-53ea-49a7-87d1-7f5a19b3dba7/b32a508f-53ea-49a7-87d1-7f5a19b3dba7/thumb-1-w720-h406-f4.jpg"
+                                    },
+                                    "full": {
+                                        "href": "https://espnmedia-cdn.akamaized.net/espn/media/common/wsc/2026/1118/b32a508f-53ea-49a7-87d1-7f5a19b3dba7/b32a508f-53ea-49a7-87d1-7f5a19b3dba7.jpg"
+                                    },
+                                    "square": {
+                                        "href": "https://espnmedia-cdn.akamaized.net/espn/media/common/wsc/2026/1118/b32a508f-53ea-49a7-87d1-7f5a19b3dba7/b32a508f-53ea-49a7-87d1-7f5a19b3dba7_1x1.jpg"
+                                    },
+                                    "vertical": {
+                                        "href": "https://espnmedia-cdn.akamaized.net/espn/media/common/wsc/2026/1118/b32a508f-53ea-49a7-87d1-7f5a19b3dba7/b32a508f-53ea-49a7-87d1-7f5a19b3dba7_9x16.jpg"
+                                    },
+                                    "verticalFirstFrame": {
+                                        "href": "https://cmp-espn.media.dssott.com/opp/img/espn/9x16/wsc/2026/1118/b32a508f-53ea-49a7-87d1-7f5a19b3dba7/b32a508f-53ea-49a7-87d1-7f5a19b3dba7/thumb-1-w406-h720-f4.jpg"
+                                    },
+                                    "wide": {
+                                        "href": "https://espnmedia-cdn.akamaized.net/espn/media/common/wsc/2026/1118/b32a508f-53ea-49a7-87d1-7f5a19b3dba7/b32a508f-53ea-49a7-87d1-7f5a19b3dba7_5x2.jpg"
+                                    }
+                                },
+                                "categories": [
+                                    {
+                                        "id": 688554,
+                                        "type": "athlete",
+                                        "uid": "s:40~l:46~a:5037871",
+                                        "guid": "d8fd1989-052d-3e45-91f2-6fda54fa5c8e",
+                                        "description": "Dylan Harper",
+                                        "sportId": 46,
+                                        "athleteId": 5037871,
+                                        "athlete": {
+                                            "id": 5037871,
+                                            "description": "Dylan Harper"
+                                        }
+                                    },
+                                    {
+                                        "id": 4548,
+                                        "type": "team",
+                                        "uid": "s:40~l:46~t:24",
+                                        "guid": "8aef8547-32f5-0943-a1de-e734567674cc",
+                                        "description": "San Antonio Spurs",
+                                        "sportId": 46,
+                                        "teamId": 24,
+                                        "team": {
+                                            "id": 24,
+                                            "description": "San Antonio Spurs",
+                                            "abbreviation": "SA",
+                                            "shortDisplayName": "Spurs"
+                                        }
+                                    },
+                                    {
+                                        "id": 603357,
+                                        "type": "athlete",
+                                        "uid": "s:40~l:46~a:5104157",
+                                        "guid": "0e8844b2-d923-3926-82d2-f19a29d69490",
+                                        "description": "Victor Wembanyama",
+                                        "sportId": 46,
+                                        "athleteId": 5104157,
+                                        "athlete": {
+                                            "id": 5104157,
+                                            "description": "Victor Wembanyama"
+                                        }
+                                    },
+                                    {
+                                        "id": 4422,
+                                        "type": "team",
+                                        "uid": "s:40~l:46~t:8",
+                                        "guid": "4e096981-dc02-51d0-3dcd-2468fcc1e22d",
+                                        "description": "Detroit Pistons",
+                                        "sportId": 46,
+                                        "teamId": 8,
+                                        "team": {
+                                            "id": 8,
+                                            "description": "Detroit Pistons",
+                                            "abbreviation": "DET",
+                                            "shortDisplayName": "Pistons"
+                                        }
+                                    },
+                                    {
+                                        "id": 9577,
+                                        "type": "league",
+                                        "uid": "s:40~l:46",
+                                        "guid": "7b3729c9-7f69-308a-bf8a-ee15a6aba154",
+                                        "description": "NBA",
+                                        "sportId": 46,
+                                        "leagueId": 46,
+                                        "league": {
+                                            "id": 46,
+                                            "description": "NBA",
+                                            "abbreviation": "NBA"
+                                        }
+                                    },
+                                    {
+                                        "id": 492478,
+                                        "type": "athlete",
+                                        "uid": "s:40~l:46~a:4432166",
+                                        "guid": "c28c6569-86f0-3c1e-bcab-b946fbc06ff6",
+                                        "description": "Cade Cunningham",
+                                        "sportId": 46,
+                                        "athleteId": 4432166,
+                                        "athlete": {
+                                            "id": 4432166,
+                                            "description": "Cade Cunningham"
+                                        }
+                                    },
+                                    {
+                                        "id": 601968,
+                                        "type": "athlete",
+                                        "uid": "s:40~l:46~a:4684742",
+                                        "guid": "ee7a682c-a3e6-39eb-9bfa-2b7a84ae7e76",
+                                        "description": "Ausar Thompson",
+                                        "sportId": 46,
+                                        "athleteId": 4684742,
+                                        "athlete": {
+                                            "id": 4684742,
+                                            "description": "Ausar Thompson"
+                                        }
+                                    },
+                                    {
+                                        "id": 570517,
+                                        "type": "athlete",
+                                        "uid": "s:40~l:46~a:5107199",
+                                        "guid": "6f2883eb-76f2-35e1-99b8-3f2a234ba41e",
+                                        "description": "Daniss Jenkins",
+                                        "sportId": 46,
+                                        "athleteId": 5107199,
+                                        "athlete": {
+                                            "id": 5107199,
+                                            "description": "Daniss Jenkins"
+                                        }
+                                    },
+                                    {
+                                        "id": 191422,
+                                        "type": "topic",
+                                        "guid": "9660cd01-90a5-2726-f826-03bcf57d32ae",
+                                        "description": "nba highlight",
+                                        "sportId": 0,
+                                        "topicId": 707
+                                    },
+                                    {
+                                        "id": 711824,
+                                        "type": "editorialindicator",
+                                        "guid": "d348c764-47d9-3e31-bd75-d39dfde52c26",
+                                        "description": "SC4U  - Eligible"
+                                    },
+                                    {
+                                        "id": 711821,
+                                        "type": "editorialindicator",
+                                        "guid": "f3e05446-8d07-3064-a239-c10c32884ea2",
+                                        "description": "SC4U - Full Highlight"
+                                    },
+                                    {
+                                        "type": "event",
+                                        "uid": "s:40~l:46~e:401910004",
+                                        "guid": "ac1121c5-3ecc-3414-8808-0e7f384f33f4",
+                                        "description": "Detroit Pistons @ San Antonio Spurs",
+                                        "eventId": 401910004,
+                                        "event": {
+                                            "id": 401910004,
+                                            "sport": "basketball",
+                                            "league": "nba",
+                                            "description": "Detroit Pistons @ San Antonio Spurs"
+                                        }
+                                    }
+                                ],
+                                "ad": {
+                                    "bundle": "sportscenter",
+                                    "sport": "nba"
+                                },
+                                "contributingPartner": "wsc",
+                                "contributingSystem": "wsc",
+                                "tracking": {
+                                    "coverageType": "Final Game Highlight",
+                                    "leagueName": "NBA",
+                                    "program": "NBC",
+                                    "sportName": "basketball",
+                                    "trackingId": "dm_20261118_NBA_detroit_pistons_vs_san_antonio_spurs_game_highlights",
+                                    "trackingName": "NBA_Highlight (Detroit Pistons vs. San Antonio Spurs: Game Highlights) 2026/11/17 ESHEET"
+                                }
+                            }
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}
