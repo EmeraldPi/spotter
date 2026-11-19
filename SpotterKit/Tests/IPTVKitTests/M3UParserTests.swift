@@ -103,13 +103,51 @@ import SpotterModels
         #expect(list.guideURLs.map(\.host) == ["a.example.com", "b.example.com"])
     }
 
+    @Test func unquotedGuideListKeepsAllURLs() throws {
+        let text = """
+        #EXTM3U x-tvg-url=http://a.example.com/g.xml,http://b.example.com/g.xml.gz tvg-shift=0
+        #EXTINF:-1,One
+        http://example.com/1.ts
+        """
+        let list = try M3UParser.parse(fileURL: tempFile(Data(text.utf8)), sourceID: sourceID)
+        #expect(list.guideURLs.map(\.absoluteString) == ["http://a.example.com/g.xml", "http://b.example.com/g.xml.gz"])
+    }
+
+    @Test func crlfStraddlingChunkBoundary() throws {
+        let head = "#EXTM3U\n#EXTINF:-1,"
+        let pad = M3UParser.chunkSize - head.utf8.count - 1   // "\r" is the last byte of chunk 1
+        let name = String(repeating: "x", count: pad)
+        let text = head + name + "\r\nhttp://example.com/1.ts\r\n"
+        let list = try M3UParser.parse(fileURL: tempFile(Data(text.utf8)), sourceID: sourceID)
+        #expect(list.channels.map(\.name) == [name])
+        #expect(list.channels[0].streamURL.absoluteString == "http://example.com/1.ts")
+    }
+
+    @Test(arguments: ["é", "📺"])
+    func multiByteCharacterStraddlingChunkBoundary(_ character: String) throws {
+        let head = "#EXTM3U\n#EXTINF:-1,"
+        let pad = M3UParser.chunkSize - head.utf8.count - 1   // first byte of the character ends chunk 1
+        let name = String(repeating: "x", count: pad) + character + "y"
+        let text = head + name + "\nhttp://example.com/1.ts\n"
+        let list = try M3UParser.parse(fileURL: tempFile(Data(text.utf8)), sourceID: sourceID)
+        #expect(list.channels.map(\.name) == [name])
+    }
+
     @Test func hundredThousandChannels() throws {
-        var text = "#EXTM3U\n"
-        text.reserveCapacity(100_000 * 160)
-        for i in 0..<100_000 {
-            text += "#EXTINF:-1 tvg-id=\"id\(i)\" tvg-name=\"Channel \(i) HD\" tvg-logo=\"http://logo.example.com/\(i).png\" group-title=\"Group \(i % 50)\" tvg-chno=\"\(i)\",US: Channel \(i) HD\nhttp://tv.example.com:8080/live/user/pass/\(i).ts\n"
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appending(path: "big.m3u")
+        FileManager.default.createFile(atPath: url.path, contents: Data("#EXTM3U\n".utf8))
+        let writer = try FileHandle(forWritingTo: url)
+        try writer.seekToEnd()
+        for batch in 0..<100 {
+            var text = ""
+            for i in (batch * 1_000)..<((batch + 1) * 1_000) {
+                text += "#EXTINF:-1 tvg-id=\"id\(i)\" tvg-name=\"Channel \(i) HD\" tvg-logo=\"http://logo.example.com/\(i).png\" group-title=\"Group \(i % 50)\" tvg-chno=\"\(i)\",US: Channel \(i) HD\nhttp://tv.example.com:8080/live/user/pass/\(i).ts\n"
+            }
+            try writer.write(contentsOf: Data(text.utf8))
         }
-        let url = try tempFile(Data(text.utf8))
+        try writer.close()
         let clock = ContinuousClock()
         let start = clock.now
         let list = try M3UParser.parse(fileURL: url, sourceID: sourceID)

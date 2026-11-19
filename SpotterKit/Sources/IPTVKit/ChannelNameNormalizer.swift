@@ -85,11 +85,16 @@ public enum ChannelNameNormalizer {
         return out
     }
 
-    /// Drops `^[a-z]{2,3}\s*[:|\-]\s*`.
+    private static let countryPrefixes: Set<String> = [
+        "us", "uk", "ca", "au", "nz", "ie", "de", "fr", "es", "it", "nl", "be", "pt", "br", "mx", "ar", "in",
+        "za", "se", "no", "dk", "fi", "pl", "tr", "gr", "ro", "ch", "at", "lat", "usa",
+    ]
+
+    /// Drops a leading country/provider code (from an allowlist) plus its `:`, `|` or `-` separator.
     private static func removingPrefix(_ scalars: [Unicode.Scalar]) -> [Unicode.Scalar] {
         var i = 0
-        while i < scalars.count, i < 3, scalars[i].isASCII, scalars[i].value >= 97, scalars[i].value <= 122 { i += 1 }
-        guard i >= 2 else { return scalars }
+        while i < scalars.count, i < 4, scalars[i].isASCII, scalars[i].value >= 97, scalars[i].value <= 122 { i += 1 }
+        guard i >= 2, countryPrefixes.contains(String(String.UnicodeScalarView(scalars[0..<i]))) else { return scalars }
         var j = i
         while j < scalars.count, scalars[j].properties.isWhitespace { j += 1 }
         guard j < scalars.count, scalars[j] == ":" || scalars[j] == "|" || scalars[j] == "-" else { return scalars }

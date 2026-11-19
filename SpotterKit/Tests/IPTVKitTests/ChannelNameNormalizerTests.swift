@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import SpotterModels
 @testable import IPTVKit
@@ -11,6 +12,8 @@ import SpotterModels
         ("Fox Sports 1", "fox sports 1"),
         ("WWE Raw", "wwe raw"),
         ("CA - Sportsnet [HD]", "sportsnet"),
+        ("CBS - Sports", "cbs sports"),
+        ("ESPN: College Extra", "espn college extra"),
         ("Canal+ Sport é", "canal sport e"),
     ])
     func normalizes(input: String, expected: String) {
@@ -37,6 +40,15 @@ import SpotterModels
         #expect(ChannelNameNormalizer.isBackup("ESPN ALT"))
         #expect(!ChannelNameNormalizer.isBackup("ESPN"))
         #expect(!ChannelNameNormalizer.isBackup("Altitude Sports"))
+    }
+
+    @Test func vodRule() throws {
+        func vod(_ s: String) -> Bool { VODFilter.isVOD(url: URL(string: s)!, group: nil) }
+        #expect(vod("http://h.example.com:8080/movie/u/p/1.mp4"))
+        #expect(!vod("http://h.example.com:8080/live/movie/pass/1.ts"))
+        #expect(vod("http://h.example.com/series/u/p/2.mkv"))
+        #expect(vod("http://h.example.com/Series/u/p/2"))
+        #expect(!vod("http://h.example.com/live/u/p/2.ts"))
     }
 
     @Test func sectionHeaders() {
