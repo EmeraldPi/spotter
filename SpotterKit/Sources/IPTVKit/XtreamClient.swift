@@ -40,12 +40,19 @@ public struct XtreamClient: Sendable {
     @concurrent
     public func liveChannels(_ credentials: XtreamCredentials, sourceID: SourceID, account: XtreamAccount) async throws -> [Channel] {
         var groups: [String: String] = [:]
-        if let data = try? await fetch(Self.apiURL(credentials, action: "get_live_categories")),
-           let categories = try? JSONDecoder().decode([XtreamCategoryDTO].self, from: data) {
-            for category in categories {
-                if let id = category.categoryID?.value, let name = category.categoryName?.value { groups[id] = name }
+        do {
+            let data = try await fetch(Self.apiURL(credentials, action: "get_live_categories"))
+            if let categories = try? JSONDecoder().decode([XtreamCategoryDTO].self, from: data) {
+                for category in categories {
+                    if let id = category.categoryID?.value, let name = category.categoryName?.value { groups[id] = name }
+                }
             }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            // Categories are optional: channels simply have no groups.
         }
+        try Task.checkCancellation()
 
         let data = try await fetch(Self.apiURL(credentials, action: "get_live_streams"))
         guard let streams = try? JSONDecoder().decode([XtreamLiveStreamDTO].self, from: data) else {

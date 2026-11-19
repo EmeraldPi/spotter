@@ -171,4 +171,16 @@ import SpotterModels
             #expect(!"\(credentials)".contains("s3cret"))
         }
     }
+
+    @Test func liveChannelsPropagatesCancellationDuringCategories() async throws {
+        let loader = CategoriesSuspendingLoader()
+        let client = XtreamClient(loader: loader)
+        let credentials = self.credentials, sourceID = self.sourceID
+        let task = Task { try await client.liveChannels(credentials, sourceID: sourceID, account: XtreamAccount()) }
+        await loader.waitUntilStarted()
+        task.cancel()
+        await #expect(throws: CancellationError.self) { try await task.value }
+        let requested = await loader.requested.map(\.absoluteString)
+        #expect(!requested.contains { $0.contains("get_live_streams") })
+    }
 }
