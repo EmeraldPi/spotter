@@ -4,7 +4,7 @@ import SwiftUI
 struct SourcesView: View {
     @Environment(SourcesStore.self) private var sourcesStore
 
-    @State private var editor: SourceEditorRoute?
+    @State private var editor: SourceEditorRoute? = InitialSourceEditorArgument.route
     @State private var pendingDelete: Source?
 
     var body: some View {
@@ -75,8 +75,8 @@ struct SourcesView: View {
                     Button("Add Source", systemImage: "plus") { editor = .add }
                 }
             }
-            .sheet(item: $editor) { _ in
-                SourceEditorPlaceholder()
+            .sheet(item: $editor) { route in
+                SourceEditorView(route: route, store: sourcesStore)
             }
             .confirmationDialog(
                 pendingDelete.map { "Delete \($0.name)?" } ?? "Delete source?",
