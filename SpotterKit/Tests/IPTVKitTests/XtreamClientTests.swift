@@ -93,10 +93,61 @@ import SpotterModels
     }
 
     @Test func credentialsArePercentEncoded() async throws {
-        let odd = XtreamCredentials(server: credentials.server, username: "a b", password: "p/w+&")
+        let odd = XtreamCredentials(server: credentials.server, username: "a b?#@%", password: "p/w+&?#@%")
         let channels = try await channelClient().liveChannels(odd, sourceID: sourceID, account: XtreamAccount())
-        #expect(channels[0].streamURL.absoluteString == "http://example.com:8080/live/a%20b/p%2Fw%2B%26/1001.ts")
-        #expect(XtreamClient.guideURL(odd).absoluteString == "http://example.com:8080/xmltv.php?username=a%20b&password=p%2Fw%2B%26")
+        let streamURL = channels[0].streamURL
+        #expect(streamURL.absoluteString == "http://example.com:8080/live/a%20b%3F%23%40%25/p%2Fw%2B%26%3F%23%40%25/1001.ts")
+        let parts = streamURL.absoluteString.split(separator: "/")
+        #expect(parts[3].removingPercentEncoding == "a b?#@%")
+        #expect(parts[4].removingPercentEncoding == "p/w+&?#@%")
+
+        let guide = XtreamClient.guideURL(odd)
+        #expect(guide.absoluteString == "http://example.com:8080/xmltv.php?username=a%20b%3F%23%40%25&password=p%2Fw%2B%26%3F%23%40%25")
+        let items = URLComponents(url: guide, resolvingAgainstBaseURL: false)?.queryItems
+        #expect(items?.first { $0.name == "username" }?.value == "a b?#@%")
+        #expect(items?.first { $0.name == "password" }?.value == "p/w+&?#@%")
+    }
+
+    @Test func oversizedNumbersDoNotTrap() async throws {
+        let body = Data(#"{"user_info":{"auth":1,"max_connections":1e300,"active_cons":"99999999999999999999999","exp_date":1e300}}"#.utf8)
+        let account = try await authClient(body).authenticate(credentials)
+        #expect(account.maxConnections == nil)
+        #expect(account.activeConnections == nil)
+        // Decision: an absurdly large expiry is treated as "no expiry".
+        #expect(account.expiresAt == nil)
+
+        let stringExpiry = Data(#"{"user_info":{"auth":1,"exp_date":"99999999999999999999999"}}"#.utf8)
+        #expect(try await authClient(stringExpiry).authenticate(credentials).expiresAt == nil)
+    }
+
+    @Test func streamsWithOversizedIDsAreSkipped() async throws {
+        let streams = Data(#"""
+        [{"num":1e300,"name":"Huge","stream_id":"99999999999999999999999","category_id":"1"},
+         {"num":2,"name":"Float","stream_id":1e300},
+         {"num":3,"name":"Ok","stream_id":7}]
+        """#.utf8)
+        let client = XtreamClient(loader: StubLoader([
+            ("get_live_categories", .ok(Data("[]".utf8), status: 200)),
+            ("get_live_streams", .ok(streams, status: 200)),
+        ]))
+        let channels = try await client.liveChannels(credentials, sourceID: sourceID, account: XtreamAccount())
+        #expect(channels.map(\.name) == ["Ok"])
+    }
+
+    @Test(arguments: ["[]", "{}", "null", "42"])
+    func validJSONOfWrongShapeIsUnreachable(body: String) async {
+        let client = authClient(Data(body.utf8))
+        await #expect(throws: SourceProblem.unreachable) { try await client.authenticate(credentials) }
+    }
+
+    @Test func streamsWrongShapeIsUnreachable() async {
+        let client = XtreamClient(loader: StubLoader([
+            ("get_live_categories", .ok(Data("[]".utf8), status: 200)),
+            ("get_live_streams", .ok(Data("{}".utf8), status: 200)),
+        ]))
+        await #expect(throws: SourceProblem.unreachable) {
+            try await client.liveChannels(credentials, sourceID: sourceID, account: XtreamAccount())
+        }
     }
 
     @Test func neverRequestsVOD() async throws {

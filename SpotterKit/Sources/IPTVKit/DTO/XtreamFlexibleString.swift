@@ -14,7 +14,7 @@ struct XtreamFlexibleString: Decodable, Sendable {
         } else if let int = try? container.decode(Int64.self) {
             value = String(int)
         } else if let double = try? container.decode(Double.self) {
-            value = String(Int64(double))
+            value = Int64(exactly: double).map(String.init)
         } else if let bool = try? container.decode(Bool.self) {
             value = bool ? "1" : "0"
         } else {
@@ -22,5 +22,10 @@ struct XtreamFlexibleString: Decodable, Sendable {
         }
     }
 
-    var intValue: Int? { value.flatMap { Int($0) ?? Double($0).map { Int($0) } } }
+    /// Never traps: oversized, fractional or non-finite values become nil.
+    var intValue: Int? {
+        guard let value else { return nil }
+        if let int = Int(value) { return int }
+        return Double(value).flatMap { Int(exactly: $0) }
+    }
 }

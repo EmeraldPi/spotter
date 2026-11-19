@@ -14,9 +14,14 @@ public struct XtreamClient: Sendable {
         guard let response = try? JSONDecoder().decode(XtreamUserInfoDTO.Response.self, from: data) else {
             throw Self.nonJSONProblem(data)
         }
-        guard let info = response.userInfo, info.auth?.intValue == 1 else { throw SourceProblem.unauthorized }
+        // Valid JSON without a user_info object isn't an Xtream panel answer.
+        guard let info = response.userInfo else { throw SourceProblem.unreachable }
+        guard info.auth?.intValue == 1 else { throw SourceProblem.unauthorized }
 
-        let expiry = info.expDate?.value.flatMap(Double.init).flatMap { $0 > 0 ? Date(timeIntervalSince1970: $0) : nil }
+        // Non-positive or absurd (beyond year 9999) values mean "no expiry".
+        let expiry = info.expDate?.value.flatMap(Double.init).flatMap {
+            $0 > 0 && $0 <= Self.maxExpiry ? Date(timeIntervalSince1970: $0) : nil
+        }
         let status = info.status?.value?.lowercased()
         if status == "expired" || (expiry.map { $0 < Date() } ?? false) {
             throw SourceProblem.accountExpired(expiry)
@@ -94,9 +99,14 @@ public struct XtreamClient: Sendable {
     }
 
     /// A 2xx short plain-text body is how panels at their connection cap answer.
+    /// Valid JSON of the wrong shape is never a connection-limit answer.
     private static func nonJSONProblem(_ data: Data) -> SourceProblem {
-        data.count <= 512 && !data.isEmpty && String(data: data, encoding: .utf8) != nil ? .connectionLimit : .unreachable
+        let isJSON = (try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed)) != nil
+        let isShortText = data.count <= 512 && !data.isEmpty && String(data: data, encoding: .utf8) != nil
+        return !isJSON && isShortText ? .connectionLimit : .unreachable
     }
+
+    private static let maxExpiry: Double = 253_402_300_799
 
     private static func apiURL(_ credentials: XtreamCredentials, action: String?) -> URL {
         var components = URLComponents(url: credentials.server, resolvingAgainstBaseURL: false)!
