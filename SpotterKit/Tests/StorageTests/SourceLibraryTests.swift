@@ -205,12 +205,27 @@ import Testing
         }
         while !(await gate.isWaiting) { await Task.yield() }  // save is provably suspended mid-flight
         let delete = Task { try await library.delete(id) }
-        for _ in 0..<50 { await Task.yield() }
+        var spins = 0
+        while await library.queuedOperationCount(for: id) < 2 {  // delete has reached the library
+            spins += 1
+            try #require(spins < 100_000, "delete never reached the library")
+            await Task.yield()
+        }
         await gate.release()
         try await save.value
         try await delete.value
         #expect(!FileManager.default.fileExists(atPath: dir.path))
         #expect(try await library.secrets(for: id) == nil)
+    }
+
+    @Test func finishedOperationsArePruned() async throws {
+        let env = Env()
+        defer { env.cleanup() }
+        let id = SourceID.new()
+        try await env.library.saveChannels([channel(id, "1", url: "http://h/1.ts")], discoveredGuideURLs: [], for: id)
+        _ = try await env.library.cache(for: id)
+        try await env.library.delete(id)
+        #expect(await env.library.queuedOperationCount(for: id) == 0)
     }
 
     private actor Gate {

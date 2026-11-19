@@ -31,6 +31,8 @@ public actor SourceLibrary {
     private let keyProvider: CacheKeyProvider
     /// Per-source serial chain: each operation waits for the previous one for the same source.
     private var tails: [SourceID: Task<Void, Never>] = [:]
+    /// Operations started or waiting per source; entries (and finished chains) are removed at zero.
+    private var pending: [SourceID: Int] = [:]
     /// Deleted source ids (UUIDs are never reused); later writes for them are no-ops.
     private var deleted: Set<SourceID> = []
 
@@ -129,17 +131,29 @@ public actor SourceLibrary {
         }
     }
 
+    /// Test hook: operations started or waiting on this source's chain.
+    func queuedOperationCount(for id: SourceID) -> Int { pending[id, default: 0] }
+
     /// Runs `work` after every earlier operation for `id` has finished; errors propagate to the caller.
     private func serialized<T: Sendable>(
         _ id: SourceID, _ work: @escaping @Sendable (isolated SourceLibrary) async throws -> T
     ) async throws -> T {
+        pending[id, default: 0] += 1
         let previous = tails[id]
         let task = Task { () -> Result<T, any Error> in
             await previous?.value
             do { return .success(try await work(self)) } catch { return .failure(error) }
         }
         tails[id] = Task { _ = await task.value }
-        return try await task.value.get()
+        let result = await task.value
+        let remaining = pending[id, default: 1] - 1
+        if remaining <= 0 {
+            pending[id] = nil
+            tails[id] = nil
+        } else {
+            pending[id] = remaining
+        }
+        return try result.get()
     }
 
     private func guideURL(for id: SourceID) -> URL {
