@@ -1,0 +1,363 @@
+import Foundation
+import IPTVKit
+import SpotterModels
+import Storage
+import Testing
+@testable import Spotter
+
+@MainActor
+final class TestClock {
+    var now = Date(timeIntervalSince1970: 1_800_000_000)
+    func advance(hours: Double) { now = now.addingTimeInterval(hours * 3600) }
+}
+
+@MainActor
+struct SourcesStoreTests {
+    @MainActor struct Env {
+        let store: SourcesStore
+        let library: SourceLibrary
+        let secrets: InMemorySecretStore
+        let loading: StubSourceLoading
+        let clock: TestClock
+        let root: URL
+
+        var sourcesFile: URL { root.appending(path: "sources.json") }
+        func cacheDirectory(_ id: SourceID) -> URL { root.appending(path: id.rawValue.uuidString, directoryHint: .isDirectory) }
+
+        func makeStore() -> SourcesStore {
+            let clock = clock
+            return SourcesStore(library: library, loading: loading, now: { clock.now })
+        }
+    }
+
+    private func makeEnv(loading: StubSourceLoading = StubSourceLoading()) -> Env {
+        let root = URL.temporaryDirectory.appending(path: "SpotterTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let secrets = InMemorySecretStore()
+        let library = SourceLibrary(
+            secrets: secrets,
+            sourcesFile: root.appending(path: "sources.json"),
+            cacheRoot: { id in root.appending(path: id.rawValue.uuidString, directoryHint: .isDirectory) })
+        let clock = TestClock()
+        let store = SourcesStore(library: library, loading: loading, now: { clock.now })
+        return Env(store: store, library: library, secrets: secrets, loading: loading, clock: clock, root: root)
+    }
+
+    private let m3uDraft = SourceDraft(name: "Home", kind: .m3u, m3uURL: "http://example.com/list.m3u?token=secret-token")
+    private let xtreamDraft = SourceDraft(
+        name: "Xt", kind: .xtream, xtreamServer: "example.com:8080", xtreamUsername: "user", xtreamPassword: "pw")
+
+    /// Adds a source and waits for its background guide load.
+    private func addAndSettle(_ env: Env, _ draft: SourceDraft? = nil) async throws -> SourceID {
+        let id = try await env.store.add(draft ?? m3uDraft)
+        await env.store.waitForRefresh(id)
+        return id
+    }
+
+    @Test func addM3UCreatesSourceAndStatus() async throws {
+        let env = makeEnv()
+        let id = try await env.store.add(m3uDraft)
+        #expect(env.store.sources.map(\.id) == [id])
+        #expect(env.store.sources.first?.name == "Home")
+        let status = try #require(env.store.statuses[id])
+        #expect(status.channelCount == 2)
+        #expect(status.channelsRefreshedAt == env.clock.now)
+        #expect(status.channelsProblem == nil)
+        #expect(env.store.hasSources)
+        await env.store.waitForRefresh(id)
+    }
+
+    @Test func addRejectedThrowsAndSavesNothing() async throws {
+        let env = makeEnv(loading: StubSourceLoading(channels: { _, _ in throw SourceProblem.unauthorized }))
+        await #expect(throws: SourceProblem.unauthorized) { try await env.store.add(xtreamDraft) }
+        #expect(env.store.sources.isEmpty)
+        #expect(try await env.library.load().sources.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: env.root.path(percentEncoded: false)))
+    }
+
+    @Test func invalidAddressesThrowBeforeAnyNetworkCall() async throws {
+        let env = makeEnv()
+        var draft = m3uDraft
+        draft.m3uURL = "not a url"
+        await #expect(throws: SourceProblem.invalidAddress) { try await env.store.add(draft) }
+        draft.m3uURL = "ftp://example.com/list.m3u"
+        await #expect(throws: SourceProblem.invalidAddress) { try await env.store.add(draft) }
+        draft = m3uDraft
+        draft.guideOverride = "nonsense"
+        await #expect(throws: SourceProblem.invalidAddress) { try await env.store.add(draft) }
+        var xtream = xtreamDraft
+        xtream.xtreamServer = "  "
+        await #expect(throws: SourceProblem.invalidAddress) { try await env.store.add(xtream) }
+        #expect(await env.loading.channelCalls == 0)
+    }
+
+    @Test func guideFailureKeepsChannelsAndSetsGuideProblem() async throws {
+        let loading = StubSourceLoading(guide: { _, _ in throw SourceProblem.guideUnavailable })
+        let env = makeEnv(loading: loading)
+        let id = try await addAndSettle(env)
+        let status = try #require(env.store.statuses[id])
+        #expect(status.channelCount == 2)
+        #expect(status.channelsProblem == nil)
+        #expect(status.guideProblem == .guideUnavailable)
+        #expect(status.guideRefreshedAt == nil)
+        #expect(await env.store.channels().count == 2)
+    }
+
+    @Test func nonSourceProblemGuideErrorBecomesGuideUnavailable() async throws {
+        struct Boom: Error {}
+        let env = makeEnv(loading: StubSourceLoading(guide: { _, _ in throw Boom() }))
+        let id = try await addAndSettle(env)
+        #expect(env.store.statuses[id]?.guideProblem == .guideUnavailable)
+    }
+
+    @Test func laterTotalFailureKeepsPreviousCountsAndSetsChannelsProblem() async throws {
+        let env = makeEnv()
+        let id = try await addAndSettle(env)
+        let before = try #require(env.store.statuses[id])
+        env.clock.advance(hours: 25)
+        await env.loading.setChannels { _, _ in throw SourceProblem.unreachable }
+        await env.loading.setGuide { _, _ in throw SourceProblem.guideUnavailable }
+        await env.store.refresh(id, force: false)
+        let after = try #require(env.store.statuses[id])
+        #expect(after.channelCount == before.channelCount)
+        #expect(after.programmeCount == before.programmeCount)
+        #expect(after.channelsRefreshedAt == before.channelsRefreshedAt)
+        #expect(after.channelsProblem == .unreachable)
+        #expect(after.guideProblem == .guideUnavailable)
+        #expect(await env.store.channels().count == 2)
+        #expect(await env.store.programmes().count == 2)
+    }
+
+    @Test func guideLoadLinksChannels() async throws {
+        let env = makeEnv()
+        let id = try await addAndSettle(env)
+        let status = try #require(env.store.statuses[id])
+        #expect(status.linkedChannelCount > 0)
+        #expect(status.programmeCount == 2)
+        #expect(status.guideRefreshedAt != nil)
+        let channels = await env.store.channels()
+        #expect(channels.contains { $0.guideChannelID != nil })
+        #expect(channels.first { $0.name == "ESPN HD" }?.guideChannelID == "espn.us")
+    }
+
+    @Test func channelRefreshLinksAgainstCachedGuide() async throws {
+        let env = makeEnv()
+        let id = try await addAndSettle(env)
+        env.clock.advance(hours: 25)
+        // Guide step fails this time; the cached guide channels must still link the fresh channel list.
+        await env.loading.setGuide { _, _ in throw SourceProblem.guideUnavailable }
+        await env.store.refresh(id, force: false)
+        let status = try #require(env.store.statuses[id])
+        #expect(status.channelsRefreshedAt == env.clock.now)
+        #expect(status.guideProblem == .guideUnavailable)
+        #expect(status.linkedChannelCount == 1)
+        #expect(await env.store.channels().first { $0.name == "ESPN HD" }?.guideChannelID == "espn.us")
+    }
+
+    @Test func guideOnlyRefreshUsesDiscoveredURLs() async throws {
+        let discovered = URL(string: "http://header.example.com/guide.xml.gz")!
+        let env = makeEnv(loading: StubSourceLoading(channels: { _, id in StubSourceLoading.channelLoad(id, guideURLs: [discovered]) }))
+        let id = try await addAndSettle(env)
+        env.clock.advance(hours: 5)
+        await env.store.refresh(id, force: false)
+        #expect(await env.loading.channelCalls == 1)
+        #expect(await env.loading.guideCalls == 2)
+        #expect(await env.loading.guideURLsHistory.last == [discovered])
+    }
+
+    @Test func guideOverrideComesFirst() async throws {
+        let env = makeEnv()
+        var draft = m3uDraft
+        draft.guideOverride = "http://override.example.com/epg.xml"
+        _ = try await addAndSettle(env, draft)
+        let urls = try #require(await env.loading.guideURLsHistory.first)
+        #expect(urls.first == URL(string: "http://override.example.com/epg.xml"))
+        #expect(urls.contains(StubSourceLoading.guideURL))
+    }
+
+    @Test func missingSecretsSetCredentialsMissing() async throws {
+        let env = makeEnv()
+        let id = try await addAndSettle(env)
+        try await env.library.setSecrets(nil, for: id)
+        await env.store.refresh(id, force: true)
+        #expect(env.store.statuses[id]?.channelsProblem == .credentialsMissing)
+        #expect(await env.loading.channelCalls == 1)
+        #expect(env.store.statuses[id]?.channelCount == 2)
+    }
+
+    @Test func deleteDuringRefreshLeavesNoFiles() async throws {
+        let gate = Gate()
+        let env = makeEnv(loading: StubSourceLoading(guide: { _, _ in
+            await gate.pass()
+            return StubSourceLoading.guideLoad()
+        }))
+        let id = try await env.store.add(m3uDraft)
+        while await gate.entered == 0 { await Task.yield() }
+        await env.store.delete(id)
+        await gate.open()
+        try await Task.sleep(for: .milliseconds(300))
+
+        #expect(env.store.sources.isEmpty)
+        #expect(env.store.refreshing.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: env.cacheDirectory(id).path(percentEncoded: false)))
+        #expect(try await env.library.secrets(for: id) == nil)
+        #expect(try await env.library.load().sources.isEmpty)
+    }
+
+    @Test func disablingCancelsRefreshAndHidesChannels() async throws {
+        let gate = Gate()
+        let env = makeEnv(loading: StubSourceLoading(guide: { _, _ in
+            await gate.pass()
+            return StubSourceLoading.guideLoad()
+        }))
+        let id = try await env.store.add(m3uDraft)
+        while await gate.entered == 0 { await Task.yield() }
+        await env.store.setEnabled(false, id: id)
+        await gate.open()
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(env.store.refreshing.isEmpty)
+        #expect(env.store.statuses[id]?.guideRefreshedAt == nil)
+        #expect(await env.store.channels().isEmpty)
+    }
+
+    @Test func moveChangesOrderAndRevision() async throws {
+        let env = makeEnv()
+        let first = try await addAndSettle(env)
+        var second = m3uDraft
+        second.name = "Second"
+        let secondID = try await addAndSettle(env, second)
+        let revision = env.store.contentRevision
+        await env.store.move(fromOffsets: IndexSet(integer: 1), toOffset: 0)
+        #expect(env.store.sources.map(\.id) == [secondID, first])
+        #expect(env.store.contentRevision > revision)
+        let persisted = try await env.library.load().sources.map(\.id)
+        #expect(persisted == [secondID, first])
+        #expect(await env.store.channels().first?.sourceID == secondID)
+    }
+
+    @Test func contentRevisionIncrementsOnGuideLoad() async throws {
+        let env = makeEnv()
+        let id = try await env.store.add(m3uDraft)
+        let afterAdd = env.store.contentRevision
+        await env.store.waitForRefresh(id)
+        #expect(env.store.contentRevision > afterAdd)
+        let beforeForced = env.store.contentRevision
+        await env.store.refresh(id, force: true)
+        #expect(env.store.contentRevision > beforeForced)
+    }
+
+    @Test func refreshIsSkippedWhileInFlight() async throws {
+        let env = makeEnv()
+        let id = try await addAndSettle(env)
+        let gate = Gate()
+        await env.loading.setChannels { _, sid in
+            await gate.pass()
+            return StubSourceLoading.channelLoad(sid)
+        }
+        let first = Task { await env.store.refresh(id, force: true) }
+        while await gate.entered == 0 { await Task.yield() }
+        #expect(env.store.refreshing == [id])
+        let second = Task { await env.store.refresh(id, force: true) }
+        await Task.yield()
+        await gate.open()
+        await first.value
+        await second.value
+        #expect(await env.loading.channelCalls == 2)   // add + exactly one refresh
+        #expect(env.store.refreshing.isEmpty)
+    }
+
+    @Test func updateWithBlankPasswordKeepsSecret() async throws {
+        let env = makeEnv()
+        let id = try await addAndSettle(env, xtreamDraft)
+        var edited = try #require(await env.store.draft(for: id))
+        edited.name = "Renamed"
+        #expect(edited.xtreamPassword.isEmpty)
+        try await env.store.update(id, with: edited)
+        await env.store.waitForRefresh(id)
+        #expect(env.store.sources.first?.name == "Renamed")
+        #expect(try await env.library.secrets(for: id)?.xtreamPassword == "pw")
+
+        edited.xtreamPassword = "new"
+        try await env.store.update(id, with: edited)
+        await env.store.waitForRefresh(id)
+        #expect(try await env.library.secrets(for: id)?.xtreamPassword == "new")
+    }
+
+    @Test func failedUpdateChangesNothing() async throws {
+        let env = makeEnv()
+        let id = try await addAndSettle(env, xtreamDraft)
+        await env.loading.setChannels { _, _ in throw SourceProblem.unauthorized }
+        var edited = try #require(await env.store.draft(for: id))
+        edited.xtreamPassword = "wrong"
+        edited.name = "Nope"
+        await #expect(throws: SourceProblem.unauthorized) { try await env.store.update(id, with: edited) }
+        #expect(env.store.sources.first?.name == "Xt")
+        #expect(try await env.library.secrets(for: id)?.xtreamPassword == "pw")
+    }
+
+    @Test func draftReturnsEmptyPassword() async throws {
+        let env = makeEnv()
+        let id = try await addAndSettle(env, xtreamDraft)
+        let draft = try #require(await env.store.draft(for: id))
+        #expect(draft.xtreamPassword.isEmpty)
+        #expect(draft.xtreamUsername == "user")
+        #expect(draft.kind == .xtream)
+        #expect(draft.xtreamServer == "http://example.com:8080")
+    }
+
+    @Test func deleteClearsEverything() async throws {
+        let env = makeEnv()
+        let id = try await addAndSettle(env)
+        await env.store.delete(id)
+        #expect(env.store.sources.isEmpty)
+        #expect(env.store.statuses[id] == nil)
+        #expect(!env.store.hasSources)
+        #expect(try await env.library.secrets(for: id) == nil)
+        #expect(try await env.library.cache(for: id) == nil)
+        #expect(try await env.library.load().sources.isEmpty)
+        #expect(await env.store.channels().isEmpty)
+        #expect(await env.store.programmes().isEmpty)
+    }
+
+    @Test func refreshIfNeededSkipsDisabledAndFreshSources() async throws {
+        let env = makeEnv()
+        let enabled = try await addAndSettle(env)
+        var other = m3uDraft
+        other.name = "Other"
+        let disabled = try await addAndSettle(env, other)
+        await env.store.setEnabled(false, id: disabled)
+        let calls = await env.loading.channelCalls
+
+        await env.store.refreshIfNeeded()           // everything fresh
+        #expect(await env.loading.channelCalls == calls)
+        #expect(await env.loading.guideCalls == 2)
+
+        env.clock.advance(hours: 25)
+        await env.store.refreshIfNeeded()           // enabled one is stale, disabled stays untouched
+        #expect(await env.loading.channelCalls == calls + 1)
+        #expect(env.store.statuses[enabled]?.channelsRefreshedAt == env.clock.now)
+        #expect(env.store.statuses[disabled]?.channelsRefreshedAt != env.clock.now)
+    }
+
+    @Test func startReloadsPersistedStateAndRefreshesStaleSources() async throws {
+        let env = makeEnv()
+        let id = try await addAndSettle(env)
+        env.clock.advance(hours: 5)   // guide stale, channels fresh
+        let fresh = env.makeStore()
+        await fresh.start()
+        #expect(fresh.sources.map(\.id) == [id])
+        #expect(fresh.statuses[id]?.channelCount == 2)
+        #expect(fresh.statuses[id]?.guideRefreshedAt == env.clock.now)
+        #expect(await env.loading.channelCalls == 1)
+        #expect(await env.loading.guideCalls == 2)
+    }
+
+    @Test func secretsNeverReachSourcesJSON() async throws {
+        let env = makeEnv()
+        _ = try await addAndSettle(env)
+        _ = try await addAndSettle(env, xtreamDraft)
+        let text = try String(contentsOf: env.sourcesFile, encoding: .utf8)
+        #expect(!text.contains("secret-token"))
+        #expect(!text.contains("list.m3u"))
+        #expect(!text.contains("\"pw\""))
+    }
+}

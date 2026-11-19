@@ -12,11 +12,32 @@
 		5A000000000000000000001A /* SpotterFeed in Frameworks */ = {isa = PBXBuildFile; productRef = 5A0000000000000000000015 /* SpotterFeed */; };
 		5A000000000000000000001B /* Storage in Frameworks */ = {isa = PBXBuildFile; productRef = 5A0000000000000000000016 /* Storage */; };
 		5A000000000000000000001C /* AetherEngine in Frameworks */ = {isa = PBXBuildFile; productRef = 5A0000000000000000000017 /* AetherEngine */; };
+		5A000000000000000000002D /* IPTVKit in Frameworks */ = {isa = PBXBuildFile; productRef = 5A000000000000000000002B /* IPTVKit */; };
+		5A000000000000000000002E /* SpotterNetworking in Frameworks */ = {isa = PBXBuildFile; productRef = 5A000000000000000000002C /* SpotterNetworking */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		5A0000000000000000000003 /* Spotter.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Spotter.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		5A0000000000000000000020 /* SpotterTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SpotterTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
+
+/* Begin PBXContainerItemProxy section */
+		5A0000000000000000000026 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 5A0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 5A0000000000000000000002;
+			remoteInfo = Spotter;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXTargetDependency section */
+		5A0000000000000000000027 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 5A0000000000000000000002 /* Spotter */;
+			targetProxy = 5A0000000000000000000026 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
 		5A00000000000000000000A1 /* Exceptions for "Spotter" folder in "Spotter" target */ = {
@@ -37,6 +58,11 @@
 			path = Spotter;
 			sourceTree = "<group>";
 		};
+		5A0000000000000000000021 /* SpotterTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = SpotterTests;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -49,6 +75,15 @@
 				5A000000000000000000001A /* SpotterFeed in Frameworks */,
 				5A000000000000000000001B /* Storage in Frameworks */,
 				5A000000000000000000001C /* AetherEngine in Frameworks */,
+				5A000000000000000000002D /* IPTVKit in Frameworks */,
+				5A000000000000000000002E /* SpotterNetworking in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5A0000000000000000000024 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -59,6 +94,7 @@
 			isa = PBXGroup;
 			children = (
 				5A0000000000000000000004 /* Spotter */,
+				5A0000000000000000000021 /* SpotterTests */,
 				5A0000000000000000000006 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -67,6 +103,7 @@
 			isa = PBXGroup;
 			children = (
 				5A0000000000000000000003 /* Spotter.app */,
+				5A0000000000000000000020 /* SpotterTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -96,10 +133,35 @@
 				5A0000000000000000000015 /* SpotterFeed */,
 				5A0000000000000000000016 /* Storage */,
 				5A0000000000000000000017 /* AetherEngine */,
+				5A000000000000000000002B /* IPTVKit */,
+				5A000000000000000000002C /* SpotterNetworking */,
 			);
 			productName = Spotter;
 			productReference = 5A0000000000000000000003 /* Spotter.app */;
 			productType = "com.apple.product-type.application";
+		};
+		5A0000000000000000000022 /* SpotterTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5A0000000000000000000028 /* Build configuration list for PBXNativeTarget "SpotterTests" */;
+			buildPhases = (
+				5A0000000000000000000023 /* Sources */,
+				5A0000000000000000000024 /* Frameworks */,
+				5A0000000000000000000025 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				5A0000000000000000000027 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				5A0000000000000000000021 /* SpotterTests */,
+			);
+			name = SpotterTests;
+			packageProductDependencies = (
+			);
+			productName = SpotterTests;
+			productReference = 5A0000000000000000000020 /* SpotterTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
 		};
 /* End PBXNativeTarget section */
 
@@ -113,6 +175,10 @@
 				TargetAttributes = {
 					5A0000000000000000000002 = {
 						CreatedOnToolsVersion = 27.0;
+					};
+					5A0000000000000000000022 = {
+						CreatedOnToolsVersion = 27.0;
+						TestTargetID = 5A0000000000000000000002;
 					};
 				};
 			};
@@ -135,6 +201,7 @@
 			projectRoot = "";
 			targets = (
 				5A0000000000000000000002 /* Spotter */,
+				5A0000000000000000000022 /* SpotterTests */,
 			);
 		};
 /* End PBXProject section */
@@ -147,10 +214,24 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		5A0000000000000000000025 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		5A0000000000000000000008 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5A0000000000000000000023 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -260,6 +341,40 @@
 			};
 			name = Release;
 		};
+		5A0000000000000000000029 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.emeraldpi.SpotterTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Spotter.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Spotter";
+			};
+			name = Debug;
+		};
+		5A000000000000000000002A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.emeraldpi.SpotterTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Spotter.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Spotter";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -277,6 +392,15 @@
 			buildConfigurations = (
 				5A000000000000000000000F /* Debug */,
 				5A0000000000000000000010 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5A0000000000000000000028 /* Build configuration list for PBXNativeTarget "SpotterTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5A0000000000000000000029 /* Debug */,
+				5A000000000000000000002A /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -322,6 +446,14 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 5A0000000000000000000012 /* XCRemoteSwiftPackageReference "AetherEngine" */;
 			productName = AetherEngine;
+		};
+		5A000000000000000000002B /* IPTVKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = IPTVKit;
+		};
+		5A000000000000000000002C /* SpotterNetworking */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SpotterNetworking;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

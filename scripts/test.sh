@@ -15,3 +15,8 @@ if [ -d Spotter.xcodeproj ]; then
 else
   echo "Spotter.xcodeproj not found; skipping xcodebuild."
 fi
+
+if [ -d Spotter.xcodeproj ] && [ -d SpotterTests ]; then
+  xcodebuild test -project Spotter.xcodeproj -scheme Spotter \
+    -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -only-testing:SpotterTests
+fi

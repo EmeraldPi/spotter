@@ -40,6 +40,11 @@ final class PreferencesStore {
         save()
     }
 
+    /// Resolves once every save started so far has finished.
+    func waitForSaves() async {
+        await saveTask?.value
+    }
+
     /// Serialized saves: each task waits for the previous one, then writes the *latest* preferences,
     /// so the last mutation always wins on disk.
     private func save() {

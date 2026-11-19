@@ -1,0 +1,478 @@
+import Foundation
+import IPTVKit
+import Observation
+import SpotterModels
+import Storage
+import SwiftUI
+
+@MainActor @Observable
+final class SourcesStore {
+    private(set) var sources: [Source] = []
+    private(set) var statuses: [SourceID: SourceStatus] = [:]
+    private(set) var refreshing: Set<SourceID> = []
+    /// +1 whenever an enabled source's channels/guide change, or a source is enabled, disabled, deleted or reordered.
+    private(set) var contentRevision = 0
+    /// Set when the saved sources list couldn't be read.
+    private(set) var libraryProblem: SourceProblem?
+
+    var hasSources: Bool { !sources.isEmpty }
+
+    @ObservationIgnored private let library: SourceLibrary
+    @ObservationIgnored private let loading: any SourceLoading
+    @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored private let calendar: Calendar
+    @ObservationIgnored private var refreshTasks: [SourceID: (token: UUID, task: Task<Void, Never>)] = [:]
+    @ObservationIgnored private var persistTask: Task<Bool, Never>?
+    @ObservationIgnored private var channelsCache: [Channel] = []
+    @ObservationIgnored private var channelsRevision = -1
+    @ObservationIgnored private var programmesCache: [Programme] = []
+    @ObservationIgnored private var programmesRevision = -1
+
+    init(
+        library: SourceLibrary,
+        loading: any SourceLoading,
+        now: @escaping () -> Date = Date.init,
+        calendar: Calendar = .current
+    ) {
+        self.library = library
+        self.loading = loading
+        self.now = now
+        self.calendar = calendar
+    }
+
+    // MARK: Lifecycle
+
+    func start() async {
+        do {
+            let loaded = try await library.load()
+            sources = loaded.sources
+            statuses = loaded.statuses
+            for source in sources where statuses[source.id] == nil { statuses[source.id] = .empty }
+            libraryProblem = nil
+            contentRevision += 1
+        } catch {
+            libraryProblem = .storage
+        }
+        await refreshIfNeeded()
+    }
+
+    func handleScenePhase(_ phase: ScenePhase) async {
+        guard phase == .active else { return }
+        await refreshIfNeeded()
+    }
+
+    // MARK: Editing
+
+    func add(_ draft: SourceDraft) async throws -> SourceID {
+        let parsed = try Self.parse(draft, existing: nil)
+        let id = SourceID.new()
+        let load = try await validate(parsed, sourceID: id)
+
+        let source = Source(
+            id: id, name: parsed.name, kind: parsed.kind, xtreamServer: parsed.server,
+            xtreamUsername: parsed.username, hasGuideOverride: parsed.secrets.guideOverrideURL != nil,
+            addedAt: now())
+        do {
+            try await library.setSecrets(parsed.secrets, for: id)
+            sources.append(source)
+            statuses[id] = .empty
+            try await commitChannels(id: id, load: load, token: nil)
+            guard await persist() else { throw SourceProblem.storage }
+        } catch {
+            sources.removeAll { $0.id == id }
+            statuses[id] = nil
+            try? await library.delete(id)
+            throw error is SourceProblem ? error : SourceProblem.storage
+        }
+        _ = startRefresh(id, forceChannels: false, forceGuide: true)
+        return id
+    }
+
+    func update(_ id: SourceID, with draft: SourceDraft) async throws {
+        guard let old = sources.first(where: { $0.id == id }) else { return }
+        let oldSecrets = try? await library.secrets(for: id)
+        let parsed = try Self.parse(draft, existing: oldSecrets)
+
+        let connectionChanged = old.kind != parsed.kind
+            || old.xtreamServer != parsed.server
+            || old.xtreamUsername != parsed.username
+            || oldSecrets?.m3uURL != parsed.secrets.m3uURL
+            || oldSecrets?.xtreamPassword != parsed.secrets.xtreamPassword
+        let overrideChanged = oldSecrets?.guideOverrideURL != parsed.secrets.guideOverrideURL
+
+        let load = connectionChanged ? try await validate(parsed, sourceID: id) : nil
+        guard sources.contains(where: { $0.id == id }) else { return }
+        cancelRefresh(id)
+
+        do {
+            try await library.setSecrets(parsed.secrets, for: id)
+        } catch {
+            throw SourceProblem.storage
+        }
+        guard let index = sources.firstIndex(where: { $0.id == id }) else { return }
+        sources[index].name = parsed.name
+        sources[index].kind = parsed.kind
+        sources[index].xtreamServer = parsed.server
+        sources[index].xtreamUsername = parsed.username
+        sources[index].hasGuideOverride = parsed.secrets.guideOverrideURL != nil
+        do {
+            if let load { try await commitChannels(id: id, load: load, token: nil) }
+        } catch {
+            try? await library.setSecrets(oldSecrets, for: id)
+            sources[index] = old
+            throw SourceProblem.storage
+        }
+        guard await persist() else { throw SourceProblem.storage }
+        if connectionChanged || overrideChanged {
+            _ = startRefresh(id, forceChannels: false, forceGuide: true)
+        }
+    }
+
+    /// The source as editable fields. The password is never returned.
+    func draft(for id: SourceID) async -> SourceDraft? {
+        guard let source = sources.first(where: { $0.id == id }) else { return nil }
+        let secrets = try? await library.secrets(for: id)
+        return SourceDraft(
+            name: source.name,
+            kind: source.kind,
+            m3uURL: secrets?.m3uURL?.absoluteString ?? "",
+            xtreamServer: source.xtreamServer?.absoluteString ?? "",
+            xtreamUsername: source.xtreamUsername ?? "",
+            xtreamPassword: "",
+            guideOverride: secrets?.guideOverrideURL?.absoluteString ?? "")
+    }
+
+    func setEnabled(_ enabled: Bool, id: SourceID) async {
+        guard let index = sources.firstIndex(where: { $0.id == id }), sources[index].isEnabled != enabled else { return }
+        sources[index].isEnabled = enabled
+        if !enabled { cancelRefresh(id) }
+        contentRevision += 1
+        _ = await persist()
+        if enabled { _ = startRefresh(id, forceChannels: false, forceGuide: false) }
+    }
+
+    func delete(_ id: SourceID) async {
+        guard sources.contains(where: { $0.id == id }) else { return }
+        cancelRefresh(id)
+        sources.removeAll { $0.id == id }
+        statuses[id] = nil
+        contentRevision += 1
+        _ = await persist()
+        try? await library.delete(id)
+    }
+
+    func move(fromOffsets: IndexSet, toOffset: Int) async {
+        sources.move(fromOffsets: fromOffsets, toOffset: toOffset)
+        contentRevision += 1
+        _ = await persist()
+    }
+
+    // MARK: Refreshing
+
+    func refresh(_ id: SourceID, force: Bool) async {
+        await startRefresh(id, forceChannels: force, forceGuide: force)?.value
+    }
+
+    func refreshIfNeeded() async {
+        for source in sources where source.isEnabled {
+            await refresh(source.id, force: false)
+        }
+    }
+
+    /// Resolves when the source's in-flight refresh (if any) has finished.
+    func waitForRefresh(_ id: SourceID) async {
+        await refreshTasks[id]?.task.value
+    }
+
+    // MARK: Content
+
+    func channels() async -> [Channel] {
+        let revision = contentRevision
+        if channelsRevision == revision { return channelsCache }
+        var result: [Channel] = []
+        for id in sources.filter(\.isEnabled).map(\.id) {
+            if let cache = try? await library.cache(for: id) { result += cache.channels }
+        }
+        channelsCache = result
+        channelsRevision = revision
+        return result
+    }
+
+    func programmes() async -> [Programme] {
+        let revision = contentRevision
+        if programmesRevision == revision { return programmesCache }
+        var result: [Programme] = []
+        for id in sources.filter(\.isEnabled).map(\.id) {
+            if let cache = try? await library.cache(for: id) { result += cache.programmes }
+        }
+        programmesCache = result
+        programmesRevision = revision
+        return result
+    }
+
+    // MARK: Refresh workflow
+
+    private func startRefresh(_ id: SourceID, forceChannels: Bool, forceGuide: Bool) -> Task<Void, Never>? {
+        if let existing = refreshTasks[id] { return existing.task }
+        guard sources.contains(where: { $0.id == id }) else { return nil }
+        let status = statuses[id] ?? .empty
+        guard forceChannels || forceGuide
+            || SourceRefreshPolicy.needsChannels(status, now: now())
+            || SourceRefreshPolicy.needsGuide(status, now: now())
+        else { return nil }
+
+        let token = UUID()
+        refreshing.insert(id)
+        let task = Task { await self.runRefresh(id, token: token, forceChannels: forceChannels, forceGuide: forceGuide) }
+        refreshTasks[id] = (token, task)
+        return task
+    }
+
+    private func cancelRefresh(_ id: SourceID) {
+        refreshTasks[id]?.task.cancel()
+        refreshTasks[id] = nil
+        refreshing.remove(id)
+    }
+
+    private func isLive(_ id: SourceID, _ token: UUID?) -> Bool {
+        guard let token else { return true }
+        return !Task.isCancelled && refreshTasks[id]?.token == token
+    }
+
+    private func runRefresh(_ id: SourceID, token: UUID, forceChannels: Bool, forceGuide: Bool) async {
+        defer {
+            if refreshTasks[id]?.token == token {
+                refreshTasks[id] = nil
+                refreshing.remove(id)
+            }
+        }
+        guard let status = statuses[id] else { return }
+        if forceChannels || SourceRefreshPolicy.needsChannels(status, now: now()) {
+            await refreshChannels(id, token: token)
+        }
+        guard isLive(id, token), let updated = statuses[id] else { return }
+        if updated.channelsProblem == .credentialsMissing { return }
+        if forceGuide || SourceRefreshPolicy.needsGuide(updated, now: now()) {
+            await refreshGuide(id, token: token)
+        }
+    }
+
+    private func refreshChannels(_ id: SourceID, token: UUID) async {
+        guard let secrets = try? await library.secrets(for: id), isLive(id, token),
+              let source = sources.first(where: { $0.id == id }),
+              let configuration = Self.configuration(for: source, secrets: secrets)
+        else {
+            if isLive(id, token) { setProblem(id) { $0.channelsProblem = .credentialsMissing } }
+            await persistIfLive(id, token)
+            return
+        }
+        do {
+            let load = try await loading.loadChannels(configuration, sourceID: id)
+            guard isLive(id, token) else { return }
+            try await commitChannels(id: id, load: load, token: token)
+        } catch {
+            guard isLive(id, token) else { return }
+            if let problem = Self.problem(from: error, fallback: .unreachable) {
+                setProblem(id) { $0.channelsProblem = problem }
+            }
+        }
+        await persistIfLive(id, token)
+    }
+
+    private func refreshGuide(_ id: SourceID, token: UUID) async {
+        do {
+            guard let secrets = try await library.secrets(for: id) else {
+                guard isLive(id, token) else { return }
+                setProblem(id) { $0.guideProblem = .credentialsMissing }
+                await persistIfLive(id, token)
+                return
+            }
+            let cache = try await library.cache(for: id)
+            let discovered = cache?.discoveredGuideURLs ?? []
+            let urls = GuideURLs.candidates(override: secrets.guideOverrideURL, discovered: discovered)
+            guard isLive(id, token) else { return }
+
+            guard !urls.isEmpty else {
+                // Nothing to download (an M3U without a guide address): not an error.
+                setProblem(id) {
+                    $0.guideProblem = nil
+                    $0.guideRefreshedAt = self.now()
+                }
+                await persistIfLive(id, token)
+                return
+            }
+
+            let load = try await loading.loadGuide(urls: urls, window: GuideWindow.around(now: now(), calendar: calendar))
+            guard isLive(id, token) else { return }
+            let relinked = GuideLinker.link(cache?.channels ?? [], to: load.guide.channels)
+            if let cache, !cache.channels.isEmpty {
+                try await library.saveChannels(relinked, discoveredGuideURLs: discovered, for: id)
+            }
+            try await library.saveGuide(channels: load.guide.channels, programmes: load.guide.programmes, for: id)
+            guard isLive(id, token) else { return }
+            let linked = relinked.count { $0.guideChannelID != nil }
+            let programmeCount = load.guide.programmes.count
+            let date = now()
+            setProblem(id) {
+                $0.programmeCount = programmeCount
+                $0.linkedChannelCount = linked
+                $0.guideRefreshedAt = date
+                $0.guideProblem = nil
+            }
+            bumpIfEnabled(id)
+        } catch {
+            guard isLive(id, token) else { return }
+            if let problem = Self.problem(from: error, fallback: .guideUnavailable) {
+                setProblem(id) { $0.guideProblem = problem }
+            }
+        }
+        await persistIfLive(id, token)
+    }
+
+    /// Links `load` against the cached guide channels, saves it, and updates the status. Throws on storage failure.
+    private func commitChannels(id: SourceID, load: ChannelLoad, token: UUID?) async throws {
+        let cache = try await library.cache(for: id)
+        let guideChannels = cache?.guideChannels ?? []
+        let linked = guideChannels.isEmpty ? load.channels : GuideLinker.link(load.channels, to: guideChannels)
+        try await library.saveChannels(linked, discoveredGuideURLs: load.guideURLs, for: id)
+        guard isLive(id, token) else { return }
+        let count = linked.count
+        let linkedCount = linked.count { $0.guideChannelID != nil }
+        let date = now()
+        setProblem(id) {
+            $0.channelCount = count
+            $0.linkedChannelCount = linkedCount
+            $0.channelsRefreshedAt = date
+            $0.accountExpiresAt = load.account?.expiresAt
+            $0.maxConnections = load.account?.maxConnections
+            $0.channelsProblem = nil
+        }
+        bumpIfEnabled(id)
+    }
+
+    private func setProblem(_ id: SourceID, _ change: (inout SourceStatus) -> Void) {
+        guard sources.contains(where: { $0.id == id }) else { return }
+        var status = statuses[id] ?? .empty
+        change(&status)
+        statuses[id] = status
+    }
+
+    private func bumpIfEnabled(_ id: SourceID) {
+        if sources.first(where: { $0.id == id })?.isEnabled == true { contentRevision += 1 }
+    }
+
+    private func validate(_ parsed: Parsed, sourceID: SourceID) async throws -> ChannelLoad {
+        do {
+            return try await loading.loadChannels(parsed.configuration, sourceID: sourceID)
+        } catch {
+            throw Self.problem(from: error, fallback: .unreachable) ?? CancellationError()
+        }
+    }
+
+    // MARK: Persistence
+
+    /// Serialized: each write waits for the previous one and saves the latest state.
+    private func persist() async -> Bool {
+        let previous = persistTask
+        let task = Task { () -> Bool in
+            _ = await previous?.value
+            return await self.writeLibrary()
+        }
+        persistTask = task
+        return await task.value
+    }
+
+    private func persistIfLive(_ id: SourceID, _ token: UUID) async {
+        guard isLive(id, token) else { return }
+        _ = await persist()
+    }
+
+    private func writeLibrary() async -> Bool {
+        do {
+            try await library.save(sources: sources, statuses: statuses)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    // MARK: Parsing
+
+    private struct Parsed {
+        var name: String
+        var kind: SourceKind
+        var server: URL?
+        var username: String?
+        var secrets: SourceSecrets
+
+        var configuration: SourceConfiguration {
+            let override = secrets.guideOverrideURL
+            switch kind {
+            case .m3u:
+                // `parse` guarantees these.
+                return .m3u(url: secrets.m3uURL ?? URL(fileURLWithPath: "/"), guideOverride: override)
+            case .xtream:
+                return .xtream(
+                    XtreamCredentials(
+                        server: server ?? URL(fileURLWithPath: "/"), username: username ?? "",
+                        password: secrets.xtreamPassword ?? ""),
+                    guideOverride: override)
+            }
+        }
+    }
+
+    private static func parse(_ draft: SourceDraft, existing: SourceSecrets?) throws -> Parsed {
+        var override: URL?
+        if !draft.guideOverride.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            guard let url = httpURL(draft.guideOverride) else { throw SourceProblem.invalidAddress }
+            override = url
+        }
+        let name = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch draft.kind {
+        case .m3u:
+            guard let url = httpURL(draft.m3uURL) else { throw SourceProblem.invalidAddress }
+            return Parsed(
+                name: name.isEmpty ? (url.host() ?? "Playlist") : name, kind: .m3u, server: nil, username: nil,
+                secrets: SourceSecrets(m3uURL: url, guideOverrideURL: override))
+        case .xtream:
+            let server = try XtreamServer.normalize(draft.xtreamServer)
+            let username = draft.xtreamUsername.trimmingCharacters(in: .whitespacesAndNewlines)
+            let password = draft.xtreamPassword.isEmpty ? existing?.xtreamPassword : draft.xtreamPassword
+            guard !username.isEmpty, let password, !password.isEmpty else { throw SourceProblem.credentialsMissing }
+            return Parsed(
+                name: name.isEmpty ? (server.host() ?? "Xtream") : name, kind: .xtream, server: server,
+                username: username, secrets: SourceSecrets(xtreamPassword: password, guideOverrideURL: override))
+        }
+    }
+
+    private static func httpURL(_ text: String) -> URL? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let host = url.host(), !host.isEmpty
+        else { return nil }
+        return url
+    }
+
+    private static func configuration(for source: Source, secrets: SourceSecrets?) -> SourceConfiguration? {
+        guard let secrets else { return nil }
+        switch source.kind {
+        case .m3u:
+            guard let url = secrets.m3uURL else { return nil }
+            return .m3u(url: url, guideOverride: secrets.guideOverrideURL)
+        case .xtream:
+            guard let server = source.xtreamServer, let username = source.xtreamUsername,
+                  let password = secrets.xtreamPassword
+            else { return nil }
+            return .xtream(
+                XtreamCredentials(server: server, username: username, password: password),
+                guideOverride: secrets.guideOverrideURL)
+        }
+    }
+
+    /// `nil` means cancellation: stop silently.
+    private static func problem(from error: any Error, fallback: SourceProblem) -> SourceProblem? {
+        if error is CancellationError { return nil }
+        return (error as? SourceProblem) ?? fallback
+    }
+}
