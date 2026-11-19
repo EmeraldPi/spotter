@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tv generator-info-name="hand-written">
+  <channel id="espn.us">
+    <display-name>ESPN</display-name>
+    <display-name>ESPN HD</display-name>
+    <icon src="http://logo.example.com/espn.png"/>
+  </channel>
+  <channel id="cnn.us">
+    <display-name>CNN</display-name>
+  </channel>
+  <programme start="20261118190000 +0000" stop="20261118220000 +0000" channel=" espn.us ">
+    <title lang="en">NBA: Lakers at Celtics</title>
+    <sub-title>Regular Season</sub-title>
+    <title lang="en">Ignored second title</title>
+    <desc lang="en">Lakers visit Boston. Tip-off at seven.</desc>
+    <category lang="en">Sports</category>
+    <category lang="en">Basketball</category>
+  </programme>
+  <programme start="20261118100000 +0000" stop="20261118130000 +0000" channel="espn.us">
+    <title>Ended Before Window</title>
+  </programme>
+  <programme start="20261120000000 +0000" stop="20261120010000 +0000" channel="cnn.us">
+    <title>Starts At Window End</title>
+  </programme>
+  <programme start="20261118133000 +0000" stop="20261118143000 +0000" channel="cnn.us">
+    <title>Overlaps Window Start</title>
+  </programme>
+  <programme start="20261119120000 +0000" channel="espn.us">
+    <title>No Stop</title>
+  </programme>
+</tv>

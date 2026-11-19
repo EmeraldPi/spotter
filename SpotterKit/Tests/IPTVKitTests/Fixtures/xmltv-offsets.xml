@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tv>
+  <channel id="a"><display-name>A</display-name></channel>
+  <programme start="20261118143000 -0500" stop="20261118153000 -0500" channel="a"><title>Minus Five</title></programme>
+  <programme start="20261118193000" stop="20261118203000" channel="a"><title>No Offset</title></programme>
+</tv>

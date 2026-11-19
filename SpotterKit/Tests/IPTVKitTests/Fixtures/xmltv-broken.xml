@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tv>
+  <channel id="a"><display-name>A</display-name></channel>
+  <programme start="20261118190000 +0000" stop="20261118200000 +0000" channel="a"><title>First</title></programme>
+  <programme start="20261118200000 +0000" stop="20261118210000 +0000" channel="a"><title>Second</title></programme>
+  <programme start="20261118210000 +0000" stop="2026111822

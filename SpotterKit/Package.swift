@@ -18,7 +18,7 @@ let package = Package(
         .target(name: "ESPNClient", dependencies: ["SpotterModels", "SpotterNetworking"]),
         .target(name: "SpotterFeed", dependencies: ["SpotterModels"]),
         .target(name: "Storage", dependencies: ["SpotterModels"]),
-        .target(name: "IPTVKit", dependencies: ["SpotterModels", "SpotterNetworking"]),
+        .target(name: "IPTVKit", dependencies: ["SpotterModels", "SpotterNetworking"], linkerSettings: [.linkedLibrary("z")]),
         .testTarget(name: "SpotterModelsTests", dependencies: ["SpotterModels"]),
         .testTarget(name: "SpotterNetworkingTests", dependencies: ["SpotterNetworking"]),
         .testTarget(name: "ESPNClientTests", dependencies: ["ESPNClient", "SpotterNetworking"], resources: [.copy("Fixtures")]),
