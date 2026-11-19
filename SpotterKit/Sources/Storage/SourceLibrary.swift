@@ -4,7 +4,7 @@ import SpotterModels
 /// Persists the sources list, per-source secrets, and each source's channel and guide caches.
 ///
 /// Channel URLs (and discovered guide URLs) can embed credentials, so they live only in the encrypted
-/// `channels.bin`. `sources.json` and `guide.json` never contain secrets.
+/// `channels.bin`; guide icon URLs can too, so the guide lives in the encrypted `guide.bin`. `sources.json` holds no secrets.
 public actor SourceLibrary {
     private struct SourcesFile: Codable, Sendable {
         struct StatusEntry: Codable, Sendable {
@@ -99,12 +99,20 @@ public actor SourceLibrary {
             try await encrypted.delete()
         }
 
-        var guideFile: GuideFile?
-        let plain = guideStore(for: id)
+        // Older builds wrote a plaintext `guide.json`; drop it rather than read icon URLs back from it.
+        let legacy = cacheRoot(id).appending(path: "guide.json")
         do {
-            guideFile = try await plain.load()
-        } catch is DecodingError {
-            try FileManager.default.removeItem(at: guideURL(for: id))
+            try FileManager.default.removeItem(at: legacy)
+        } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+            // Nothing to remove.
+        }
+
+        var guideFile: GuideFile?
+        let encryptedGuide = guideStore(for: id)
+        do {
+            guideFile = try await encryptedGuide.load()
+        } catch EncryptedFileStoreError.unreadable {
+            try await encryptedGuide.delete()
         }
 
         guard channelsFile != nil || guideFile != nil else { return nil }
@@ -181,12 +189,11 @@ public actor SourceLibrary {
         return try result.get()
     }
 
-    private func guideURL(for id: SourceID) -> URL {
-        cacheRoot(id).appending(path: "guide.json")
-    }
-
-    private func guideStore(for id: SourceID) -> JSONFileStore<GuideFile> {
-        JSONFileStore(fileURL: guideURL(for: id))
+    private func guideStore(for id: SourceID) -> EncryptedFileStore<GuideFile> {
+        let provider = keyProvider
+        return EncryptedFileStore(
+            fileURL: cacheRoot(id).appending(path: "guide.bin"),
+            keyProvider: { try await provider.key() })
     }
 
     private func channelsStore(for id: SourceID) -> EncryptedFileStore<ChannelsFile> {

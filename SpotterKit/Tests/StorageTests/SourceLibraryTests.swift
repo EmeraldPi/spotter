@@ -132,13 +132,43 @@ import Testing
         #expect(try await env.library.cache(for: id) == nil)
     }
 
+    @Test func guideIconURLsAreEncryptedAtRest() async throws {
+        let env = Env()
+        defer { env.cleanup() }
+        let id = SourceID.new()
+        let icon = URL(string: "http://host/icons/a.png?token=S3cretTok")!
+        let guide = [GuideChannel(id: "a", displayNames: ["A"], iconURL: icon)]
+        try await env.library.saveGuide(channels: guide, programmes: [], for: id)
+        let (scanned, leaks) = try Self.scan(env.root, for: "S3cretTok")
+        #expect(scanned >= 1)
+        #expect(leaks.isEmpty, "secret found in \(leaks)")
+        let cache = try #require(try await env.library.cache(for: id))
+        #expect(cache.guideChannels == guide)
+    }
+
+    @Test func legacyPlaintextGuideIsDeletedAndTreatedAsMissing() async throws {
+        let env = Env()
+        defer { env.cleanup() }
+        let id = SourceID.new()
+        let channels = [channel(id, "1", url: "http://h/1.ts")]
+        try await env.library.saveChannels(channels, discoveredGuideURLs: [], for: id)
+        let legacy = env.directory(id).appending(path: "guide.json")
+        try Data(#"{"guideChannels":[{"id":"a","displayNames":["A"],"iconURL":"http://h/i.png?token=S3cretTok"}],"programmes":[]}"#.utf8)
+            .write(to: legacy)
+        let cache = try #require(try await env.library.cache(for: id))
+        #expect(cache.channels == channels)
+        #expect(cache.guideChannels.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: legacy.path))
+        #expect(try Self.scan(env.root, for: "S3cretTok").leaks.isEmpty)
+    }
+
     @Test func corruptGuideFileIsDeletedAndTreatedAsMissing() async throws {
         let env = Env()
         defer { env.cleanup() }
         let id = SourceID.new()
         let channels = [channel(id, "1", url: "http://h/1.ts")]
         try await env.library.saveChannels(channels, discoveredGuideURLs: [], for: id)
-        let file = env.directory(id).appending(path: "guide.json")
+        let file = env.directory(id).appending(path: "guide.bin")
         try Data("{not json".utf8).write(to: file)
         let cache = try #require(try await env.library.cache(for: id))
         #expect(cache.channels == channels)
