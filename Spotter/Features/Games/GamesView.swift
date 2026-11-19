@@ -8,8 +8,8 @@ struct GamesView: View {
     @State private var day: ScheduleDay
     @State private var filter = FeedFilter()
 
-    init(initialDay: ScheduleDay = .today) {
-        _day = State(initialValue: initialDay)
+    init(initialDay: ScheduleDay? = nil) {
+        _day = State(initialValue: initialDay ?? InitialDayArgument.value ?? .today)
     }
 
     var body: some View {
@@ -50,6 +50,7 @@ struct GamesView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     DayPicker(selection: $day)
                 }
+                .sharedBackgroundVisibility(.hidden)
             }
             .refreshable { await scheduleStore.refresh() }
             .navigationDestination(for: GameRoute.self) { route in
