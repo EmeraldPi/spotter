@@ -1,7 +1,9 @@
 #if DEBUG
 import Foundation
 import ESPNClient
+import IPTVKit
 import SpotterModels
+import Storage
 
 /// Games decoded from bundled ESPN fixtures, re-dated around "now" so previews always show today's/tomorrow's slate.
 enum PreviewData {
@@ -33,6 +35,45 @@ enum PreviewData {
         PreferencesStore(previewPreferences: prefs)
     }
 
+    @MainActor static func sourcesStore(
+        sources: [Source] = [], statuses: [SourceID: SourceStatus] = [:], refreshing: Set<SourceID> = []
+    ) -> SourcesStore {
+        let root = URL.temporaryDirectory.appending(path: "SpotterPreview-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let library = SourceLibrary(
+            secrets: InMemorySecretStore(),
+            sourcesFile: root.appending(path: "sources.json"),
+            cacheRoot: { id in root.appending(path: id.rawValue.uuidString, directoryHint: .isDirectory) })
+        let store = SourcesStore(library: library, loading: PreviewSourceLoading())
+        store.seedForPreview(sources: sources, statuses: statuses, refreshing: refreshing)
+        return store
+    }
+
+    /// Several sources: healthy Xtream, M3U with a guide problem, one refreshing, one off, one failing.
+    static let sampleSources: (sources: [Source], statuses: [SourceID: SourceStatus], refreshing: Set<SourceID>) = {
+        let now = Date.now
+        let xtream = Source(
+            id: .new(), name: "Home Xtream", kind: .xtream, xtreamServer: URL(string: "http://example.com:8080"),
+            xtreamUsername: "user", addedAt: now)
+        let m3u = Source(id: .new(), name: "Sports Playlist", kind: .m3u, addedAt: now)
+        let loading = Source(id: .new(), name: "New Provider", kind: .m3u, addedAt: now)
+        let off = Source(id: .new(), name: "Backup", kind: .m3u, isEnabled: false, addedAt: now)
+        let broken = Source(id: .new(), name: "Old Xtream", kind: .xtream, xtreamServer: URL(string: "http://old.example.com"), xtreamUsername: "me", addedAt: now)
+        let statuses: [SourceID: SourceStatus] = [
+            xtream.id: SourceStatus(
+                channelCount: 1234, linkedChannelCount: 900, programmeCount: 5000,
+                channelsRefreshedAt: now.addingTimeInterval(-3600), guideRefreshedAt: now.addingTimeInterval(-3600),
+                accountExpiresAt: now.addingTimeInterval(86400 * 40), maxConnections: 2),
+            m3u.id: SourceStatus(
+                channelCount: 312, channelsRefreshedAt: now.addingTimeInterval(-7200),
+                guideRefreshedAt: now.addingTimeInterval(-7200), guideProblem: .guideUnavailable),
+            loading.id: .empty,
+            off.id: SourceStatus(channelCount: 80, channelsRefreshedAt: now.addingTimeInterval(-86400 * 3)),
+            broken.id: SourceStatus(
+                channelCount: 50, channelsRefreshedAt: now.addingTimeInterval(-86400), channelsProblem: .unauthorized),
+        ]
+        return ([xtream, m3u, loading, off, broken], statuses, [loading.id])
+    }()
+
     private static func decode(_ name: String) -> [Game] {
         guard let url = Bundle.main.url(forResource: name, withExtension: "json"),
             let data = try? Data(contentsOf: url),
@@ -55,6 +96,16 @@ private extension Game {
         return Game(
             id: id, league: league, startDate: date, name: name, shortName: shortName, status: status,
             away: scored(away, live?.0), home: scored(home, live?.1), broadcasts: broadcasts)
+    }
+}
+
+private struct PreviewSourceLoading: SourceLoading {
+    func loadChannels(_ configuration: SourceConfiguration, sourceID: SourceID) async throws -> ChannelLoad {
+        throw SourceProblem.unreachable
+    }
+
+    func loadGuide(urls: [URL], window: GuideWindow) async throws -> GuideLoad {
+        throw SourceProblem.guideUnavailable
     }
 }
 #endif

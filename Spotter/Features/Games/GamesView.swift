@@ -4,6 +4,7 @@ import SpotterFeed
 struct GamesView: View {
     @Environment(ScheduleStore.self) private var scheduleStore
     @Environment(PreferencesStore.self) private var preferencesStore
+    @Environment(SourcesStore.self) private var sourcesStore
 
     @State private var day: ScheduleDay
     @State private var filter = FeedFilter()
@@ -28,8 +29,10 @@ struct GamesView: View {
                             .foregroundStyle(.secondary)
                             .padding(.horizontal)
                     }
-                    SourcesBanner()
-                        .padding(.horizontal)
+                    if !sourcesStore.hasSources {
+                        SourcesBanner()
+                            .padding(.horizontal)
+                    }
                     if feed.isEmpty {
                         GamesEmptyState(day: day, filter: $filter, isLoading: scheduleStore.lastFullFetch == nil && scheduleStore.isRefreshing)
                             .padding(.horizontal)
@@ -76,6 +79,7 @@ struct GamesView: View {
     GamesView()
         .environment(PreviewData.scheduleStore())
         .environment(PreviewData.preferencesStore(PreviewData.preferences))
+        .environment(PreviewData.sourcesStore())
         .preferredColorScheme(.dark)
 }
 
@@ -83,6 +87,7 @@ struct GamesView: View {
     GamesView(initialDay: .tomorrow)
         .environment(PreviewData.scheduleStore())
         .environment(PreviewData.preferencesStore(PreviewData.preferences))
+        .environment(PreviewData.sourcesStore())
         .preferredColorScheme(.dark)
 }
 
@@ -90,6 +95,7 @@ struct GamesView: View {
     GamesView()
         .environment(ScheduleStore(previewGames: []))
         .environment(PreviewData.preferencesStore())
+        .environment(PreviewData.sourcesStore())
         .preferredColorScheme(.dark)
 }
 #endif

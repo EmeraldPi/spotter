@@ -547,3 +547,14 @@ final class SourcesStore {
         return (error as? SourceProblem) ?? fallback
     }
 }
+
+#if DEBUG
+extension SourcesStore {
+    /// Previews only: shows state without touching disk or network.
+    func seedForPreview(sources: [Source], statuses: [SourceID: SourceStatus], refreshing: Set<SourceID>) {
+        self.sources = sources
+        self.statuses = statuses
+        self.refreshing = refreshing
+    }
+}
+#endif

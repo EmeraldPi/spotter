@@ -13,7 +13,7 @@ struct RootTabView: View {
                 MultiviewPlaceholderView()
             }
             Tab("Sources", systemImage: "antenna.radiowaves.left.and.right", value: AppTab.sources) {
-                SourcesPlaceholderView()
+                SourcesView()
             }
             Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
                 SettingsPlaceholderView()
