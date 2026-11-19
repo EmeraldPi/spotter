@@ -12,7 +12,11 @@ struct FlexibleString: Decodable {
         } else if let int = try? container.decode(Int.self) {
             value = String(int)
         } else if let double = try? container.decode(Double.self) {
-            value = double.rounded() == double ? String(Int(double)) : String(double)
+            if let exact = Int(exactly: double) {
+                value = String(exact)
+            } else {
+                value = double.isFinite ? String(double) : nil
+            }
         } else {
             value = nil
         }

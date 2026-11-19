@@ -7,7 +7,10 @@ import Storage
 final class PreferencesStore {
     private(set) var preferences = Preferences()
 
+    private(set) var saveProblem: String?
+
     @ObservationIgnored private let store: JSONFileStore<Preferences>
+    @ObservationIgnored private var saveTask: Task<Void, Never>?
 
     init(store: JSONFileStore<Preferences> = JSONFileStore(fileURL: StorageLocation.preferencesFile)) {
         self.store = store
@@ -37,9 +40,21 @@ final class PreferencesStore {
         save()
     }
 
+    /// Serialized saves: each task waits for the previous one, then writes the *latest* preferences,
+    /// so the last mutation always wins on disk.
     private func save() {
-        let snapshot = preferences
         let store = store
-        Task { try? await store.save(snapshot) }
+        let previous = saveTask
+        saveTask = Task { [weak self] in
+            await previous?.value
+            guard let self else { return }
+            let snapshot = self.preferences
+            do {
+                try await store.save(snapshot)
+                self.saveProblem = nil
+            } catch {
+                self.saveProblem = "Couldn't save your preferences."
+            }
+        }
     }
 }

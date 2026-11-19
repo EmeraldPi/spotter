@@ -7,11 +7,8 @@ enum ESPNDateParser {
         if let range = text.range(of: #"T\d{2}:\d{2}(?=Z|[+-]\d{2}:?\d{2}$|$)"#, options: .regularExpression) {
             text.insert(contentsOf: ":00", at: range.upperBound)
         }
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        if let date = plain.date(from: text) { return date }
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return fractional.date(from: text)
+        if let date = try? Date(text, strategy: .iso8601) { return date }
+        let fractional = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        return try? Date(text, strategy: fractional)
     }
 }

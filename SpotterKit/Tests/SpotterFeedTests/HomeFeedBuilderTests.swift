@@ -43,6 +43,16 @@ struct HomeFeedBuilderTests {
         #expect(build(few, prefs: prefs).featured.map(\.id) == ["L1", "L2", "F1", "F2", "F3"])
     }
 
+    @Test func liveFavoriteSortsBeforeEarlierLiveNonFavorite() {
+        let lg = makeLeague("nba")
+        let prefs = Preferences(favoriteTeams: [favorite(lg, "fav")])
+        let games = [
+            makeGame(id: "early", league: lg, start: now, state: .live),
+            makeGame(id: "favLive", league: lg, start: now.addingTimeInterval(600), state: .live, home: "fav"),
+        ]
+        #expect(build(games, prefs: prefs).featured.map(\.id) == ["favLive", "early"])
+    }
+
     @Test func favoriteInHiddenLeagueStillFeaturedButRowHidden() {
         let lg = makeLeague("nba")
         let g = makeGame(id: "1", league: lg, home: "fav")

@@ -55,20 +55,13 @@ final class ScheduleStore {
         let now = Date()
         let result = await client.fetch(LeagueCatalog.defaultQueries, now: now, calendar: .current)
 
-        if result.isCompleteFailure {
-            if let lastFullFetch {
-                let relative = lastFullFetch.formatted(.relative(presentation: .named))
-                refreshProblem = "Couldn't reach ESPN. Showing schedule from \(relative)."
-            } else {
-                refreshProblem = "Couldn't reach ESPN."
-            }
-            return
-        }
+        let outcome = ScheduleRefreshOutcome.apply(result: result, cached: games, lastFullFetch: lastFullFetch, now: now)
+        refreshProblem = outcome.problem
+        guard !result.isCompleteFailure else { return }
 
-        games = ScheduleMerge.mergingPartialResult(cached: games, result: result)
-        lastFullFetch = now
+        games = outcome.games
+        lastFullFetch = outcome.lastFullFetch
         fullRefreshGeneration += 1
-        refreshProblem = result.failedQueries.isEmpty ? nil : "Some leagues couldn't load."
         await saveSnapshot()
     }
 
