@@ -1,7 +1,7 @@
 import SwiftUI
 import SpotterModels
 
-/// Shows how many of the user's streams match a game. Hidden when there are no sources,
+/// Shows how many of the user's streams match a game. Hidden when no source is enabled,
 /// while matching is pending, for final games, and when the count is zero.
 struct StreamCountLabel: View {
     enum Style { case hero, compact }
@@ -24,8 +24,8 @@ struct StreamCountLabel: View {
     }
 
     /// Pure visibility rule: the count to show, or nil when it should be hidden.
-    static func visibleCount(hasSources: Bool, isPending: Bool, state: GameState, count: Int) -> Int? {
-        guard hasSources, !isPending, state != .final, count > 0 else { return nil }
+    static func visibleCount(hasEnabledSources: Bool, isPending: Bool, state: GameState, count: Int) -> Int? {
+        guard hasEnabledSources, !isPending, state != .final, count > 0 else { return nil }
         return count
     }
 
@@ -34,7 +34,7 @@ struct StreamCountLabel: View {
         for game: Game, matchStore: MatchStore, sourcesStore: SourcesStore
     ) -> Int? {
         visibleCount(
-            hasSources: sourcesStore.hasSources,
+            hasEnabledSources: sourcesStore.hasEnabledSources,
             isPending: matchStore.isPending(gameID: game.id, currentContentRevision: sourcesStore.contentRevision),
             state: game.status.state,
             count: matchStore.matches(for: game.id)?.streamCount ?? 0)

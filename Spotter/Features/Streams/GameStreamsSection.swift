@@ -13,6 +13,7 @@ struct GameStreamsSection: View {
         let matches = matchStore.matches(for: game.id)
         let status = StreamsStatus.resolve(
             hasSources: sourcesStore.hasSources,
+            hasEnabledSources: sourcesStore.hasEnabledSources,
             isPending: matchStore.isPending(gameID: game.id, currentContentRevision: sourcesStore.contentRevision),
             matches: matches)
 

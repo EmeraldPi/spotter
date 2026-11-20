@@ -1,0 +1,62 @@
+import Foundation
+import SpotterNetworking
+import UIKit
+
+/// Loads channel logos named by the user's playlists through Spotter's private loader
+/// (no URLCache, no cookies) and keeps them in memory only. Failures are remembered for the session.
+actor ChannelLogoCache {
+    static let maxBytes = 1_048_576
+    static let maxEntries = 300
+
+    private let loader: any HTTPDataLoading
+    private var images: [URL: UIImage] = [:]
+    private var order: [URL] = []
+    private var failed: Set<URL> = []
+    private var inFlight: [URL: Task<UIImage?, Never>] = [:]
+
+    init(loader: any HTTPDataLoading = URLSessionLoader()) {
+        self.loader = loader
+    }
+
+    func image(for url: URL) async -> UIImage? {
+        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return nil }
+        if let cached = images[url] { return cached }
+        if failed.contains(url) { return nil }
+        if let task = inFlight[url] { return await task.value }
+
+        let loader = loader
+        let task = Task { await Self.load(url, with: loader) }
+        inFlight[url] = task
+        let result = await task.value
+        inFlight[url] = nil
+        if let result {
+            store(result, for: url)
+        } else if !Task.isCancelled {
+            failed.insert(url)
+        }
+        return result
+    }
+
+    private func store(_ image: UIImage, for url: URL) {
+        if images.updateValue(image, forKey: url) == nil { order.append(url) }
+        while order.count > Self.maxEntries {
+            images[order.removeFirst()] = nil
+        }
+    }
+
+    private static func load(_ url: URL, with loader: any HTTPDataLoading) async -> UIImage? {
+        guard let (data, response) = try? await loader.data(for: .spotter(url, timeout: 15)),
+              (200..<300).contains(response.statusCode), data.count <= maxBytes
+        else { return nil }
+        if let mime = response.mimeType?.lowercased(), !mime.hasPrefix("image/"), !mime.hasPrefix("application/octet") {
+            return nil
+        }
+        return UIImage(data: data)
+    }
+}
+
+import SwiftUI
+
+extension EnvironmentValues {
+    @Entry var channelLogoCache = ChannelLogoCache()
+}

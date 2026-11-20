@@ -10,6 +10,8 @@ struct StreamsStatusView: View {
         switch status {
         case .noSources:
             SourcesBanner()
+        case .noEnabledSources:
+            SourcesBanner(text: "Turn on an IPTV source to find streams")
         case .pending:
             ProgressView("Finding streams…")
                 .frame(maxWidth: .infinity)

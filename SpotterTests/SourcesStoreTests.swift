@@ -82,6 +82,16 @@ struct SourcesStoreTests {
         await env.store.waitForRefresh(id)
     }
 
+    @Test func hasEnabledSourcesIgnoresDisabledSources() async throws {
+        let env = makeEnv()
+        #expect(!env.store.hasEnabledSources)
+        let id = try await addAndSettle(env)
+        #expect(env.store.hasEnabledSources)
+        await env.store.setEnabled(false, id: id)
+        #expect(env.store.hasSources)
+        #expect(!env.store.hasEnabledSources)
+    }
+
     @Test func addRejectedThrowsAndSavesNothing() async throws {
         let env = makeEnv(loading: StubSourceLoading(channels: { _, _ in throw SourceProblem.unauthorized }))
         await #expect(throws: SourceProblem.unauthorized) { try await env.store.add(xtreamDraft) }

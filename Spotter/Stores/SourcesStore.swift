@@ -20,6 +20,7 @@ final class SourcesStore {
     private(set) var hasLoaded = false
 
     var hasSources: Bool { !sources.isEmpty }
+    var hasEnabledSources: Bool { sources.contains(where: \.isEnabled) }
 
     /// Set until next launch when an unreadable sources file couldn't be moved aside: nothing may be written.
     @ObservationIgnored private var isReadOnly = false

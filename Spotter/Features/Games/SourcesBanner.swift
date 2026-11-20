@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct SourcesBanner: View {
+    var text: LocalizedStringKey = "Add an IPTV source to find streams"
     @Environment(\.openTab) private var openTab
 
     var body: some View {
@@ -9,7 +10,7 @@ struct SourcesBanner: View {
         } label: {
             HStack {
                 Image(systemName: "antenna.radiowaves.left.and.right")
-                Text("Add an IPTV source to find streams")
+                Text(text)
                     .multilineTextAlignment(.leading)
                 Spacer()
                 Image(systemName: "chevron.right")

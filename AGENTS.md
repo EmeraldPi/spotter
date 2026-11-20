@@ -28,7 +28,7 @@ Update this table (and the plan checkboxes) as tasks land. Record notable decisi
 
 1. **No Rivulet code.** Rivulet (`github.com/l984-451/Rivulet`) is PolyForm Noncommercial; Spotter is GPL-3.0. You may *read* Rivulet to understand an approach. Never copy, paste, or closely paraphrase its code, and never open it side by side while writing the equivalent file. Write from the spec and Apple/AetherEngine docs.
 2. **AetherEngine from its docs only.** Integrate from `docs/api.md` in the AetherEngine repo. Do not copy its `Examples/`. Product `AetherEngine` only; no `AetherEngineSMB`; no optional traits. Keep FFmpeg frameworks dynamically linked. If you ever patch the engine, those changes must be published under LGPL.
-3. **No data leaves the device** except requests to ESPN, the user's IPTV/EPG servers, and ESPN logo URLs. No analytics, no crash SDKs, no backend.
+3. **No data leaves the device** except requests to ESPN, the user's IPTV/EPG servers, ESPN logo URLs, and channel logo URLs listed in the user's playlists (loaded through the private no-cache loader, memory-only). No analytics, no crash SDKs, no backend.
 4. **Secrets in Keychain only** (Xtream passwords, credential-bearing URLs). Never log them; redact in errors.
 5. **No new third-party dependencies** without asking the project owner.
 6. **Out of scope forever:** Xtream VOD/series, DVR/recording/catch-up, full EPG grid guide. Don't add hooks for them.
@@ -103,6 +103,7 @@ Relevant skills for this project: `swiftui-patterns`, `swiftui-liquid-glass`, `s
 - 2026-11-20 — Phase 3 matching keys: a network key is an alias key from `SpotterKit/Sources/Matching/Resources/network-aliases.json`, else `name:<normalized broadcast name>`. Regional networks are deliberately not in the table. Guide programmes are keyed per source `(sourceID, guideChannelID)`; a dangling guide ID is treated as unlinked (GuideIndex).
 - 2026-11-20 — Phase 3 scoring: broadcast 100/90/80/70. Guide/name base 100, −20 abbreviation-only, +15 supporting league/sport word, guide +10 live, −60 replay words, time penalty −min(30, Δmin/8) (MMA/tennis Δ measured outside [start, start+3h]). College teams are never matched by bare mascot; soccer never by mascot.
 - 2026-11-20 — Phase 3 lifecycle: exclusions are pruned after 7 days; rematch on games/content/override change and every 5 minutes; a populated stream list stays visible during a rematch. Demo mode loads ESPN logos but makes no schedule/IPTV requests.
+- 2026-11-20 — Channel logos (owner choice): any `tvg-logo` URL a playlist lists may load, but only through `ChannelLogoCache` (private `URLSessionLoader`: ephemeral, no URLCache/cookies; memory-only, ≤ 300 entries, ≤ 1 MB, http/https only, failures remembered per session). Never `AsyncImage` for channel logos.
 
 ## Gotchas
 

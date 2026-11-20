@@ -1,3 +1,6 @@
+/// One channel matched to a game. `kind`, `network` and `programme` are the match reasons
+/// (the design spec's `reasons`): which list matched, via which broadcast network, or via which guide programme.
+/// There are no other reasons.
 public struct StreamMatch: Identifiable, Sendable, Hashable {
     public var id: ChannelID { channel.id }
     public let channel: Channel

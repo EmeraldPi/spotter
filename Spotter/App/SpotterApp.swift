@@ -7,6 +7,7 @@ struct SpotterApp: App {
     @State private var preferencesStore: PreferencesStore
     @State private var matchStore: MatchStore
     @State private var sourcesStore: SourcesStore
+    @State private var channelLogoCache = ChannelLogoCache()
     private let isDemo: Bool
     @Environment(\.scenePhase) private var scenePhase
 
@@ -39,6 +40,7 @@ struct SpotterApp: App {
                 .environment(preferencesStore)
                 .environment(sourcesStore)
                 .environment(matchStore)
+                .environment(\.channelLogoCache, channelLogoCache)
                 .task {
                     // Demo content stays exactly as seeded: no loading, no network.
                     guard !isDemo else { return }
