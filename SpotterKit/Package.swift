@@ -11,6 +11,7 @@ let package = Package(
         .library(name: "SpotterFeed", targets: ["SpotterFeed"]),
         .library(name: "Storage", targets: ["Storage"]),
         .library(name: "IPTVKit", targets: ["IPTVKit"]),
+        .library(name: "Matching", targets: ["Matching"]),
     ],
     targets: [
         .target(name: "SpotterModels"),
@@ -19,12 +20,14 @@ let package = Package(
         .target(name: "SpotterFeed", dependencies: ["SpotterModels"]),
         .target(name: "Storage", dependencies: ["SpotterModels"]),
         .target(name: "IPTVKit", dependencies: ["SpotterModels", "SpotterNetworking"], linkerSettings: [.linkedLibrary("z")]),
+        .target(name: "Matching", dependencies: ["SpotterModels", "IPTVKit"]),
         .testTarget(name: "SpotterModelsTests", dependencies: ["SpotterModels"]),
         .testTarget(name: "SpotterNetworkingTests", dependencies: ["SpotterNetworking"]),
         .testTarget(name: "ESPNClientTests", dependencies: ["ESPNClient", "SpotterNetworking"], resources: [.copy("Fixtures")]),
         .testTarget(name: "SpotterFeedTests", dependencies: ["SpotterFeed", "SpotterModels"]),
         .testTarget(name: "StorageTests", dependencies: ["Storage", "SpotterModels"]),
         .testTarget(name: "IPTVKitTests", dependencies: ["IPTVKit", "SpotterModels"], resources: [.copy("Fixtures")]),
+        .testTarget(name: "MatchingTests", dependencies: ["Matching", "SpotterModels"]),
     ],
     swiftLanguageModes: [.v6]
 )
