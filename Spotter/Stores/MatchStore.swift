@@ -81,7 +81,7 @@ final class MatchStore {
             isMatching = false
             return
         }
-        results = matched
+        if matched != results { results = matched }
         matchedContentRevision = contentRevision
         isMatching = false
     }

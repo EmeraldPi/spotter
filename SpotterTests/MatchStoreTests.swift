@@ -1,5 +1,6 @@
 import Foundation
 import Matching
+import Observation
 import SpotterModels
 import Storage
 import Testing
@@ -49,6 +50,21 @@ struct MatchStoreTests {
     private let espn = NetworkRef(key: "espn", displayName: "ESPN")
 
     // MARK: Matching
+
+    @Test func unchangedRematchDoesNotReplaceResults() async {
+        let (store, _) = makeStore()
+        let content = content()
+        await store.update(games: games, contentRevision: 1, loadContent: { content })
+        let flag = CallCounter()
+        withObservationTracking { _ = store.results } onChange: { MainActor.assumeIsolated { flag.bump() } }
+        await store.update(games: games, contentRevision: 1, loadContent: { content })
+        #expect(flag.value == 0)
+
+        let changed = CallCounter()
+        withObservationTracking { _ = store.results } onChange: { MainActor.assumeIsolated { changed.bump() } }
+        await store.update(games: Array(games.dropFirst()), contentRevision: 1, loadContent: { content })
+        #expect(changed.value == 1)
+    }
 
     @Test func updateProducesResults() async {
         let (store, _) = makeStore()

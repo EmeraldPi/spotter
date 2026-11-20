@@ -23,14 +23,21 @@ struct StreamCountLabel: View {
         }
     }
 
+    /// Pure visibility rule: the count to show, or nil when it should be hidden.
+    static func visibleCount(hasSources: Bool, isPending: Bool, state: GameState, count: Int) -> Int? {
+        guard hasSources, !isPending, state != .final, count > 0 else { return nil }
+        return count
+    }
+
     /// Count to show on the card, or nil when it should be hidden.
     static func visibleCount(
         for game: Game, matchStore: MatchStore, sourcesStore: SourcesStore
     ) -> Int? {
-        guard sourcesStore.hasSources, game.status.state != .final else { return nil }
-        guard !matchStore.isPending(gameID: game.id, currentContentRevision: sourcesStore.contentRevision) else { return nil }
-        let count = matchStore.matches(for: game.id)?.streamCount ?? 0
-        return count > 0 ? count : nil
+        visibleCount(
+            hasSources: sourcesStore.hasSources,
+            isPending: matchStore.isPending(gameID: game.id, currentContentRevision: sourcesStore.contentRevision),
+            state: game.status.state,
+            count: matchStore.matches(for: game.id)?.streamCount ?? 0)
     }
 
     static func text(count: Int) -> String? {
