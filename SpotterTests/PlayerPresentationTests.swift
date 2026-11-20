@@ -94,3 +94,26 @@ import Testing
         #expect(env.hub.liveCount == 1)
     }
 }
+
+@MainActor
+@Suite struct PlayerPresentationBindingTests {
+    typealias F = PlaybackAppFixtures
+
+    @Test func inFlightDismissalOfAcannotCloseReplacementB() async {
+        let env = PlaybackEnv(); env.ready()
+        await env.coordinator.play(F.request("a"))
+        await settle()
+        let a = env.coordinator.singlePlayer!
+        let bindingForA = PlayerPresentation.binding(coordinator: env.coordinator)
+        #expect(bindingForA.wrappedValue === a)
+        await env.coordinator.play(F.request("b"))
+        await settle()
+        let b = env.coordinator.singlePlayer!
+        bindingForA.wrappedValue = nil  // A's dismissal arrives after B replaced it
+        #expect(env.coordinator.singlePlayer === b)
+        #expect(env.hub.liveCount == 1)
+        PlayerPresentation.binding(coordinator: env.coordinator).wrappedValue = nil  // B's own dismissal closes B
+        #expect(env.coordinator.singlePlayer == nil)
+        #expect(env.hub.liveCount == 0)
+    }
+}

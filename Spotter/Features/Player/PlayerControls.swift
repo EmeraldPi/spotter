@@ -13,18 +13,18 @@ struct PlayerControls: View {
     var body: some View {
         VStack {
             HStack(spacing: 12) {
-                ControlButton(title: "Close player", systemImage: "xmark", action: onClose)
+                PlayerControlButton(title: "Close player", systemImage: "xmark", action: onClose)
                 Text(controller.currentCandidate.channel.name)
                     .font(.headline)
                     .lineLimit(1)
                     .foregroundStyle(.white)
                 Spacer()
-                ControlButton(title: "Stream information", systemImage: "info.circle") { showsInfo = true }
-                ControlButton(title: "Add to Multiview", systemImage: "plus.rectangle.on.rectangle", action: onAdd)
+                PlayerControlButton(title: "Stream information", systemImage: "info.circle") { showsInfo = true }
+                PlayerControlButton(title: "Add to Multiview", systemImage: "plus.rectangle.on.rectangle", action: onAdd)
             }
             Spacer()
             HStack(spacing: 16) {
-                ControlButton(
+                PlayerControlButton(
                     title: controller.wantsToPlay ? "Pause" : "Play",
                     systemImage: controller.wantsToPlay ? "pause.fill" : "play.fill",
                     value: controller.wantsToPlay ? "Playing" : "Paused"
@@ -33,7 +33,7 @@ struct PlayerControls: View {
                     let play = !controller.wantsToPlay
                     Task { await coordinator.setPlaying(singleID: id, playing: play) }
                 }
-                ControlButton(
+                PlayerControlButton(
                     title: controller.isMuted ? "Unmute" : "Mute",
                     systemImage: controller.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
                     value: controller.isMuted ? "Muted" : "Sound on"
@@ -44,24 +44,5 @@ struct PlayerControls: View {
         }
         .padding()
         .sheet(isPresented: $showsInfo) { StreamInfoView(candidate: controller.currentCandidate) }
-    }
-}
-
-private struct ControlButton: View {
-    let title: String
-    let systemImage: String
-    var value: String?
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.title3)
-                .frame(minWidth: 44, minHeight: 44)
-        }
-        .buttonStyle(.glass)
-        .buttonBorderShape(.circle)
-        .accessibilityLabel(title)
-        .accessibilityValue(value ?? "")
     }
 }

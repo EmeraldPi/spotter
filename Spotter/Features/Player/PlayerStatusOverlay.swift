@@ -17,7 +17,7 @@ struct PlayerStatusOverlay: View {
             case .reconnecting:
                 ProgressView(controller.recoveryMessage ?? "Reconnecting…")
             case .failed:
-                failure
+                PlayerFailureView(controller: controller)
             case .ended:
                 Text("This stream has ended.").font(.headline)
             case .idle, .playing, .paused:
@@ -36,29 +36,5 @@ struct PlayerStatusOverlay: View {
         .multilineTextAlignment(.center)
         .padding()
         .accessibilityElement(children: .contain)
-    }
-
-    @ViewBuilder
-    private var failure: some View {
-        VStack(spacing: 12) {
-            Text(controller.problem?.message ?? PlaybackProblem.unsupported.message)
-                .font(.headline)
-            HStack(spacing: 12) {
-                if controller.canStartCurrentCandidate {
-                    Button("Retry", systemImage: "arrow.clockwise") {
-                        let id = controller.id
-                        Task { await coordinator.retry(singleID: id) }
-                    }
-                }
-                if controller.hasNextStream {
-                    Button("Try next stream", systemImage: "forward.end") {
-                        let id = controller.id
-                        Task { await coordinator.tryNext(singleID: id) }
-                    }
-                }
-            }
-            .buttonStyle(.glass)
-            .controlSize(.large)
-        }
     }
 }

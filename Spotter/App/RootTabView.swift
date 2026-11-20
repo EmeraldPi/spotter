@@ -45,7 +45,7 @@ struct RootTabView: View {
             coordinator.acknowledgeMultiviewNavigation(id: id)
             applyPlaybackContext()
         }
-        .fullScreenCover(item: presentedPlayer) { controller in
+        .fullScreenCover(item: PlayerPresentation.binding(coordinator: coordinator)) { controller in
             // `.id` keeps a replacing player (B) from reusing A's view state.
             PlayerView(controller: controller).id(controller.id)
         }
@@ -63,16 +63,6 @@ struct RootTabView: View {
             }
         }
         #endif
-    }
-
-    /// The coordinator owns the player; interactive dismissal is a token-checked close of the presented ID.
-    private var presentedPlayer: Binding<PlaybackController?> {
-        Binding(
-            get: { coordinator.singlePlayer },
-            set: { newValue in
-                guard newValue == nil, let current = coordinator.singlePlayer else { return }
-                coordinator.closeSingle(id: current.id)
-            })
     }
 
     #if DEBUG
