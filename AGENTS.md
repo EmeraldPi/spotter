@@ -22,7 +22,7 @@ A free, open-source iPhone/iPad app (tvOS later) that lists sports games on **to
 | 6 Hardening + release readiness | to be written at start of phase | — |
 | 7 tvOS | needs its own design pass | — |
 
-**Next up (before Phase 4):** playlist loading progress — approved design `docs/superpowers/specs/2026-11-20-playlist-progress-design.md`, plan `docs/superpowers/plans/2026-11-20-playlist-progress.md` (awaiting owner approval). Carry into its plan: `SpotterNetworkingTests/HangingProtocol.stopped` is read/written without synchronization (test-only race).
+**Next up (before Phase 4):** playlist loading progress — approved design `docs/superpowers/specs/2026-11-20-playlist-progress-design.md`, plan `docs/superpowers/plans/2026-11-20-playlist-progress.md` (in progress). Carry into its plan: `SpotterNetworkingTests/HangingProtocol.stopped` is read/written without synchronization (test-only race).
 
 Update this table (and the plan checkboxes) as tasks land. Record notable decisions and gotchas in **Decision log** / **Gotchas** below in the same commit that introduces them.
 
