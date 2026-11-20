@@ -61,23 +61,61 @@ public struct GuideIndex: Sendable {
         return MatchText.tokens(text) + programme.categories.flatMap(MatchText.tokens)
     }
 
+    /// First position in `list` whose programme starts at or after `lower`.
+    private func lowerBound(_ list: [UInt32], _ lower: TimeInterval) -> Int {
+        var low = 0
+        var high = list.count
+        while low < high {
+            let mid = (low + high) / 2
+            if starts[Int(list[mid])] < lower { low = mid + 1 } else { high = mid }
+        }
+        return low
+    }
+
+    /// Upper bound on the number of in-window hits for `tokens` (a programme with several tokens counts once per
+    /// token). O(tokens × log n).
+    func windowCount(for tokens: Set<String>, from lower: TimeInterval, through upper: TimeInterval) -> Int {
+        var total = 0
+        for token in tokens {
+            guard let list = postings[token] else { continue }
+            var low = lowerBound(list, lower)
+            var high = list.count
+            let first = low
+            while low < high {
+                let mid = (low + high) / 2
+                if starts[Int(list[mid])] <= upper { low = mid + 1 } else { high = mid }
+            }
+            total += low - first
+        }
+        return total
+    }
+
     /// Refs of programmes carrying any of `tokens` whose start lies in `[lower, upper]`.
     func refs(for tokens: Set<String>, from lower: TimeInterval, through upper: TimeInterval) -> Set<UInt32> {
         var result = Set<UInt32>()
         for token in tokens {
             guard let list = postings[token] else { continue }
-            var low = 0
-            var high = list.count
-            while low < high {
-                let mid = (low + high) / 2
-                if starts[Int(list[mid])] < lower { low = mid + 1 } else { high = mid }
-            }
-            var position = low
+            var position = lowerBound(list, lower)
             while position < list.count, starts[Int(list[position])] <= upper {
                 result.insert(list[position])
                 position += 1
             }
         }
         return result
+    }
+
+    /// Whether the programme `ref` carries any of `tokens` (binary search; no materialization).
+    func carries(_ ref: UInt32, anyOf tokens: Set<String>) -> Bool {
+        for token in tokens {
+            guard let list = postings[token] else { continue }
+            var low = 0
+            var high = list.count
+            while low < high {
+                let mid = (low + high) / 2
+                if list[mid] < ref { low = mid + 1 } else { high = mid }
+            }
+            if low < list.count, list[low] == ref { return true }
+        }
+        return false
     }
 }

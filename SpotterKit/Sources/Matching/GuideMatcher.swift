@@ -23,12 +23,15 @@ public enum GuideMatcher {
 
         let lower = gameStart.addingTimeInterval(-4 * 3600).timeIntervalSinceReferenceDate
         let upper = windowEnd.timeIntervalSinceReferenceDate
-        let awayRefs = index.refs(for: awayKeys, from: lower, through: upper)
-        guard !awayRefs.isEmpty else { return [] }
-        let homeRefs = index.refs(for: homeKeys, from: lower, through: upper)
+        let awayCount = index.windowCount(for: awayKeys, from: lower, through: upper)
+        let homeCount = index.windowCount(for: homeKeys, from: lower, through: upper)
+        let (smallKeys, largeKeys) = awayCount <= homeCount ? (awayKeys, homeKeys) : (homeKeys, awayKeys)
+        let verified = index.refs(for: smallKeys, from: lower, through: upper)
+            .filter { index.carries($0, anyOf: largeKeys) }
+        guard !verified.isEmpty else { return [] }
 
         var best: [GuideIndex.ChannelKey: [Int: GuideCandidate]] = [:]
-        for ref in awayRefs.intersection(homeRefs).sorted() {
+        for ref in verified.sorted() {
             let programme = index.programmes[Int(ref)]
             guard programme.stop > now, programme.stop > windowStart, programme.start <= windowEnd else { continue }
             guard
@@ -92,10 +95,14 @@ public enum GuideMatcher {
         if titleTokens.contains("live") { score += 10 }
         if !replayWords.isDisjoint(with: Set(titleTokens).union(detailTokens)) { score -= 60 }
 
-        let delta = programme.start.timeIntervalSince(game.startDate)
-        if !(isLong && delta < 3 * 3600) {
-            score -= min(30, Int(abs(delta) / 60) / 8)
-        }
+        let offset = programme.start.timeIntervalSince(game.startDate)
+        // Merged cards/sessions: any start from the game start to 3 h after it is on time; beyond that, measure
+        // from the nearer edge of that range.
+        let delta =
+            isLong
+            ? (offset < 0 ? -offset : max(0, offset - 3 * 3600))
+            : abs(offset)
+        score -= min(30, Int(delta / 60) / 8)
         return score
     }
 }

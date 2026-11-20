@@ -181,17 +181,37 @@ import Testing
         #expect(result[0].score == 80)
     }
 
-    @Test func realUFCCardMatchesMainEventListing() throws {
+    func ufcCard() throws -> Game {
         let url = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()
             .appending(path: "ESPNClientTests/Fixtures/header-mma-discovery.json")
-        let card = try #require(try ESPNHeaderDecoder.decode(Data(contentsOf: url)).first)
-        let airing = card.startDate.addingTimeInterval(hours(5))
-        let p = programme("UFC Fight Night: Procházka vs. Stirling", start: airing, duration: hours(3))
+        let games = try ESPNHeaderDecoder.decode(Data(contentsOf: url))
+        guard let card = games.first else { throw CocoaError(.fileReadCorruptFile) }
+        return card
+    }
+
+    func ufcScore(offsetHours: Double) throws -> Int? {
+        let card = try ufcCard()
+        let p = programme(
+            "UFC Fight Night: Procházka vs. Stirling", start: card.startDate.addingTimeInterval(hours(offsetHours)),
+            duration: hours(3))
         let result = candidates(
             card, [source(channels: [linked()], programmes: [p])], now: card.startDate.addingTimeInterval(-3600))
-        #expect(result.count == 1)
-        // 100 + 15 (ufc) − 30 (5 h after the earliest prelim is past the 3 h grace, capped).
-        #expect(result[0].score == 85)
+        return result.first?.score
+    }
+
+    @Test func realUFCCardMatchesMainEventListing() throws {
+        // 100 + 15 (ufc) − 15 (2 h past the 3 h grace = 120 min / 8).
+        #expect(try ufcScore(offsetHours: 5) == 100)
+    }
+
+    @Test func cardStartAtGraceEdgeHasNoPenalty() throws {
+        #expect(try ufcScore(offsetHours: 3) == 115)
+        #expect(try ufcScore(offsetHours: 0) == 115)
+    }
+
+    @Test func cardStartBeforeGameStartIsPenalisedFromGameStart() throws {
+        // 60 min / 8 = 7.
+        #expect(try ufcScore(offsetHours: -1) == 108)
     }
 }
