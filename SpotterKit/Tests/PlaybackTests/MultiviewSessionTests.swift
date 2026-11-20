@@ -649,4 +649,47 @@ struct MultiviewSessionTests {
         }
         #expect(peak <= 4)
     }
+
+    @Test func directPlayOnDeniedManagedTileChangesNothing() async {
+        let h = Harness()
+        h.unavailable = []
+        let session = h.makeSession(limit: 4)
+        for key in ["a", "b", "c"] { session.add(h.request(key)) }
+        session.add(h.request("u", source: Harness.otherSource))
+        await settle()
+        // Pause three tiles (intent withdrawn through the permitted path).
+        for tile in session.tiles { tile.controller.pause() }
+        await settle()
+        let plays = h.engines.map(\.playCount)
+        let count = h.engines.count
+
+        // Hidden: limit 2 leaves tiles beyond the visible pair hidden.
+        session.setVisibleLimit(2)
+        let hidden = session.tiles.first { !session.visibleTileIDs.contains($0.id) }!.controller
+        hidden.play()
+        #expect(!hidden.wantsToPlay)
+
+        // Ineligible source.
+        h.unavailable = [Harness.otherSource]
+        session.setVisibleLimit(4)
+        session.refreshAvailability()
+        let blocked = session.tiles[3].controller
+        blocked.play()
+        #expect(!blocked.wantsToPlay)
+
+        // Inactive session.
+        session.setActive(false)
+        let inactive = session.tiles[0].controller
+        inactive.play()
+        #expect(!inactive.wantsToPlay)
+        await settle()
+        #expect(h.engines.count == count && h.engines.map(\.playCount) == plays && h.active.isEmpty)
+
+        // Permitted again: Play works through the session.
+        h.unavailable = []
+        session.setActive(true)
+        inactive.play()
+        await settle()
+        #expect(inactive.wantsToPlay && h.active.contains { $0.name == "a" })
+    }
 }

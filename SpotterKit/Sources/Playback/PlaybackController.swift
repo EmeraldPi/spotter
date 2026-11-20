@@ -117,12 +117,12 @@ public final class PlaybackController: Identifiable {
 
     /// Explicit Play. Never revives a terminal stream; reloads only a session that an outage invalidated.
     public func play() {
-        guard !isTerminal else { return }
+        guard !isTerminal, let role = permittedLoadRole() else { return }  // a managed tile asks the session first
         defer { onAvailabilityChange?() }
         wantsToPlay = true
         if let observedDriver {
             observedDriver.play()
-        } else if sessionInvalidated, let role = permittedLoadRole() {
+        } else if sessionInvalidated {
             beginLoad(role: role)
         }
     }
