@@ -46,6 +46,13 @@ public final class PlaybackController: Identifiable {
     /// Told after user- or engine-driven changes to play intent or terminal state, never after owner calls such as
     /// `start`, `resume`, `suspend`, `stop` or `setVolume`. A multiview session uses it to migrate audio.
     @ObservationIgnored var onAvailabilityChange: (@MainActor () -> Void)?
+    /// Set by a `MultiviewSession` that owns this controller. While true the public engine-changing commands
+    /// (`start`, `resume`, `suspend`, `stop`, `setVolume`) are ignored so nothing outside the session can load a
+    /// hidden engine, double audio or skip survivor promotion; the session uses the `owner…` variants.
+    @ObservationIgnored var isSessionManaged = false
+    /// Consulted by user-driven loads (`play`, `retry`, `tryNextStream`) on a managed controller: the role the
+    /// session currently allows, or nil when the tile may not load now (hidden, inactive, source unavailable).
+    @ObservationIgnored var loadPolicy: (@MainActor () -> PlaybackOutputRole?)?
     @ObservationIgnored private var volume: Float = 1
 
     // Recovery episode state.
@@ -103,6 +110,7 @@ public final class PlaybackController: Identifiable {
 
     /// Explicit start: establishes play intent and loads the current stream with a fresh engine.
     public func start(role: PlaybackOutputRole) {
+        guard !isSessionManaged else { return }
         wantsToPlay = true
         beginLoad(role: role)
     }
@@ -114,8 +122,8 @@ public final class PlaybackController: Identifiable {
         wantsToPlay = true
         if let observedDriver {
             observedDriver.play()
-        } else if sessionInvalidated {
-            beginLoad(role: activeRole ?? .primary)
+        } else if sessionInvalidated, let role = permittedLoadRole() {
+            beginLoad(role: role)
         }
     }
 
@@ -134,6 +142,11 @@ public final class PlaybackController: Identifiable {
     }
 
     public func setVolume(_ newVolume: Float) {
+        guard !isSessionManaged else { return }
+        ownerSetVolume(newVolume)
+    }
+
+    func ownerSetVolume(_ newVolume: Float) {
         volume = newVolume
         isMuted = newVolume <= 0
         observedDriver?.volume = newVolume
@@ -141,23 +154,29 @@ public final class PlaybackController: Identifiable {
 
     /// Explicit Retry: a fresh load of the current stream with a new episode and new play intent.
     public func retry() {
+        guard let role = permittedLoadRole() else { return }
         wantsToPlay = true
-        beginLoad(role: activeRole ?? .primary)
+        beginLoad(role: role)
         onAvailabilityChange?()
     }
 
     /// Moves to the next non-excluded candidate and loads it with a fresh episode. False leaves everything unchanged.
     @discardableResult
     public func tryNextStream(excluding: Set<ChannelID> = []) -> Bool {
-        guard request.queue.advance(excluding: excluding) else { return false }
+        guard let role = permittedLoadRole(), request.queue.advance(excluding: excluding) else { return false }
         wantsToPlay = true
-        beginLoad(role: activeRole ?? .primary)
+        beginLoad(role: role)
         onAvailabilityChange?()
         return true
     }
 
     /// Synchronously stops and releases the engine, keeping intent and request. Terminal UI is retained.
     public func suspend() {
+        guard !isSessionManaged else { return }
+        ownerSuspend()
+    }
+
+    func ownerSuspend() {
         cancelRecovery()
         cancelHealthy()
         clearNotice()
@@ -168,6 +187,19 @@ public final class PlaybackController: Identifiable {
     /// Records the desired role (even when stopped or terminal), then reloads after a suspension, only if play is
     /// still wanted. An unchanged active role is a no-op; a changed role on a live engine reloads it.
     public func resume(role: PlaybackOutputRole) {
+        guard !isSessionManaged else { return }
+        ownerResume(role: role)
+    }
+
+    /// Records a desired role without loading anything (hidden or ineligible tiles must not keep a stale role).
+    func recordDesiredRole(_ role: PlaybackOutputRole) { activeRole = role }
+
+    private func permittedLoadRole() -> PlaybackOutputRole? {
+        guard isSessionManaged else { return activeRole ?? .primary }
+        return loadPolicy?()
+    }
+
+    func ownerResume(role: PlaybackOutputRole) {
         let previousRole = activeRole
         activeRole = role
         guard wantsToPlay, !isTerminal, status != .ended, status != .failed, recoveryTask == nil else { return }
@@ -177,6 +209,11 @@ public final class PlaybackController: Identifiable {
 
     /// Synchronously stops and releases the engine and clears play intent. Idempotent.
     public func stop() {
+        guard !isSessionManaged else { return }
+        ownerStop()
+    }
+
+    func ownerStop() {
         cancelRecovery()
         resetEpisode()
         clearNotice()

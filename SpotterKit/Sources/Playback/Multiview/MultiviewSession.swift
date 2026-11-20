@@ -30,17 +30,28 @@ public final class MultiviewSession {
     public var primaryTileID: UUID? { audibleTileID }
 
     @ObservationIgnored private let controllerFactory: @MainActor (PlaybackRequest) -> PlaybackController
+    @ObservationIgnored private let sourceAvailability: @MainActor (SourceID) -> Bool
     @ObservationIgnored private var isReconciling = false
     @ObservationIgnored private var needsReconcile = false
 
     /// Nothing loads until `setActive(true)`.
+    ///
+    /// `sourceAvailability` is the seam for source data: it answers whether a channel's source is currently enabled
+    /// and usable. An unavailable source's tile is never selected audible and never holds an engine. When the answer
+    /// changes, call `refreshAvailability()`. The default treats every source as available; the app coordinator
+    /// supplies the real source store's answer.
     public init(
+        sourceAvailability: @escaping @MainActor (SourceID) -> Bool = { _ in true },
         controllerFactory: @escaping @MainActor (PlaybackRequest) -> PlaybackController = {
             PlaybackController(request: $0)
         }
     ) {
         self.controllerFactory = controllerFactory
+        self.sourceAvailability = sourceAvailability
     }
+
+    /// Re-evaluates eligibility after source availability changed (disabled/removed or returned).
+    public func refreshAvailability() { reconcile() }
 
     // MARK: Queries
 
@@ -113,8 +124,8 @@ public final class MultiviewSession {
         if let holder = self.tile(occupying: request.queue.current.channel.id), holder.id != tileID { return false }
         let old = tile.controller
         old.onAvailabilityChange = nil
-        old.setVolume(0)
-        old.stop()
+        old.ownerSetVolume(0)
+        old.ownerStop()
         tile.controller = makeController(request)
         tile.game = request.game
         if selectAudio { audibleTileID = tileID }
@@ -126,8 +137,8 @@ public final class MultiviewSession {
         guard let index = tiles.firstIndex(where: { $0.id == tileID }) else { return }
         let tile = tiles.remove(at: index)
         tile.controller.onAvailabilityChange = nil
-        tile.controller.setVolume(0)
-        tile.controller.stop()
+        tile.controller.ownerSetVolume(0)
+        tile.controller.ownerStop()
         reconcile()
     }
 
@@ -135,8 +146,8 @@ public final class MultiviewSession {
     public func stopAll() {
         for tile in tiles {
             tile.controller.onAvailabilityChange = nil
-            tile.controller.setVolume(0)
-            tile.controller.stop()
+            tile.controller.ownerSetVolume(0)
+            tile.controller.ownerStop()
         }
         tiles = []
         audibleTileID = nil
@@ -173,14 +184,29 @@ public final class MultiviewSession {
 
     private func makeController(_ request: PlaybackRequest) -> PlaybackController {
         let controller = controllerFactory(request)
+        controller.isSessionManaged = true
         controller.onAvailabilityChange = { [weak self] in self?.reconcile() }
+        controller.loadPolicy = { [weak self, weak controller] in
+            guard let self, let controller else { return nil }
+            return self.permittedRole(of: controller)
+        }
         return controller
     }
 
     private func isEligible(_ tile: MultiviewTile) -> Bool {
         let controller = tile.controller
-        return controller.wantsToPlay && !controller.isTerminal && controller.status != .failed
+        return sourceAvailability(controller.currentCandidate.channel.sourceID)
+            && controller.wantsToPlay && !controller.isTerminal && controller.status != .failed
             && controller.status != .ended
+    }
+
+    /// The role a user-driven load may use right now, or nil when this tile may not load (inactive, hidden,
+    /// source unavailable, or no longer owned).
+    private func permittedRole(of controller: PlaybackController) -> PlaybackOutputRole? {
+        guard isActive, let tile = tiles.first(where: { $0.controller === controller }),
+            visibleTileIDs.contains(tile.id), sourceAvailability(controller.currentCandidate.channel.sourceID)
+        else { return nil }
+        return tile.id == audibleTileID ? .primary : .secondary
     }
 
     private func tile(occupying channel: ChannelID) -> MultiviewTile? {
@@ -195,7 +221,7 @@ public final class MultiviewSession {
     private func claimAudioIfNeeded(_ tile: MultiviewTile) {
         guard audibleTileID == nil || self.tile(id: audibleTileID!) == nil else { return }
         audibleTileID = tile.id
-        tile.controller.resume(role: .primary)
+        tile.controller.recordDesiredRole(.primary)
     }
 
     private func reconcile() {
@@ -237,23 +263,23 @@ public final class MultiviewSession {
 
         // 1. Mute every output that is not wanted audible, before anything stops or loads.
         for plan in plans where plan.volume == 0 && plan.tile.controller.currentVolume != 0 {
-            plan.tile.controller.setVolume(0)
+            plan.tile.controller.ownerSetVolume(0)
         }
         // 2. Stop departing and role-changing engines (and cancel their recovery) before any replacement load.
         for plan in plans where plan.tile.controller.isLoaded {
-            if !plan.shouldLoad || plan.tile.controller.activeRole != plan.role { plan.tile.controller.suspend() }
+            if !plan.shouldLoad || plan.tile.controller.activeRole != plan.role { plan.tile.controller.ownerSuspend() }
         }
         // 3. Volumes and desired roles, so a load starts at the right volume and a later Retry uses the right role.
         for plan in plans {
             let controller = plan.tile.controller
-            if controller.currentVolume != plan.volume { controller.setVolume(plan.volume) }
-            if !isEligible(plan.tile), !controller.isLoaded, controller.activeRole != plan.role {
-                controller.resume(role: plan.role)  // records only: ineligible tiles never load
+            if controller.currentVolume != plan.volume { controller.ownerSetVolume(plan.volume) }
+            if !controller.isLoaded, controller.activeRole != plan.role {
+                controller.recordDesiredRole(plan.role)  // records only: never a stale role on a hidden tile
             }
         }
         // 4. Load or resume what is wanted. Already-loaded tiles with the right role are left alone.
         for plan in plans where plan.shouldLoad && !plan.tile.controller.isLoaded {
-            plan.tile.controller.resume(role: plan.role)
+            plan.tile.controller.ownerResume(role: plan.role)
         }
     }
 

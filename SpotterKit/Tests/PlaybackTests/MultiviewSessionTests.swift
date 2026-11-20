@@ -10,6 +10,17 @@ private final class Harness {
     var trace: [String] = []
     var controllersMade = 0
     var behavior: FakePlaybackEngine.LoadBehavior = .immediate
+    var unavailable: Set<SourceID> = []
+    static let otherSource = SourceID(rawValue: UUID(uuidString: "00000000-0000-0000-0000-0000000000B2")!)
+
+    func request(_ key: String, source: SourceID) -> PlaybackRequest {
+        let channel = Channel(
+            id: ChannelID(sourceID: source, key: key), sourceID: source, name: key, normalizedName: key,
+            streamURL: URL(string: "https://\(key).example.invalid/s")!)
+        let queue = PlaybackQueue(
+            candidates: [PlaybackCandidate(channel: channel, sourceName: "S")], selected: channel.id)!
+        return PlaybackRequest(game: PlaybackFixtures.game(id: key), kind: .broadcast, queue: queue)
+    }
 
     func request(_ key: String, extra: [String] = [], game: Game? = nil) -> PlaybackRequest {
         let keys = [key] + extra
@@ -18,7 +29,7 @@ private final class Harness {
     }
 
     func makeSession(active: Bool = true, limit: Int = 4) -> MultiviewSession {
-        let session = MultiviewSession(controllerFactory: { [self] request in
+        let session = MultiviewSession(sourceAvailability: { [self] in !unavailable.contains($0) }, controllerFactory: { [self] request in
             controllersMade += 1
             let name = request.queue.current.channel.name
             return PlaybackController(
@@ -473,5 +484,169 @@ struct MultiviewSessionTests {
         #expect(session.tiles[0].game?.home.score == nil)
         await settle()
         #expect(h.engines.count == count && h.engines.allSatisfy { $0.stopCount == 0 })
+    }
+
+    // MARK: Source availability
+
+    @Test func unavailableSourceIsNeverSelectedOrLoadedAndReturnsLater() async {
+        let h = Harness()
+        h.unavailable = [Harness.otherSource]
+        let session = h.makeSession()
+        session.add(h.request("a", source: Harness.otherSource))
+        await settle()
+        #expect(session.audibleTileID == nil && h.engines.isEmpty)
+        session.add(h.request("b"))
+        await settle()
+        #expect(session.audibleTileID == session.tiles[1].id)
+        #expect(h.engines("a").isEmpty)
+        session.selectAudio(tileID: session.tiles[0].id)
+        #expect(session.audibleTileID == session.tiles[1].id)
+
+        // Availability returns: the tile loads as secondary without stealing audio.
+        h.unavailable = []
+        session.refreshAvailability()
+        await settle()
+        #expect(session.audibleTileID == session.tiles[1].id)
+        #expect(h.engines("a").count == 1 && h.engines("a")[0].lastRole == .secondary && h.engines("a")[0].volume == 0)
+        #expect(h.engines("b").count == 1)
+
+        // The audible tile's source disappears: audio and primary migrate; its engine stops.
+        h.unavailable = [PlaybackFixtures.sourceID]
+        session.refreshAvailability()
+        await settle()
+        #expect(session.audibleTileID == session.tiles[0].id && session.primaryTileID == session.audibleTileID)
+        #expect(h.engines("b")[0].stopCount == 1)
+        #expect(h.activePrimaries.map(\.name) == ["a"] && h.nonzeroVolume.map(\.name) == ["a"])
+        h.unavailable = [PlaybackFixtures.sourceID, Harness.otherSource]
+        session.refreshAvailability()
+        #expect(session.audibleTileID == nil && h.active.isEmpty)
+    }
+
+    // MARK: Direct controller access
+
+    @Test func directControllerCommandsCannotBypassSession() async {
+        let h = Harness()
+        let session = h.makeSession(active: false)
+        for key in ["a", "b", "c"] { session.add(h.request(key)) }
+        session.setVisibleLimit(2)
+        let hidden = session.tiles[2].controller
+        let audible = session.tiles[0].controller
+        hidden.start(role: .primary)
+        hidden.resume(role: .primary)
+        hidden.setVolume(1)
+        audible.start(role: .primary)
+        await settle()
+        #expect(h.engines.isEmpty)  // inactive: nothing loads
+        #expect(hidden.currentVolume == 0)
+        // Inactive Retry/Next/Play also never load.
+        hidden.retry()
+        #expect(!hidden.tryNextStream())
+        audible.retry()
+        await settle()
+        #expect(h.engines.isEmpty)
+
+        session.setActive(true)
+        await settle()
+        let loads = h.engines.count
+        hidden.start(role: .primary)
+        hidden.retry()
+        audible.setVolume(0)
+        session.tiles[1].controller.setVolume(1)
+        audible.stop()
+        audible.suspend()
+        session.tiles[1].controller.resume(role: .primary)
+        await settle()
+        #expect(h.engines.count == loads && h.active.count == 2)
+        #expect(audible.currentVolume == 1 && session.tiles[1].controller.currentVolume == 0)
+        #expect(h.nonzeroVolume.map(\.name) == ["a"] && h.activePrimaries.map(\.name) == ["a"])
+    }
+
+    @Test func hiddenFormerPrimaryDoesNotKeepStaleRole() async {
+        let h = Harness()
+        let session = h.makeSession(limit: 4)
+        for key in ["a", "b", "c"] { session.add(h.request(key)) }
+        session.setVisibleLimit(2)
+        session.selectAudio(tileID: session.tiles[1].id)
+        await settle()
+        session.selectAudio(tileID: session.tiles[2].id)  // b becomes hidden, wanted, former primary
+        await settle()
+        let b = session.tiles[1].controller
+        #expect(!session.visibleTileIDs.contains(session.tiles[1].id))
+        #expect(b.activeRole == .secondary && !b.isLoaded)
+        let loads = h.engines.count
+        b.retry()
+        #expect(!b.tryNextStream())
+        await settle()
+        #expect(h.engines.count == loads && h.active.map(\.name).sorted() == ["a", "c"])
+    }
+
+    @Test func visibleRetryUsesCurrentDesiredRole() async {
+        let h = Harness()
+        let session = h.makeSession()
+        for key in ["a", "b"] { session.add(h.request(key)) }
+        await settle()
+        fail(h, "b")
+        await settle()
+        session.tiles[1].controller.retry()  // direct Retry on a visible, permitted tile
+        await settle()
+        #expect(h.engines("b").last?.lastRole == .secondary && h.engines("b").last?.volume == 0)
+        #expect(h.activePrimaries.map(\.name) == ["a"])
+    }
+
+    // MARK: Rapid transitions
+
+    @Test func rapidInterleavedTransitionsKeepOrderingAndDriverCounts() async {
+        let h = Harness()
+        let session = h.makeSession()
+        for key in ["a", "b", "c", "d"] { session.add(h.request(key)) }
+        await settle()
+
+        func checkNow() {
+            #expect(h.active.count <= session.visibleLimit)
+            #expect(session.primaryTileID == session.audibleTileID)
+        }
+        // Replays the shared trace: never two active primaries or two nonzero active volumes at any event.
+        func replay() {
+            var role: [String: String] = [:], volume: [String: Float] = [:], live = Set<String>()
+            for event in h.trace {
+                let parts = event.split(separator: ":", maxSplits: 1).map(String.init)
+                let name = parts[0], what = parts[1]
+                if what == "stop" { live.remove(name); role[name] = nil }
+                else if what.hasPrefix("vol=") { volume[name] = Float(what.dropFirst(4)) }
+                else if what.hasPrefix("load=") { role[name] = String(what.dropFirst(5)); live.insert(name) }
+                #expect(live.filter { role[$0] == "primary" }.count <= 1)
+                #expect(live.filter { (volume[$0] ?? 0) != 0 }.count <= 1)
+            }
+        }
+
+        let ids = session.tiles.map(\.id)
+        h.clearTrace()
+        session.selectAudio(tileID: ids[2]); checkNow()
+        session.selectAudio(tileID: ids[3]); checkNow()
+        session.setVisibleLimit(2); checkNow()
+        fail(h, "d"); checkNow()
+        session.selectAudio(tileID: ids[1]); checkNow()
+        await settle(); checkNow()
+        session.setVisibleLimit(4); checkNow()
+        fail(h, "b"); checkNow()
+        session.remove(tileID: ids[0]); checkNow()
+        session.add(h.request("e")); checkNow()
+        session.setVisibleLimit(2); checkNow()
+        await settle(); checkNow()
+        session.setVisibleLimit(4)
+        await settle()
+        replay()
+        #expect(h.active.count <= 4 && h.activePrimaries.count <= 1 && h.nonzeroVolume.count <= 1)
+        let wantedEligible = session.tiles.filter { $0.controller.wantsToPlay && !$0.controller.isTerminal }
+        #expect(session.audibleTileID == wantedEligible.first?.id)
+        #expect(h.active.count == wantedEligible.count)
+        // Every engine that was ever created is either stopped exactly once or the single live one for its tile.
+        #expect(h.engines.allSatisfy { $0.stopCount <= 1 })
+        // Stops precede the loads they make room for: no load happens while 5 engines are live.
+        var live = 0, peak = 0
+        for event in h.trace {
+            if event.hasSuffix(":stop") { live -= 1 } else if event.contains(":load=") { live += 1; peak = max(peak, live) }
+        }
+        #expect(peak <= 4)
     }
 }
