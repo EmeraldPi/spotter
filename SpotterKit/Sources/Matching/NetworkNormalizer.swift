@@ -23,9 +23,26 @@ public enum NetworkNormalizer {
 
     /// Bracket-keeping variant ("NBC Sports [Bay Area]" → "nbc sports bay area").
     public static func normalizeKeepingBrackets(_ name: String) -> String {
-        var tokens = MatchText.tokens(name).filter { !dropTokens.contains($0) }
-        if tokens.count > 1, countryPrefixes.contains(tokens[0]) { tokens.removeFirst() }
-        return tokens.joined(separator: " ")
+        MatchText.tokens(String(removingLeadingCountryCode(name))).filter { !dropTokens.contains($0) }.joined(separator: " ")
+    }
+
+    /// Strips a leading allowlisted country code only when followed by `:`, `|` or `-`, or when bracketed ("[US]").
+    private static func removingLeadingCountryCode(_ name: String) -> Substring {
+        var rest = name.drop(while: \.isWhitespace)
+        if let open = rest.first, open == "[" || open == "(" {
+            let closer: Character = open == "[" ? "]" : ")"
+            if let end = rest.firstIndex(of: closer),
+                countryPrefixes.contains(rest[rest.index(after: rest.startIndex)..<end].lowercased())
+            {
+                return rest[rest.index(after: end)...]
+            }
+            return rest
+        }
+        let code = rest.prefix { $0.isASCII && $0.isLetter }
+        guard (2...4).contains(code.count), countryPrefixes.contains(code.lowercased()) else { return rest }
+        rest = rest.dropFirst(code.count).drop(while: \.isWhitespace)
+        guard let separator = rest.first, ":|-".contains(separator) else { return name[...] }
+        return rest.dropFirst()
     }
 
     /// `normalize` with spaces removed.

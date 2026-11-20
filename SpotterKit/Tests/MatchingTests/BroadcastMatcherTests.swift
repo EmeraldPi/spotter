@@ -52,6 +52,30 @@ import Testing
         #expect(result["ABC New York"]?.score == 80)
     }
 
+    @Test func theCWAffiliates() {
+        let names = ["The CW Boston", "The CW 11", "CW 11 Atlanta", "The CW", "CW", "CW Seed", "The Weather Channel"]
+        let result = run([broadcast("The CW")], names)
+        #expect(result["The CW Boston"]?.score == 80)
+        #expect(result["The CW 11"]?.score == 80)
+        #expect(result["CW 11 Atlanta"]?.score == 80)
+        #expect(result["The CW"]?.score == 100)
+        #expect(result["CW"]?.score == 100)
+        #expect(result["CW Seed"]?.score == 80)
+        #expect(result["The Weather Channel"] == nil)
+    }
+
+    @Test func countryCodeWithoutSeparatorIsNotStripped() {
+        #expect(NetworkNormalizer.normalizeKeepingBrackets("In Demand") == "in demand")
+        #expect(NetworkNormalizer.normalizeKeepingBrackets("US ESPN") == "us espn")
+        #expect(NetworkNormalizer.normalizeKeepingBrackets("[US] NBC Sports Bay Area") == "nbc sports bay area")
+        #expect(NetworkNormalizer.normalizeKeepingBrackets("(UK) Sky Sports") == "sky sports")
+        #expect(NetworkNormalizer.normalizeKeepingBrackets("US - ESPN") == "espn")
+        #expect(NetworkNormalizer.normalizeKeepingBrackets("[Bay Area] Sports") == "bay area sports")
+        #expect(run([broadcast("USA Network", medium: .unknown)], ["Network"]).isEmpty)
+        let bayArea = run([broadcast("NBC Sports Bay Area", national: false)], ["[US] NBC Sports [Bay Area]"])
+        #expect(bayArea.values.first?.score == 90)
+    }
+
     @Test func foxSports1ResolvesAndMatchesFS1() {
         let result = run([broadcast("Fox Sports 1", short: "FS1")], ["FS1 HD", "FOX Sports 1", "FOX"])
         #expect(Set(result.keys) == ["FS1 HD", "FOX Sports 1"])

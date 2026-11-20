@@ -1,19 +1,5 @@
 import SpotterModels
 
-public struct BroadcastCandidate: Sendable, Hashable {
-    public let channelIndex: Int
-    public let network: NetworkRef
-    public let isNational: Bool
-    public let score: Int
-
-    public init(channelIndex: Int, network: NetworkRef, isNational: Bool, score: Int) {
-        self.channelIndex = channelIndex
-        self.network = network
-        self.isNational = isNational
-        self.score = score
-    }
-}
-
 public struct BroadcastMatcher: Sendable {
     private struct NamedEntry: Sendable {
         let index: Int
@@ -85,9 +71,13 @@ public struct BroadcastMatcher: Sendable {
                         for index in exact[variant] ?? [] { offer(index, network, national, 100) }
                     }
                 }
-                if alias.affiliatePrefix, let first = keys.first?.split(separator: " ").first.map(String.init) {
-                    for entry in firstToken[first] ?? [] where isAffiliate(entry.normalized, prefix: first) {
-                        offer(entry.index, network, national, 80)
+                if alias.affiliatePrefix {
+                    for key in keys {
+                        let prefix = key.split(separator: " ").map(String.init)
+                        guard let first = prefix.first else { continue }
+                        for entry in firstToken[first] ?? [] where isAffiliate(entry.normalized, prefix: prefix) {
+                            offer(entry.index, network, national, 80)
+                        }
                     }
                 }
             }
@@ -111,10 +101,10 @@ public struct BroadcastMatcher: Sendable {
         return best.values.sorted { $0.channelIndex < $1.channelIndex }
     }
 
-    private func isAffiliate(_ normalized: String, prefix: String) -> Bool {
-        let tokens = normalized.split(separator: " ")
-        guard tokens.count >= 2, tokens[0] == prefix else { return false }
-        if Self.blockedAffiliateWords.contains(String(tokens[1])) { return false }
+    private func isAffiliate(_ normalized: String, prefix: [String]) -> Bool {
+        let tokens = normalized.split(separator: " ").map(String.init)
+        guard tokens.count > prefix.count, Array(tokens[..<prefix.count]) == prefix else { return false }
+        if Self.blockedAffiliateWords.contains(tokens[prefix.count]) { return false }
         return !resolver.table.isAliasChannelName(normalized)
     }
 }
