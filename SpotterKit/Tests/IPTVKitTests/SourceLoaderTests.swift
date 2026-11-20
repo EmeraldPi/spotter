@@ -222,4 +222,55 @@ import SpotterModels
         _ = SourceLoader(loader: FileStubLoader([]), workDirectory: work)
         #expect(!FileManager.default.fileExists(atPath: work.path(percentEncoded: false)))
     }
+
+    // MARK: - Progress
+
+    func m3uConfig() -> SourceConfiguration { .m3u(url: URL(string: "http://x.example.com/playlist.m3u")!, guideOverride: nil) }
+
+    @Test(arguments: [SourceKind.m3u, SourceKind.xtream])
+    func connectingIsFirstAndStartedAtIsShared(kind: SourceKind) async throws {
+        let loader = try FileStubLoader([
+            ("get_live_streams", .file(fixture("xtream-live-streams", "json"), status: 200)),
+            ("get_live_categories", .file(fixture("xtream-live-categories", "json"), status: 200)),
+            ("player_api.php", .file(fixture("xtream-auth-active", "json"), status: 200)),
+            ("playlist.m3u", .file(fixture("m3u-basic", "m3u"), status: 200)),
+        ])
+        let recorder = ProgressRecorder()
+        let configuration: SourceConfiguration = kind == .m3u ? m3uConfig() : .xtream(credentials, guideOverride: nil)
+        _ = try await SourceLoader(loader: loader, workDirectory: workDirectory())
+            .loadChannels(configuration, sourceID: sourceID, progress: recorder.callback)
+        let updates = recorder.updates
+        let first = try #require(updates.first)
+        #expect(first.phase == .connecting && first.channels == 0 && first.bytesReceived == 0 && first.bytesExpected == nil)
+        #expect(updates.allSatisfy { $0.startedAt == first.startedAt && $0.kind == kind })
+        #expect(updates.dropFirst().allSatisfy { $0.phase == .downloading })
+        #expect(updates.last?.channels == 3)
+    }
+
+    @Test func m3uRequestTimeoutIs300() async throws {
+        let loader = try FileStubLoader([("playlist.m3u", .file(fixture("m3u-basic", "m3u"), status: 200))])
+        _ = try await SourceLoader(loader: loader, workDirectory: workDirectory()).loadChannels(m3uConfig(), sourceID: sourceID)
+        let requests = await loader.requests
+        #expect(requests.first?.timeoutInterval == 300)
+    }
+
+    @Test func compressedResponseHasNoExpectedBytes() async throws {
+        let body = Data("#EXTM3U\n#EXTINF:-1,ESPN\nhttp://tv.example.com/live/u/p/1.ts\n".utf8)
+        let loader = FileStubLoader([("playlist.m3u", .bodyWithHeaders(body, status: 200, headers: ["Content-Length": "1000", "Content-Encoding": "gzip"]))])
+        let recorder = ProgressRecorder()
+        _ = try await SourceLoader(loader: loader, workDirectory: workDirectory())
+            .loadChannels(m3uConfig(), sourceID: sourceID, progress: recorder.callback)
+        #expect(recorder.updates.allSatisfy { $0.bytesExpected == nil })
+    }
+
+    @Test func identityResponseKeepsExpectedBytes() async throws {
+        let body = Data("#EXTM3U\n#EXTINF:-1,ESPN\nhttp://tv.example.com/live/u/p/1.ts\n".utf8)
+        let loader = FileStubLoader([("playlist.m3u", .bodyWithHeaders(body, status: 200, headers: ["Content-Length": "1000", "Content-Encoding": "identity"]))])
+        let recorder = ProgressRecorder()
+        _ = try await SourceLoader(loader: loader, workDirectory: workDirectory())
+            .loadChannels(m3uConfig(), sourceID: sourceID, progress: recorder.callback)
+        let downloading = recorder.updates.filter { $0.phase == .downloading }
+        #expect(!downloading.isEmpty)
+        #expect(downloading.allSatisfy { $0.bytesExpected == 1000 })
+    }
 }

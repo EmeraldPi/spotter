@@ -10,6 +10,9 @@ struct M3ULineSplitter {
     private var headerChecked = false
     private var sawHeader = false
 
+    /// Channels kept so far (after VOD and section-header filtering).
+    var channelCount: Int { state.channels.count }
+
     init(sourceID: SourceID) {
         state = ParseState(sourceID: sourceID)
     }

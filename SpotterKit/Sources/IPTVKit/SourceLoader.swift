@@ -22,10 +22,23 @@ public struct SourceLoader: Sendable {
         for name in names { try? fileManager.removeItem(at: directory.appending(path: name)) }
     }
 
-    public func loadChannels(_ configuration: SourceConfiguration, sourceID: SourceID) async throws -> ChannelLoad {
+    public func loadChannels(
+        _ configuration: SourceConfiguration, sourceID: SourceID,
+        progress: (@Sendable (LoadProgress) -> Void)? = nil
+    ) async throws -> ChannelLoad {
+        let startedAt = ContinuousClock.now
+        // Every update carries the one start time, whatever the inner loader computed.
+        let report: (@Sendable (LoadProgress) -> Void)? = progress.map { progress in
+            { @Sendable update in
+                var update = update
+                update.startedAt = startedAt
+                progress(update)
+            }
+        }
         switch configuration {
         case .m3u(let url, _):
-            let playlist = try await loadPlaylist(url: url, sourceID: sourceID)
+            report?(.connecting(.m3u, startedAt: startedAt))
+            let playlist = try await loadPlaylist(url: url, sourceID: sourceID, progress: report)
             guard !playlist.channels.isEmpty else { throw SourceProblem.empty }
             return ChannelLoad(
                 channels: playlist.channels,
@@ -33,9 +46,10 @@ public struct SourceLoader: Sendable {
                 account: nil
             )
         case .xtream(let credentials, _):
+            report?(.connecting(.xtream, startedAt: startedAt))
             let client = XtreamClient(loader: loader)
             let account = try await client.authenticate(credentials)
-            let channels = try await client.liveChannels(credentials, sourceID: sourceID, account: account)
+            let channels = try await client.liveChannels(credentials, sourceID: sourceID, account: account, progress: report)
             guard !channels.isEmpty else { throw SourceProblem.empty }
             return ChannelLoad(
                 channels: channels,
@@ -74,18 +88,21 @@ public struct SourceLoader: Sendable {
     // MARK: - Helpers
 
     /// Streams the playlist straight into the parser: a credential-bearing playlist never touches disk.
-    private func loadPlaylist(url: URL, sourceID: SourceID) async throws -> M3UPlaylist {
+    private func loadPlaylist(url: URL, sourceID: SourceID, progress: (@Sendable (LoadProgress) -> Void)?) async throws -> M3UPlaylist {
         let stream: HTTPByteStream
         let response: HTTPURLResponse
         do {
-            (stream, response) = try await loader.bytes(for: .spotter(url, timeout: 120))
+            (stream, response) = try await loader.bytes(for: .spotter(url, timeout: 300))
         } catch {
             if Self.isCancellation(error) { throw CancellationError() }
             throw SourceProblem.unreachable
         }
-        guard (200..<300).contains(response.statusCode) else { throw SourceProblem.unreachable }
+        guard (200..<300).contains(response.statusCode) else {
+            stream.cancel()
+            throw SourceProblem.unreachable
+        }
         do {
-            return try await M3UParser.parse(bytes: stream, sourceID: sourceID)
+            return try await M3UParser.parse(bytes: stream, sourceID: sourceID, expectedBytes: LoadProgress.expectedBytes(of: response), progress: progress)
         } catch let problem as SourceProblem {
             throw problem
         } catch {

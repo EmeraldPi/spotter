@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import SpotterModels
+import SpotterNetworking
 @testable import IPTVKit
 
 @Suite struct XtreamClientTests {
@@ -182,5 +183,142 @@ import SpotterModels
         await #expect(throws: CancellationError.self) { try await task.value }
         let requested = await loader.requested.map(\.absoluteString)
         #expect(!requested.contains { $0.contains("get_live_streams") })
+    }
+
+    // MARK: - Progress and retry
+
+    func streamsFixtureObjectCount() throws -> Int {
+        var counter = XtreamJSONCounter()
+        counter.feed(try fixture("xtream-live-streams"))
+        return counter.objects
+    }
+
+    func loaderWith(streams: StubLoader.Reply, categories: StubLoader.Reply? = nil) throws -> StubLoader {
+        try StubLoader([
+            ("get_live_categories", categories ?? .ok(fixture("xtream-live-categories"), status: 200)),
+            ("get_live_streams", streams),
+        ], chunkSize: 7)
+    }
+
+    static let throttled = Data(#"{"user_info":{}}"#.utf8) + Data(repeating: 0x20, count: 483 - 16)
+
+    @Test func liveStreamsReportProgressFromStream() async throws {
+        // Nothing here is filtered out, so the last update equals the number of JSON objects streamed.
+        let entries = (1...12).map { #"{"num":\#($0),"name":"Channel \#($0)","stream_type":"live","stream_id":\#(1000 + $0),"category_id":"1"}"# }
+        let body = Data("[\(entries.joined(separator: ",\n"))]".utf8)
+        var counter = XtreamJSONCounter()
+        counter.feed(body)
+        let client = XtreamClient(loader: try loaderWith(streams: .ok(body, status: 200)), retryDelay: .zero, progressInterval: .zero)
+        let recorder = ProgressRecorder()
+        _ = try await client.liveChannels(credentials, sourceID: sourceID, account: XtreamAccount(), progress: recorder.callback)
+        let counts = recorder.updates.map(\.channels)
+        #expect(counts.count > 12)  // 7-byte chunks: many updates
+        #expect(zip(counts, counts.dropFirst()).allSatisfy { $0 <= $1 })
+        #expect(counts.last == counter.objects)
+        #expect(counter.objects == 12)
+        #expect(recorder.updates.allSatisfy { $0.kind == .xtream && $0.phase == .downloading })
+    }
+
+    @Test func throttledStreamsReplyIsRetriedOnce() async throws {
+        let loader = try loaderWith(streams: .queue([.ok(Self.throttled, status: 200), .ok(fixture("xtream-live-streams"), status: 200)]))
+        let client = XtreamClient(loader: loader, retryDelay: .zero, progressInterval: .zero)
+        let channels = try await client.liveChannels(credentials, sourceID: sourceID, account: XtreamAccount())
+        #expect(channels.count == 3)
+        let urls = await loader.requested.map(\.absoluteString)
+        #expect(urls.filter { $0.contains("get_live_streams") }.count == 2)
+    }
+
+    @Test func secondBadReplyKeepsTodaysError() async throws {
+        let loader = try loaderWith(streams: .queue([.ok(Self.throttled, status: 200), .ok(Data("Maximum connections reached".utf8), status: 200)]))
+        let client = XtreamClient(loader: loader, retryDelay: .zero, progressInterval: .zero)
+        await #expect(throws: SourceProblem.connectionLimit) {
+            try await client.liveChannels(credentials, sourceID: sourceID, account: XtreamAccount())
+        }
+    }
+
+    @Test func categoriesFailureAfterRetryStillLoadsStreamsWithoutGroups() async throws {
+        let loader = try loaderWith(
+            streams: .ok(fixture("xtream-live-streams"), status: 200),
+            categories: .queue([.ok(Self.throttled, status: 200), .ok(Self.throttled, status: 200)])
+        )
+        let client = XtreamClient(loader: loader, retryDelay: .zero, progressInterval: .zero)
+        let channels = try await client.liveChannels(credentials, sourceID: sourceID, account: XtreamAccount())
+        #expect(channels.count == 3)
+        #expect(channels.allSatisfy { $0.group == nil })
+        let urls = await loader.requested.map(\.absoluteString)
+        #expect(urls.filter { $0.contains("get_live_categories") }.count == 2)
+    }
+
+    @Test func categoriesRetrySucceeds() async throws {
+        let loader = try loaderWith(
+            streams: .ok(fixture("xtream-live-streams"), status: 200),
+            categories: .queue([.ok(Self.throttled, status: 200), .ok(fixture("xtream-live-categories"), status: 200)])
+        )
+        let client = XtreamClient(loader: loader, retryDelay: .zero, progressInterval: .zero)
+        let channels = try await client.liveChannels(credentials, sourceID: sourceID, account: XtreamAccount())
+        #expect(channels.map(\.group) == ["Sports", "Sports", "News"])
+    }
+
+    @Test func retriedStreamsCountRestartsFromZero() async throws {
+        let first = Data(#"[{"stream_id":1,"name":"A"},{"stream_id":2,"name":"B"},{"stream_id":3,"name":"C"}"#.utf8)  // truncated: not valid JSON
+        let loader = try loaderWith(streams: .queue([.ok(first, status: 200), .ok(fixture("xtream-live-streams"), status: 200)]))
+        let client = XtreamClient(loader: loader, retryDelay: .zero, progressInterval: .zero)
+        let recorder = ProgressRecorder()
+        _ = try await client.liveChannels(credentials, sourceID: sourceID, account: XtreamAccount(), progress: recorder.callback)
+        let counts = recorder.updates.map(\.channels)
+        #expect(counts.contains(3))
+        let peak = counts.firstIndex(of: 3)!
+        #expect(counts[(peak + 1)...].contains { $0 < 3 })
+        #expect(counts.last == 3)  // fixture returns 3 channels after filtering
+    }
+
+    @Test func finalCountIsReturnedChannelsAfterFiltering() async throws {
+        let client = XtreamClient(loader: try loaderWith(streams: .ok(fixture("xtream-live-streams"), status: 200)), retryDelay: .zero, progressInterval: .zero)
+        let recorder = ProgressRecorder()
+        let channels = try await client.liveChannels(credentials, sourceID: sourceID, account: XtreamAccount(), progress: recorder.callback)
+        let counts = recorder.updates.map(\.channels)
+        #expect(counts.last == channels.count)
+        #expect(channels.count < counts.max()!)
+        #expect(counts.last! <= counts.max()!)
+    }
+
+    @Test func authIsNeverRetried() async throws {
+        let loader = StubLoader([("player_api.php", .queue([.ok(Self.throttled, status: 200), .ok(try fixture("xtream-auth-active"), status: 200)]))])
+        let client = XtreamClient(loader: loader, retryDelay: .zero, progressInterval: .zero)
+        // The throttled body has no auth flag: unauthorized, and the second (good) reply is never fetched.
+        await #expect(throws: SourceProblem.unauthorized) { try await client.authenticate(credentials) }
+        #expect(await loader.requested.count == 1)
+    }
+
+    @Test func nonSuccessStatusIsNotRetried() async throws {
+        let loader = try loaderWith(streams: .queue([.ok(Data(), status: 500), .ok(fixture("xtream-live-streams"), status: 200)]))
+        let client = XtreamClient(loader: loader, retryDelay: .zero, progressInterval: .zero)
+        await #expect(throws: SourceProblem.unreachable) {
+            try await client.liveChannels(credentials, sourceID: sourceID, account: XtreamAccount())
+        }
+        let urls = await loader.requested.map(\.absoluteString)
+        #expect(urls.filter { $0.contains("get_live_streams") }.count == 1)
+    }
+
+    @Test func cancellationDuringRetryDelayStops() async throws {
+        let loader = try loaderWith(
+            streams: .queue([.ok(Self.throttled, status: 200), .ok(fixture("xtream-live-streams"), status: 200)]),
+            categories: .ok(Data("[]".utf8), status: 200)
+        )
+        let client = XtreamClient(loader: loader, retryDelay: .seconds(10))
+        let credentials = self.credentials, sourceID = self.sourceID
+        let task = Task { try await client.liveChannels(credentials, sourceID: sourceID, account: XtreamAccount()) }
+        for _ in 0..<500 {
+            if await loader.requested.contains(where: { $0.absoluteString.contains("get_live_streams") }) { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        task.cancel()
+        let clock = ContinuousClock()
+        let started = clock.now
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(clock.now - started < .seconds(2))
+        let urls = await loader.requested.map(\.absoluteString)
+        #expect(urls.filter { $0.contains("get_live_streams") }.count == 1)
     }
 }

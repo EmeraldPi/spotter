@@ -4,9 +4,14 @@ import SpotterNetworking
 
 public struct XtreamClient: Sendable {
     private let loader: any HTTPDataLoading
+    private let retryDelay: Duration
+    private let progressInterval: Duration
 
-    public init(loader: any HTTPDataLoading) {
+    /// `retryDelay`: wait before the single retry of a throttled reply. `progressInterval`: minimum gap between progress updates.
+    public init(loader: any HTTPDataLoading, retryDelay: Duration = .seconds(2), progressInterval: Duration = .milliseconds(100)) {
         self.loader = loader
+        self.retryDelay = retryDelay
+        self.progressInterval = progressInterval
     }
 
     @concurrent
@@ -38,14 +43,22 @@ public struct XtreamClient: Sendable {
     }
 
     @concurrent
-    public func liveChannels(_ credentials: XtreamCredentials, sourceID: SourceID, account: XtreamAccount) async throws -> [Channel] {
+    public func liveChannels(
+        _ credentials: XtreamCredentials, sourceID: SourceID, account: XtreamAccount,
+        progress: (@Sendable (LoadProgress) -> Void)? = nil
+    ) async throws -> [Channel] {
+        let startedAt = ContinuousClock.now
         var groups: [String: String] = [:]
         do {
-            let data = try await fetch(Self.apiURL(credentials, action: "get_live_categories"))
-            if let categories = try? JSONDecoder().decode([XtreamCategoryDTO].self, from: data) {
-                for category in categories {
-                    if let id = category.categoryID?.value, let name = category.categoryName?.value { groups[id] = name }
-                }
+            let categoriesURL = Self.apiURL(credentials, action: "get_live_categories")
+            var categories = try? JSONDecoder().decode([XtreamCategoryDTO].self, from: try await fetch(categoriesURL))
+            if categories == nil {
+                // A throttled reply is a 2xx that isn't a list: wait and ask once more. Still optional.
+                try await Task.sleep(for: retryDelay)
+                categories = try? JSONDecoder().decode([XtreamCategoryDTO].self, from: try await fetch(categoriesURL))
+            }
+            for category in categories ?? [] {
+                if let id = category.categoryID?.value, let name = category.categoryName?.value { groups[id] = name }
             }
         } catch is CancellationError {
             throw CancellationError()
@@ -54,10 +67,16 @@ public struct XtreamClient: Sendable {
         }
         try Task.checkCancellation()
 
-        let data = try await fetch(Self.apiURL(credentials, action: "get_live_streams"))
-        guard let streams = try? JSONDecoder().decode([XtreamLiveStreamDTO].self, from: data) else {
-            throw Self.nonJSONProblem(data)
+        let streamsURL = Self.apiURL(credentials, action: "get_live_streams")
+        var throttle = ProgressThrottle(minimumInterval: progressInterval)
+        var attempt = try await fetchStreams(streamsURL, startedAt: startedAt, throttle: &throttle, progress: progress)
+        var decoded = try? JSONDecoder().decode([XtreamLiveStreamDTO].self, from: attempt.data)
+        if decoded == nil {
+            try await Task.sleep(for: retryDelay)
+            attempt = try await fetchStreams(streamsURL, startedAt: startedAt, throttle: &throttle, progress: progress)
+            decoded = try? JSONDecoder().decode([XtreamLiveStreamDTO].self, from: attempt.data)
         }
+        guard let streams = decoded else { throw Self.nonJSONProblem(attempt.data) }
         let ext = account.allowedFormats.isEmpty || account.allowedFormats.contains("ts") ? "ts" : "m3u8"
         let base = credentials.server.absoluteString
         let user = Self.encodeSegment(credentials.username)
@@ -84,6 +103,11 @@ public struct XtreamClient: Sendable {
                 streamURL: url
             ))
         }
+        // The number only ever goes down from what was streamed (filtering), never up.
+        progress?(LoadProgress(
+            phase: .downloading, kind: .xtream, channels: min(channels.count, attempt.objects),
+            bytesReceived: attempt.bytesReceived, bytesExpected: attempt.bytesExpected, startedAt: startedAt
+        ))
         return channels
     }
 
@@ -106,6 +130,54 @@ public struct XtreamClient: Sendable {
             // Never forward the underlying error: it can embed the request URL (and so the password).
             throw SourceProblem.unreachable
         }
+    }
+
+    private struct StreamsReply {
+        var data: Data
+        var objects: Int
+        var bytesReceived: Int64
+        var bytesExpected: Int64?
+    }
+
+    /// Streams `get_live_streams`, counting objects as the bytes arrive. The first update of every attempt
+    /// (count 0) is forced, so a retry resets the displayed count.
+    private func fetchStreams(
+        _ url: URL, startedAt: ContinuousClock.Instant, throttle: inout ProgressThrottle,
+        progress: (@Sendable (LoadProgress) -> Void)?
+    ) async throws -> StreamsReply {
+        let stream: HTTPByteStream
+        let response: HTTPURLResponse
+        do {
+            (stream, response) = try await loader.bytes(for: .spotter(url, timeout: 20))
+        } catch {
+            if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
+            throw SourceProblem.unreachable
+        }
+        guard (200..<300).contains(response.statusCode) else {
+            stream.cancel()
+            throw SourceProblem.unreachable
+        }
+        let expected = LoadProgress.expectedBytes(of: response)
+        func report(_ objects: Int, _ received: Int64, force: Bool) {
+            guard let progress, throttle.shouldEmit(at: .now, force: force) else { return }
+            progress(LoadProgress(phase: .downloading, kind: .xtream, channels: objects, bytesReceived: received, bytesExpected: expected, startedAt: startedAt))
+        }
+        report(0, 0, force: true)
+        var counter = XtreamJSONCounter()
+        var data = Data()
+        do {
+            for try await chunk in stream {
+                try Task.checkCancellation()
+                data.append(chunk)
+                counter.feed(chunk)
+                report(counter.objects, Int64(data.count), force: false)
+            }
+        } catch {
+            stream.cancel()
+            if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
+            throw SourceProblem.unreachable
+        }
+        return StreamsReply(data: data, objects: counter.objects, bytesReceived: Int64(data.count), bytesExpected: expected)
     }
 
     /// A 2xx short plain-text body is how panels at their connection cap answer.

@@ -30,14 +30,27 @@ public enum M3UParser {
     }
 
     /// Parses a streamed body without it ever touching disk or becoming one big string.
-    /// Errors thrown by the stream propagate unchanged.
+    /// Errors thrown by the stream propagate unchanged. `progress` gets a throttled `.downloading` update per chunk
+    /// and a final one whose count is the number of channels returned.
     @concurrent
-    public static func parse(bytes: HTTPByteStream, sourceID: SourceID) async throws -> M3UPlaylist {
+    public static func parse(
+        bytes: HTTPByteStream, sourceID: SourceID, expectedBytes: Int64? = nil,
+        progress: (@Sendable (LoadProgress) -> Void)? = nil, progressInterval: Duration = .milliseconds(100)
+    ) async throws -> M3UPlaylist {
         var splitter = M3ULineSplitter(sourceID: sourceID)
+        var throttle = ProgressThrottle(minimumInterval: progressInterval)
+        let startedAt = ContinuousClock.now
+        var received: Int64 = 0
         for try await chunk in bytes {
             try Task.checkCancellation()
             splitter.feed(chunk)
+            received += Int64(chunk.count)
+            if let progress, throttle.shouldEmit(at: .now) {
+                progress(LoadProgress(phase: .downloading, kind: .m3u, channels: splitter.channelCount, bytesReceived: received, bytesExpected: expectedBytes, startedAt: startedAt))
+            }
         }
-        return try splitter.finish()
+        let playlist = try splitter.finish()
+        progress?(LoadProgress(phase: .downloading, kind: .m3u, channels: playlist.channels.count, bytesReceived: received, bytesExpected: expectedBytes, startedAt: startedAt))
+        return playlist
     }
 }

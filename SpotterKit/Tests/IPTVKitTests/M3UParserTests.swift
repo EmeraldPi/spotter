@@ -191,6 +191,29 @@ import SpotterNetworking
         print("100k parse took \(clock.now - start)")
         #expect(list.channels.count == 100_000)
     }
+
+    @Test func bytesProgressReportsRunningCount() async throws {
+        let text = """
+        #EXTM3U
+        #EXTINF:-1 group-title="Sports",ESPN
+        http://tv.example.com/live/u/p/1.ts
+        #EXTINF:-1 group-title="Movies",Some Film
+        http://tv.example.com/movie/u/p/2.mp4
+        #EXTINF:-1 group-title="Sports",CNN
+        http://tv.example.com/live/u/p/3.ts
+
+        """
+        let data = Data(text.utf8)
+        let chunks = stride(from: 0, to: data.count, by: 16).map { data[$0..<min($0 + 16, data.count)] }
+        let recorder = ProgressRecorder()
+        let list = try await M3UParser.parse(bytes: HTTPByteStream(chunks: chunks), sourceID: sourceID, expectedBytes: 1234, progress: recorder.callback, progressInterval: .zero)
+        let updates = recorder.updates
+        #expect(!updates.isEmpty)
+        #expect(updates.allSatisfy { $0.bytesExpected == 1234 && $0.kind == .m3u && $0.phase == .downloading })
+        #expect(zip(updates, updates.dropFirst()).allSatisfy { $0.channels <= $1.channels && $0.bytesReceived <= $1.bytesReceived })
+        #expect(updates.last?.channels == list.channels.count)
+        #expect(updates.last?.bytesReceived == Int64(data.count))
+    }
 }
 
 private extension String {
