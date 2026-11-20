@@ -54,6 +54,7 @@ struct SourceEditorView: View {
                 if model.isSubmitting {
                     Section {
                         ProgressView("Checking…")
+                            .frame(maxWidth: .infinity)
                     }
                 }
             }
