@@ -1,4 +1,5 @@
 import Foundation
+import IPTVKit
 import Observation
 import SpotterModels
 
@@ -48,6 +49,23 @@ final class SourceEditorModel {
             let withScheme = entry.contains("://") ? entry : "http://\(entry)"
             return URL(string: withScheme)?.host() ?? "Xtream"
         }
+    }
+
+    /// The Playlist URL is an Xtream export address, so the faster live-only connection is available.
+    var xtreamSuggestion: Bool {
+        !isEditing && draft.kind == .m3u && XtreamExportURL.credentials(in: draft.m3uURL) != nil
+    }
+
+    /// Moves an Xtream export address into the Xtream fields. Only runs when the user taps the suggestion.
+    func useXtreamInstead() {
+        guard xtreamSuggestion, let found = XtreamExportURL.credentials(in: draft.m3uURL) else { return }
+        var updated = draft
+        updated.kind = .xtream
+        updated.xtreamServer = found.server.absoluteString
+        updated.xtreamUsername = found.username
+        updated.xtreamPassword = found.password
+        updated.m3uURL = ""
+        draft = updated
     }
 
     /// Loads the stored fields when editing. The password stays blank.

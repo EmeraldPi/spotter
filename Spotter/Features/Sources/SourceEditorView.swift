@@ -24,6 +24,9 @@ struct SourceEditorView: View {
                     switch model.draft.kind {
                     case .m3u:
                         M3UFields(url: $model.draft.m3uURL)
+                        if model.xtreamSuggestion {
+                            XtreamSuggestion { model.useXtreamInstead() }
+                        }
                     case .xtream:
                         XtreamFields(
                             server: $model.draft.xtreamServer,

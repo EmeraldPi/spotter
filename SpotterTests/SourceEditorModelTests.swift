@@ -228,6 +228,57 @@ struct SourceEditorModelTests {
         #expect(model.problem == nil)
     }
 
+    // MARK: Xtream suggestion
+
+    private static let exportURL = "http://h.example.com:8080/get.php?username=u&password=p&type=m3u_plus&output=ts"
+
+    @Test func suggestsXtreamForAnExportAddress() {
+        let model = SourceEditorModel(route: .add, store: makeEnv().store)
+        #expect(!model.xtreamSuggestion)
+        model.draft.m3uURL = "http://example.com/list.m3u"
+        #expect(!model.xtreamSuggestion)
+        model.draft.m3uURL = Self.exportURL
+        #expect(model.xtreamSuggestion)
+    }
+
+    @Test func noSuggestionForXtreamKindOrWhenEditing() async throws {
+        let env = makeEnv()
+        let model = SourceEditorModel(route: .add, store: env.store)
+        model.draft.m3uURL = Self.exportURL
+        model.draft.kind = .xtream
+        #expect(!model.xtreamSuggestion)
+
+        let id = try await env.store.add(SourceDraft(name: "Home", kind: .m3u, m3uURL: "http://example.com/list.m3u"))
+        let editing = SourceEditorModel(route: .edit(id), store: env.store)
+        editing.draft.m3uURL = Self.exportURL
+        #expect(!editing.xtreamSuggestion)
+    }
+
+    @Test func useXtreamInsteadFillsFieldsAndClearsTheURL() {
+        let model = SourceEditorModel(route: .add, store: makeEnv().store)
+        model.draft.name = "Mine"
+        model.draft.guideOverride = "http://guide.example.com/x.xml"
+        model.draft.m3uURL = Self.exportURL
+        model.useXtreamInstead()
+        #expect(model.draft.kind == .xtream)
+        #expect(model.draft.xtreamServer == "http://h.example.com:8080")
+        #expect(model.draft.xtreamUsername == "u")
+        #expect(model.draft.xtreamPassword == "p")
+        #expect(model.draft.m3uURL.isEmpty)
+        #expect(model.draft.name == "Mine")
+        #expect(model.draft.guideOverride == "http://guide.example.com/x.xml")
+        #expect(!model.xtreamSuggestion)
+        #expect(model.canSubmit)
+    }
+
+    @Test func useXtreamInsteadDoesNothingWithoutCredentials() {
+        let model = SourceEditorModel(route: .add, store: makeEnv().store)
+        model.draft.m3uURL = "http://example.com/list.m3u"
+        model.useXtreamInstead()
+        #expect(model.draft.kind == .m3u)
+        #expect(model.draft.m3uURL == "http://example.com/list.m3u")
+    }
+
     @Test func loadingTheDraftDoesNotClearAProblemSeededBeforeIt() async throws {
         let env = makeEnv()
         let id = try await env.store.add(SourceDraft(name: "Home", kind: .m3u, m3uURL: "http://example.com/list.m3u"))
