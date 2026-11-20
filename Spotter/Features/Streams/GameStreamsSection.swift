@@ -24,7 +24,7 @@ struct GameStreamsSection: View {
                 let networks = NetworkResolver().networks(for: game)
                 if let best = matches.best {
                     WatchButton(match: best) {
-                        if let request = PlaybackRequest.watch(game: game, matches: matches) {
+                        if let request = GamePlaybackEntry.watch(game: game, matches: matches) {
                             Task { await coordinator.play(request) }
                         }
                     }
@@ -57,12 +57,12 @@ struct GameStreamsSection: View {
     }
 
     private func play(_ match: StreamMatch, in matches: GameMatches) {
-        let request = PlaybackRequest.selected(game: game, match: match, matches: matches)
+        let request = GamePlaybackEntry.play(game: game, match: match, matches: matches)
         Task { await coordinator.play(request) }
     }
 
     private func add(_ match: StreamMatch, in matches: GameMatches) {
-        let request = PlaybackRequest.selected(game: game, match: match, matches: matches)
+        let request = GamePlaybackEntry.add(game: game, match: match, matches: matches)
         Task { await coordinator.addToMultiview(request) }
     }
 }
