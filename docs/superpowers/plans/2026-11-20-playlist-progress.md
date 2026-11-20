@@ -192,5 +192,5 @@ Rules:
 - [x] **Step 1:** `scripts/test.sh` exit 0; paste every test target's result line.
 - [x] **Step 2:** Grep `SpotterKit/Sources` for `import UIKit` and `LoadProgress`-adjacent code for any URL/string field (expect none).
 - [x] **Step 3:** AGENTS.md: replace the "Next up (before Phase 4)" block with nothing (done); Decision log entry 2026-11-20 summarizing the progress rules (phases, 10 updates/s, exact counts, previous-count bar capped at 99 %, M3U byte percent, 300 s playlist timeout, one throttle retry after 2 s, Xtream suggestion never automatic). Gotchas: none expected unless found. Tick this plan's checkboxes except Step 4.
-- [ ] **Step 4:** Whole-branch review (controller).
+- [x] **Step 4:** Whole-branch review (controller).
 - [x] **Step 5: Commit** `docs: playlist progress complete`
