@@ -71,4 +71,21 @@ import Testing
         #expect(result.map(\.sourceIndex) == [1, 0])
         #expect(result.map(\.score) == [115, 100])
     }
+
+    @Test func channelIndexIsLocalToItsSource() {
+        func source(_ order: Int, _ channels: [Channel]) -> SourceContent {
+            SourceContent(
+                sourceID: Fixture.sourceID, sourceName: "S\(order)", order: order, channels: channels,
+                guideChannelIDs: [], programmes: [])
+        }
+        let first = source(0, [channel("ESPN"), channel("CNN"), channel("PPV 3: Lakers @ Celtics"), channel("HBO")])
+        let second = source(
+            1, [channel("Fox"), channel("NBC"), channel("ABC"), channel("NBA: LAL vs BOS"), channel("TNT")])
+        let result = NameMatcher.candidates(for: Self.lakersCeltics, in: NameIndex(sources: [first, second]))
+        #expect(
+            result == [
+                NameCandidate(sourceIndex: 1, channelIndex: 3, score: 95),
+                NameCandidate(sourceIndex: 0, channelIndex: 2, score: 100),
+            ].sorted { $0.score > $1.score })
+    }
 }
