@@ -78,7 +78,7 @@ import Testing
         let loaded = try await library.load()
         #expect(loaded.sources == [b, a])
         #expect(loaded.statuses == statuses)
-        await #expect(throws: (any Error).self) { try await library.quarantineSourcesFile() }
+        await #expect(throws: SourceProblem.storage) { try await library.quarantineSourcesFile() }
     }
 
     @Test func fileStoreReadsFilesWrittenByJSONFileStore() async throws {
