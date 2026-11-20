@@ -34,6 +34,23 @@ import Testing
         ScheduleFetchResult(games: games, failedQueries: failed, attemptedQueryCount: 5)
     }
 
+    private let atp = league(.tennis, "atp")
+
+    @Test func pollDropsPreSplitTennisEntryWhenCompositeIdsArrive() {
+        let cached = [Self.game("339-2026", atp, start: 1), Self.game("n1", nba, start: 2)]
+        let polled = [Self.game("339-2026~1", atp, start: 3), Self.game("339-2026~2", atp, start: 4)]
+        let merged = ScheduleMerge.mergingPoll(cached: cached, polled: polled)
+        #expect(merged.map(\.id) == ["n1", "339-2026~1", "339-2026~2"])
+    }
+
+    @Test func partialResultDropsPreSplitTennisEntryWhenCompositeIdsArrive() {
+        let cached = [Self.game("339-2026", atp, start: 1)]
+        let fresh = [Self.game("339-2026~1", atp, start: 3)]
+        let merged = ScheduleMerge.mergingPartialResult(
+            cached: cached, result: result(fresh, failed: [LeagueQuery(sport: .tennis, leagueSlug: nil)]))
+        #expect(merged.map(\.id) == ["339-2026~1"])
+    }
+
     @Test func partialFailureKeepsFailedLeagueCachedGames() {
         let cached = [Self.game("n1", nba, start: 1), Self.game("w1", wnba, start: 2)]
         let fresh = [Self.game("w1", wnba, start: 2, detail: "new")]

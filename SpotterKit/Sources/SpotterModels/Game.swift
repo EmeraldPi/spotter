@@ -1,7 +1,7 @@
 import Foundation
 
 public struct Game: Identifiable, Codable, Sendable, Hashable {
-    /// ESPN event id.
+    /// ESPN event id; for tennis (one game per match) `eventID~competitionID`.
     public let id: String
     public let league: League
     public let startDate: Date
