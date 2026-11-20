@@ -45,10 +45,22 @@ actor ChannelLogoCache {
     }
 
     private static func load(_ url: URL, with loader: any HTTPDataLoading) async -> UIImage? {
-        guard let (data, response) = try? await loader.data(for: .spotter(url, timeout: 15)),
-              (200..<300).contains(response.statusCode), data.count <= maxBytes
+        guard let (stream, response) = try? await loader.bytes(for: .spotter(url, timeout: 15)),
+              (200..<300).contains(response.statusCode)
         else { return nil }
         if let mime = response.mimeType?.lowercased(), !mime.hasPrefix("image/"), !mime.hasPrefix("application/octet") {
+            return nil
+        }
+        // Reject by declared size before reading anything.
+        if response.expectedContentLength > Int64(maxBytes) { return nil }
+        var data = Data()
+        do {
+            for try await chunk in stream {
+                data.append(chunk)
+                // Abandon the stream as soon as the cap is exceeded.
+                if data.count > maxBytes { return nil }
+            }
+        } catch {
             return nil
         }
         return UIImage(data: data)

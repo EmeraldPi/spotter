@@ -4,16 +4,31 @@ import Testing
 import UIKit
 @testable import Spotter
 
+private final class PullCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    var count: Int { lock.withLock { value } }
+    func increment() { lock.withLock { value += 1 } }
+}
+
 private actor StubLogoLoader: HTTPDataLoading {
     private(set) var requested: [URL] = []
     private let status: Int
     private let body: Data
     private let delay: Duration
+    private let chunkSize: Int
+    private let declaredLength: Int?
+    nonisolated let pulls = PullCounter()
 
-    init(status: Int = 200, body: Data = StubLogoLoader.png, delay: Duration = .milliseconds(100)) {
+    init(
+        status: Int = 200, body: Data = StubLogoLoader.png, delay: Duration = .milliseconds(100),
+        chunkSize: Int = 64 * 1024, declaredLength: Int? = nil
+    ) {
         self.status = status
         self.body = body
         self.delay = delay
+        self.chunkSize = chunkSize
+        self.declaredLength = declaredLength
     }
 
     static let png: Data = {
@@ -24,16 +39,27 @@ private actor StubLogoLoader: HTTPDataLoading {
         }
     }()
 
-    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        if let url = request.url { requested.append(url) }
-        try await Task.sleep(for: delay)
-        let response = HTTPURLResponse(
-            url: request.url ?? URL(fileURLWithPath: "/"), statusCode: status, httpVersion: nil, headerFields: nil)
-        return (body, response ?? HTTPURLResponse())
-    }
-
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) { throw HTTPError.notHTTP }
     func download(for request: URLRequest) async throws -> (URL, HTTPURLResponse) { throw HTTPError.notHTTP }
-    func bytes(for request: URLRequest) async throws -> (HTTPByteStream, HTTPURLResponse) { throw HTTPError.notHTTP }
+
+    func bytes(for request: URLRequest) async throws -> (HTTPByteStream, HTTPURLResponse) {
+        guard let url = request.url else { throw HTTPError.notHTTP }
+        requested.append(url)
+        try await Task.sleep(for: delay)
+        let length = declaredLength ?? body.count
+        let response = HTTPURLResponse(
+            url: url, statusCode: status, httpVersion: nil, headerFields: ["Content-Length": String(length)])!
+        let body = body, chunkSize = chunkSize, pulls = pulls
+        let position = PullCounter()
+        let stream = AsyncThrowingStream<Data, any Error> {
+            pulls.increment()
+            let start = position.count * chunkSize
+            position.increment()
+            guard start < body.count else { return nil }
+            return body.subdata(in: start..<min(start + chunkSize, body.count))
+        }
+        return (HTTPByteStream(stream), response)
+    }
 }
 
 struct ChannelLogoCacheTests {
@@ -79,5 +105,32 @@ struct ChannelLogoCacheTests {
         let loader = StubLogoLoader(body: Data("not an image".utf8))
         let cache = ChannelLogoCache(loader: loader)
         #expect(await cache.image(for: url) == nil)
+    }
+
+    @Test func oversizedStreamIsAbandonedEarly() async {
+        let loader = StubLogoLoader(body: Data(count: 50_000_000), delay: .zero)
+        let cache = ChannelLogoCache(loader: loader)
+        #expect(await cache.image(for: url) == nil)
+        #expect(loader.pulls.count <= 1_048_576 / (64 * 1024) + 1)
+    }
+
+    @Test func declaredLengthOverCapIsRejectedWithoutReading() async {
+        let loader = StubLogoLoader(delay: .zero, declaredLength: 5_000_000)
+        let cache = ChannelLogoCache(loader: loader)
+        #expect(await cache.image(for: url) == nil)
+        #expect(loader.pulls.count == 0)
+    }
+}
+
+struct ChannelLogoViewTests {
+    private let a = URL(string: "https://example.com/a.png")!
+    private let b = URL(string: "https://example.com/b.png")!
+
+    @Test func loadedImageShowsOnlyForItsOwnURL() {
+        let loaded = ChannelLogoView.Loaded(url: a, image: UIImage())
+        #expect(ChannelLogoView.image(in: loaded, for: a) != nil)
+        #expect(ChannelLogoView.image(in: loaded, for: b) == nil)
+        #expect(ChannelLogoView.image(in: loaded, for: nil) == nil)
+        #expect(ChannelLogoView.image(in: nil, for: a) == nil)
     }
 }
