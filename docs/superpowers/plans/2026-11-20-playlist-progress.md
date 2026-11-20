@@ -1,6 +1,6 @@
 # Playlist Loading Progress — Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** While a source's channels load (adding, editing or refreshing), show live progress — an exact running channel count, a real percentage when the size is known, a bar against last time's count on refreshes, and a visible wait while the provider prepares the playlist — plus a one-retry guard against panel throttling and a suggestion to use Xtream when an M3U address is really an Xtream export.
 
@@ -98,16 +98,16 @@ Rules:
 - Playlist (M3U) request timeout becomes 300 s; API calls keep 20 s; guide downloads keep 120 s.
 - Carry-over: `HangingProtocol.stopped` becomes a `Mutex<Bool>` from `Synchronization` (package platforms are iOS/tvOS/macOS 26, so it's available).
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - `XtreamJSONCounterTests`: `[]` → 0; `{"user_info":{"auth":1}}` → 0; BOM + whitespace before `[` → counts; 3 objects → 3; nested objects/arrays inside entries don't count; braces and brackets inside strings don't count; escaped quotes and `\\` before a closing quote; every split position of a 3-object fixture (feed byte by byte and at each index) → 3; the real shape of an entry (`{"num":1,"name":"ESPN {HD}","stream_id":"7",…}`).
   - `ProgressThrottleTests`: first call emits; a call 50 ms later doesn't; 100 ms later does; `force` always emits.
   - `XtreamClientTests`: `liveStreamsReportProgressFromStream` (stub `bytes(for:)` yields the streams fixture in 7-byte chunks → progress counts are non-decreasing, and the last update equals the number of JSON objects in the fixture); `throttledStreamsReplyIsRetriedOnce` (first reply 483 bytes of `{"user_info":{}}`, second the fixture → channels returned, 2 requests, delay `.zero` in tests); `secondBadReplyKeepsTodaysError`; `categoriesFailureAfterRetryStillLoadsStreamsWithoutGroups`; `retriedStreamsCountRestartsFromZero`; `finalCountIsReturnedChannelsAfterFiltering` (fixture with section headers: final update == `channels.count` ≤ last streamed count); `authIsNeverRetried`; `cancellationDuringRetryDelayStops` (delay 10 s, cancel → `CancellationError` promptly, no second request).
   - `M3UParserTests`: `bytesProgressReportsRunningCount` (VOD entries excluded from the count; `bytesExpected` passed through; final update equals `playlist.channels.count`).
   - `SourceLoaderTests`: `.connecting` is the first update for both kinds and every update shares its `startedAt`; M3U request timeout is 300 (inspect the stub's recorded `URLRequest.timeoutInterval`); `compressedResponseHasNoExpectedBytes` (Content-Length 1000 + `Content-Encoding: gzip` → `bytesExpected == nil`); `identityResponseKeepsExpectedBytes`.
-- [ ] **Step 2: Run** `swift test --package-path SpotterKit --filter "XtreamJSONCounter|ProgressThrottle|XtreamClient|M3UParser|SourceLoader"` → FAIL. Paste the tail.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** the full `swift test --package-path SpotterKit` → PASS, 0 `warning:` (stdout+stderr). Paste the tail.
-- [ ] **Step 5: Commit** `feat(iptv): load progress, streamed Xtream channel count, throttle retry`
+- [x] **Step 2: Run** `swift test --package-path SpotterKit --filter "XtreamJSONCounter|ProgressThrottle|XtreamClient|M3UParser|SourceLoader"` → FAIL. Paste the tail.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** the full `swift test --package-path SpotterKit` → PASS, 0 `warning:` (stdout+stderr). Paste the tail.
+- [x] **Step 5: Commit** `feat(iptv): load progress, streamed Xtream channel count, throttle retry`
 
 ---
 
@@ -128,9 +128,9 @@ func useXtreamInstead()              // kind = .xtream; fills xtreamServer/Usern
 ```
 UI (`XtreamSuggestion` view, below the Playlist URL field when `xtreamSuggestion`): text "This looks like an Xtream account. Use the faster live-only connection?" and a `Button("Use Xtream")`. Never automatic; the user still taps Add.
 
-- [ ] **Step 1: Failing tests.** `XtreamExportURLTests`: the owner-shaped URL `http://h.example.com:8080/get.php?username=u&password=p&type=m3u_plus&output=ts` → server `http://h.example.com:8080`, `u`, `p`; https; uppercase `GET.PHP` and `USERNAME=`; leading/trailing spaces and a trailing newline; a base path `http://h.example.com:8080/portal/get.php?…` → server `http://h.example.com:8080/portal`; missing or empty password → nil; `/playlist.m3u` → nil; percent-encoded password decoded. `SourceEditorModelTests`: suggestion only in add mode with kind `.m3u`; `useXtreamInstead()` fills fields and clears the URL.
-- [ ] **Step 2–4:** RED (paste tail) → implement → GREEN via `scripts/test.sh` (0 project warnings).
-- [ ] **Step 5: Commit** `feat(sources): suggest Xtream for Xtream-export playlist addresses`
+- [x] **Step 1: Failing tests.** `XtreamExportURLTests`: the owner-shaped URL `http://h.example.com:8080/get.php?username=u&password=p&type=m3u_plus&output=ts` → server `http://h.example.com:8080`, `u`, `p`; https; uppercase `GET.PHP` and `USERNAME=`; leading/trailing spaces and a trailing newline; a base path `http://h.example.com:8080/portal/get.php?…` → server `http://h.example.com:8080/portal`; missing or empty password → nil; `/playlist.m3u` → nil; percent-encoded password decoded. `SourceEditorModelTests`: suggestion only in add mode with kind `.m3u`; `useXtreamInstead()` fills fields and clears the URL.
+- [x] **Step 2–4:** RED (paste tail) → implement → GREEN via `scripts/test.sh` (0 project warnings).
+- [x] **Step 5: Commit** `feat(sources): suggest Xtream for Xtream-export playlist addresses`
 
 ---
 
@@ -177,20 +177,20 @@ Rules:
 - **Sheet:** replaces `ProgressView("Checking…")` with `LoadProgressView(progress: model.checkProgress ?? .connecting(model.draft.kind, startedAt: submitStart), previousCount: model.previousChannelCount)`, full width in the existing section.
 - **Sources row:** while `refreshProgress[id]` exists, the row hides its trailing spinner and `SourceStatusLine`'s "Loading channels…" line, and shows `LoadProgressView` full width below the name inside the row's main `VStack` — primary, secondary (kept: the channel count is the point) and the bar. Otherwise the row is unchanged (today's spinner while only the guide refreshes).
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - `LoadProgressTextTests`: every row of the table (exact strings); fraction never > 1.0 when bytes exceed `bytesExpected`; Review Focus 4 (previous 1,000: 999 → 0.99, 1,000 → indeterminate, 55,000 → indeterminate).
   - `SourcesStoreTests`: `checkProgressFlowsDuringAdd` (stub loading emits connecting → downloading ×3 → returns; store shows them in order, then `.saving`, then nil after add returns); `refreshProgressClearsOnDisable` and `…OnDelete` (Review Focus 5); `cancelledCheckClearsProgress`; `staleCallbackAfterCancelIsDropped`; `cancelledCheckCannotClearANewerCheck` (check A suspended in the stub, cancel, start check B, release A → B's progress intact); `guideOnlyRefreshHasNoChannelProgress`; `previousChannelCountComesFromStatus`.
-- [ ] **Step 2: Run** `scripts/test.sh` (suite-level filters) → FAIL. Paste the tail.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** `scripts/test.sh` → PASS (BUILD/TEST SUCCEEDED, 0 project warnings). Then on the agent simulator only, a DEBUG preview check: add previews "Progress – connecting", "– Xtream downloading", "– M3U percent", "– refresh bar", "– saving" in `LoadProgressView.swift`; render them via the Xcode MCP `RenderPreview` if reachable, otherwise add a DEBUG launch argument `-SpotterProgressDemo` that shows a list of the five states and take one clean-install screenshot `docs/screenshots/playlist-progress/states.png` on `0F9489BB-B851-4084-BD4B-AD441DFB84C5`. Install the build in place on the owner's iPhone `E4622C39-E9F0-40EE-A185-74893B668F50`. Describe the image in the report.
-- [ ] **Step 5: Commit** `feat(sources): live load progress in the add sheet and Sources list`
+- [x] **Step 2: Run** `scripts/test.sh` (suite-level filters) → FAIL. Paste the tail.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** `scripts/test.sh` → PASS (BUILD/TEST SUCCEEDED, 0 project warnings). Then on the agent simulator only, a DEBUG preview check: add previews "Progress – connecting", "– Xtream downloading", "– M3U percent", "– refresh bar", "– saving" in `LoadProgressView.swift`; render them via the Xcode MCP `RenderPreview` if reachable, otherwise add a DEBUG launch argument `-SpotterProgressDemo` that shows a list of the five states and take one clean-install screenshot `docs/screenshots/playlist-progress/states.png` on `0F9489BB-B851-4084-BD4B-AD441DFB84C5`. Install the build in place on the owner's iPhone `E4622C39-E9F0-40EE-A185-74893B668F50`. Describe the image in the report.
+- [x] **Step 5: Commit** `feat(sources): live load progress in the add sheet and Sources list`
 
 ---
 
 ### Task 4: Wrap-up
 
-- [ ] **Step 1:** `scripts/test.sh` exit 0; paste every test target's result line.
-- [ ] **Step 2:** Grep `SpotterKit/Sources` for `import UIKit` and `LoadProgress`-adjacent code for any URL/string field (expect none).
-- [ ] **Step 3:** AGENTS.md: replace the "Next up (before Phase 4)" block with nothing (done); Decision log entry 2026-11-20 summarizing the progress rules (phases, 10 updates/s, exact counts, previous-count bar capped at 99 %, M3U byte percent, 300 s playlist timeout, one throttle retry after 2 s, Xtream suggestion never automatic). Gotchas: none expected unless found. Tick this plan's checkboxes except Step 4.
+- [x] **Step 1:** `scripts/test.sh` exit 0; paste every test target's result line.
+- [x] **Step 2:** Grep `SpotterKit/Sources` for `import UIKit` and `LoadProgress`-adjacent code for any URL/string field (expect none).
+- [x] **Step 3:** AGENTS.md: replace the "Next up (before Phase 4)" block with nothing (done); Decision log entry 2026-11-20 summarizing the progress rules (phases, 10 updates/s, exact counts, previous-count bar capped at 99 %, M3U byte percent, 300 s playlist timeout, one throttle retry after 2 s, Xtream suggestion never automatic). Gotchas: none expected unless found. Tick this plan's checkboxes except Step 4.
 - [ ] **Step 4:** Whole-branch review (controller).
-- [ ] **Step 5: Commit** `docs: playlist progress complete`
+- [x] **Step 5: Commit** `docs: playlist progress complete`

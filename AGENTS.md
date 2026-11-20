@@ -22,8 +22,6 @@ A free, open-source iPhone/iPad app (tvOS later) that lists sports games on **to
 | 6 Hardening + release readiness | to be written at start of phase | — |
 | 7 tvOS | needs its own design pass | — |
 
-**Next up (before Phase 4):** playlist loading progress — approved design `docs/superpowers/specs/2026-11-20-playlist-progress-design.md`, plan `docs/superpowers/plans/2026-11-20-playlist-progress.md` (in progress). Carry into its plan: `SpotterNetworkingTests/HangingProtocol.stopped` is read/written without synchronization (test-only race).
-
 Update this table (and the plan checkboxes) as tasks land. Record notable decisions and gotchas in **Decision log** / **Gotchas** below in the same commit that introduces them.
 
 ## Hard rules
@@ -107,6 +105,7 @@ Relevant skills for this project: `swiftui-patterns`, `swiftui-liquid-glass`, `s
 - 2026-11-20 — Phase 3 lifecycle: exclusions are pruned after 7 days; rematch on games/content/override change and every 5 minutes; a populated stream list stays visible during a rematch. Demo mode loads ESPN logos but makes no schedule/IPTV requests.
 - 2026-11-20 — Channel logos (owner choice): any `tvg-logo` URL a playlist lists may load, but only through `ChannelLogoCache` (private `URLSessionLoader`: ephemeral, no URLCache/cookies; memory-only, ≤ 300 entries, ≤ 1 MB, http/https only, failures remembered per session). Never `AsyncImage` for channel logos.
 - 2026-11-20 — Tennis game ids are `eventID~competitionID` (one game per match); legacy tennis exclusions/pins keyed by event id are not migrated (pre-release; they expire). `ScheduleMerge` drops a cached plain-event-id entry once composite ids for it arrive.
+- 2026-11-20 — Playlist load progress (spec `docs/superpowers/specs/2026-11-20-playlist-progress-design.md`): phases connecting → downloading → saving; ≤ 10 updates/s (`ProgressThrottle`); channel counts are exact (Xtream counted while streaming); M3U shows a byte percent when the size is known, otherwise the previous channel count drives a bar capped at 99 %; playlist timeout 300 s; one retry after 2 s when an Xtream panel answers 2xx with an unreadable body (throttle); transport/non-2xx errors are never retried; streams are cancelled on every early exit. Progress callbacks run on the loading task and must only hop to the main actor. Store progress is token-guarded (check token / refresh token), and tokens are taken or invalidated before any await. The "Use Xtream" suggestion for `get.php` export URLs is never automatic; credentials are form-decoded like PHP `$_GET` (raw `+` = space) and duplicate username/password keys give no suggestion. `XtreamServer.normalize` keeps IPv6 hosts single-bracketed.
 
 ## Gotchas
 
