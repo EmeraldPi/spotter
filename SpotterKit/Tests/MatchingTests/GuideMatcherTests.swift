@@ -214,4 +214,67 @@ import Testing
         // 60 min / 8 = 7.
         #expect(try ufcScore(offsetHours: -1) == 108)
     }
+
+    // MARK: Property check against a brute-force reference
+
+    struct LCG {
+        var state: UInt64
+        mutating func next(_ bound: Int) -> Int {
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            return Int((state >> 33) % UInt64(bound))
+        }
+    }
+
+    @Test(arguments: [UInt64](1...12)) func candidatesMatchBruteForceReference(seed: UInt64) {
+        let titles = [
+            "Lakers at Celtics", "Celtics vs Lakers", "Lakers Pregame", "Celtics Highlights", "LAL vs BOS",
+            "Basketball: Lakers at Celtics", "Hockey: Lakers at Celtics", "Evening News", "LIVE: Lakers at Celtics",
+            "Lakers at Celtics Replay", "Boston Celtics v Los Angeles Lakers",
+        ]
+        var random = LCG(state: seed)
+        let idB = SourceID.new()
+        let ids = [Fixture.sourceID, idB]
+        let g = nbaGame()
+        var programmes: [[Programme]] = [[], []]
+        for _ in 0..<400 {
+            let sourceIndex = random.next(2)
+            let offset = Double(random.next(65) - 32) * 900  // 15-minute grid, ±8 h: plenty of equal starts
+            let duration = Double(random.next(6) + 2) * 1800
+            programmes[sourceIndex].append(
+                programme(
+                    titles[random.next(titles.count)], guideChannelID: "g\(random.next(3))",
+                    start: Self.start.addingTimeInterval(offset), duration: duration))
+        }
+        let sources = (0..<2).map { index in
+            source(
+                order: index, id: ids[index],
+                channels: (0..<4).map { channel("c\($0)", key: "\(index)-\($0)", source: ids[index], guideChannelID: "g\($0 % 3)") },
+                programmes: programmes[index])
+        }
+        let actual = Set(candidates(g, sources).map { "\($0.sourceIndex)/\($0.channelIndex)" })
+
+        let away = TeamPhrases(g.away, league: g.league)
+        let home = TeamPhrases(g.home, league: g.league)
+        var expected = Set<String>()
+        for (sourceIndex, content) in sources.enumerated() {
+            for p in content.programmes {
+                guard p.stop > Self.now, p.stop > Self.start.addingTimeInterval(-1800),
+                    p.start >= Self.start.addingTimeInterval(-4 * 3600), p.start <= Self.start.addingTimeInterval(4 * 3600)
+                else { continue }
+                let title = MatchText.tokens(p.title)
+                let detail = MatchText.tokens((p.subtitle ?? "") + " " + MatchText.firstSentence(p.summary ?? ""))
+                guard
+                    TeamPhraseMatcher.match(title, away: away, home: home) != nil
+                        || TeamPhraseMatcher.match(detail, away: away, home: home) != nil
+                else { continue }
+                let tokens = Set(title).union(detail).union(p.categories.flatMap(MatchText.tokens))
+                guard SportWords.hint(tokens, sport: g.league.sport, league: g.league) != .conflicting else { continue }
+                for (channelIndex, c) in content.channels.enumerated() where c.guideChannelID == p.guideChannelID {
+                    expected.insert("\(sourceIndex)/\(channelIndex)")
+                }
+            }
+        }
+        #expect(!expected.isEmpty)
+        #expect(actual == expected)
+    }
 }

@@ -38,7 +38,18 @@ public struct GuideIndex: Sendable {
                 entries.append((sourceIndex, programme))
             }
         }
-        entries.sort { $0.programme.start < $1.programme.start }
+        // Refs are assigned after this sort, so ref order == start order; ties break on source, guide channel and
+        // title (then stable input order) to keep the index deterministic.
+        entries = entries.enumerated().sorted { lhs, rhs in
+            let (a, b) = (lhs.element, rhs.element)
+            if a.programme.start != b.programme.start { return a.programme.start < b.programme.start }
+            if a.sourceIndex != b.sourceIndex { return a.sourceIndex < b.sourceIndex }
+            if a.programme.guideChannelID != b.programme.guideChannelID {
+                return a.programme.guideChannelID < b.programme.guideChannelID
+            }
+            if a.programme.title != b.programme.title { return a.programme.title < b.programme.title }
+            return lhs.offset < rhs.offset
+        }.map(\.element)
 
         var postings: [String: [UInt32]] = [:]
         for (ref, entry) in entries.enumerated() {
@@ -47,6 +58,12 @@ public struct GuideIndex: Sendable {
                 postings[token, default: []].append(UInt32(ref))
             }
         }
+
+        #if DEBUG
+            for list in postings.values {
+                assert(zip(list, list.dropFirst()).allSatisfy { $0 < $1 }, "posting lists must be strictly increasing")
+            }
+        #endif
 
         self.programmes = entries.map(\.programme)
         self.programmeSources = entries.map(\.sourceIndex)
