@@ -27,7 +27,11 @@ actor StubSourceLoading: SourceLoading {
     typealias ChannelsHandler = @Sendable (SourceConfiguration, SourceID) async throws -> ChannelLoad
     typealias GuideHandler = @Sendable ([URL], GuideWindow) async throws -> GuideLoad
 
+    /// Like `ChannelsHandler`, but receives the progress callback the store passed in.
+    typealias ProgressHandler = @Sendable (SourceConfiguration, SourceID, (@Sendable (LoadProgress) -> Void)?) async throws -> ChannelLoad
+
     private var channelsHandler: ChannelsHandler
+    private var progressHandler: ProgressHandler?
     private var guideHandler: GuideHandler
     private(set) var channelCalls = 0
     private(set) var channelSourceIDs: [SourceID] = []
@@ -37,19 +41,25 @@ actor StubSourceLoading: SourceLoading {
 
     init(
         channels: @escaping ChannelsHandler = { _, id in StubSourceLoading.channelLoad(id) },
-        guide: @escaping GuideHandler = { _, _ in StubSourceLoading.guideLoad() }
+        guide: @escaping GuideHandler = { _, _ in StubSourceLoading.guideLoad() },
+        channelsWithProgress: ProgressHandler? = nil
     ) {
         channelsHandler = channels
+        progressHandler = channelsWithProgress
         guideHandler = guide
     }
 
     func setChannels(_ handler: @escaping ChannelsHandler) { channelsHandler = handler }
+    func setChannelsWithProgress(_ handler: ProgressHandler?) { progressHandler = handler }
     func setGuide(_ handler: @escaping GuideHandler) { guideHandler = handler }
 
-    func loadChannels(_ configuration: SourceConfiguration, sourceID: SourceID) async throws -> ChannelLoad {
+    func loadChannels(
+        _ configuration: SourceConfiguration, sourceID: SourceID, progress: (@Sendable (LoadProgress) -> Void)?
+    ) async throws -> ChannelLoad {
         channelCalls += 1
         channelSourceIDs.append(sourceID)
         configurations.append(configuration)
+        if let progressHandler { return try await progressHandler(configuration, sourceID, progress) }
         let handler = channelsHandler
         return try await handler(configuration, sourceID)
     }
@@ -135,5 +145,22 @@ actor SpyingSecretStore: SecretStore {
 
     func storeIfAbsent(_ data: Data, for account: String) async throws -> Data {
         try await base.storeIfAbsent(data, for: account)
+    }
+}
+
+
+/// Parks callers one at a time: `wait()` suspends until the test calls `release()`.
+actor StepGate {
+    private(set) var waiting = 0
+    private var continuations: [CheckedContinuation<Void, Never>] = []
+
+    func wait() async {
+        waiting += 1
+        await withCheckedContinuation { continuations.append($0) }
+    }
+
+    func release() {
+        guard !continuations.isEmpty else { return }
+        continuations.removeFirst().resume()
     }
 }

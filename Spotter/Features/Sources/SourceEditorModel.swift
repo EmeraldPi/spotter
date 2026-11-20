@@ -12,6 +12,8 @@ final class SourceEditorModel {
     }
     private(set) var isSubmitting = false
     private(set) var problem: SourceProblem?
+    /// When the running submit began; the sheet counts elapsed time from here until the store reports.
+    private(set) var submitStart = ContinuousClock.now
 
     let route: SourceEditorRoute
     private let store: SourcesStore
@@ -51,6 +53,15 @@ final class SourceEditorModel {
         }
     }
 
+    /// The store's progress while this model's submit is running.
+    var checkProgress: LoadProgress? { isSubmitting ? store.checkProgress : nil }
+
+    /// Edit mode only: how many channels the source had before this check.
+    var previousChannelCount: Int? {
+        guard case .edit(let id) = route else { return nil }
+        return store.previousChannelCount(for: id)
+    }
+
     /// The Playlist URL is an Xtream export address, so the faster live-only connection is available.
     var xtreamSuggestion: Bool {
         !isEditing && draft.kind == .m3u && XtreamExportURL.credentials(in: draft.m3uURL) != nil
@@ -80,6 +91,7 @@ final class SourceEditorModel {
     func submit() async -> Bool {
         guard canSubmit else { return false }
         isSubmitting = true
+        submitStart = .now
         problem = nil
         defer { isSubmitting = false }
 
@@ -113,6 +125,7 @@ final class SourceEditorModel {
 
     /// Stops a check in progress; nothing is saved.
     func cancel() {
+        if submitTask != nil { store.cancelCheck() }
         submitTask?.cancel()
         submitTask = nil
     }

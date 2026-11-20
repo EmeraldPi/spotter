@@ -1,3 +1,4 @@
+import IPTVKit
 import SpotterModels
 import SwiftUI
 
@@ -56,8 +57,10 @@ struct SourceEditorView: View {
 
                 if model.isSubmitting {
                     Section {
-                        ProgressView("Checking…")
-                            .frame(maxWidth: .infinity)
+                        LoadProgressView(
+                            progress: model.checkProgress
+                                ?? .connecting(model.draft.kind, startedAt: model.submitStart),
+                            previousCount: model.previousChannelCount)
                     }
                 }
             }

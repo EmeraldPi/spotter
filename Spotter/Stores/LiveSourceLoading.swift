@@ -9,8 +9,10 @@ struct LiveSourceLoading: SourceLoading {
         loader: URLSessionLoader(),
         workDirectory: URL.temporaryDirectory.appending(path: "SpotterSourceWork", directoryHint: .isDirectory))
 
-    func loadChannels(_ configuration: SourceConfiguration, sourceID: SourceID) async throws -> ChannelLoad {
-        try await loader.loadChannels(configuration, sourceID: sourceID)
+    func loadChannels(
+        _ configuration: SourceConfiguration, sourceID: SourceID, progress: (@Sendable (LoadProgress) -> Void)?
+    ) async throws -> ChannelLoad {
+        try await loader.loadChannels(configuration, sourceID: sourceID, progress: progress)
     }
 
     func loadGuide(urls: [URL], window: GuideWindow) async throws -> GuideLoad {

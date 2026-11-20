@@ -6,10 +6,14 @@ struct SourceStatusLine: View {
     let source: Source
     let status: SourceStatus
     let isRefreshing: Bool
+    /// False while a progress view reports the channel load in its place.
+    var showsChannelLine = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            if isRefreshing && status.channelsRefreshedAt == nil && status.channelsProblem == nil {
+            if !showsChannelLine {
+                EmptyView()
+            } else if isRefreshing && status.channelsRefreshedAt == nil && status.channelsProblem == nil {
                 Text("Loading channels…")
             } else if let refreshed = status.channelsRefreshedAt {
                 Text("\(status.channelCount.formatted()) \(status.channelCount == 1 ? "channel" : "channels") · Updated \(refreshed, format: .relative(presentation: .named))")

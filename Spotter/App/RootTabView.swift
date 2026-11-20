@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 
 struct RootTabView: View {
@@ -31,5 +32,13 @@ struct RootTabView: View {
             searchQuery = query
             selection = .search
         })
+        #if DEBUG
+        .overlay {
+            // `-SpotterProgressDemo` shows the load-progress states over the app.
+            if ProcessInfo.processInfo.arguments.contains("-SpotterProgressDemo") {
+                LoadProgressGallery()
+            }
+        }
+        #endif
     }
 }

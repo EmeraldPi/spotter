@@ -188,7 +188,9 @@ private extension Game {
 }
 
 private struct PreviewSourceLoading: SourceLoading {
-    func loadChannels(_ configuration: SourceConfiguration, sourceID: SourceID) async throws -> ChannelLoad {
+    func loadChannels(
+        _ configuration: SourceConfiguration, sourceID: SourceID, progress: (@Sendable (LoadProgress) -> Void)?
+    ) async throws -> ChannelLoad {
         throw SourceProblem.unreachable
     }
 

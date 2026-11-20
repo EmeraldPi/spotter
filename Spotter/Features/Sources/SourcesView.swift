@@ -24,6 +24,8 @@ struct SourcesView: View {
                                     source: source,
                                     status: sourcesStore.statuses[source.id] ?? .empty,
                                     isRefreshing: sourcesStore.refreshing.contains(source.id),
+                                    progress: sourcesStore.refreshProgress[source.id],
+                                    previousCount: sourcesStore.previousChannelCount(for: source.id),
                                     onEdit: { editor = .edit(source.id) },
                                     onRefresh: { refresh(source) },
                                     onToggle: { toggle(source) },

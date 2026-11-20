@@ -807,13 +807,13 @@ struct SourcesStoreTests {
 
     // MARK: Atomic commit
 
-    private func makeGatedEnv() -> (store: SourcesStore, library: SourceLibrary, secrets: GatedSecretStore, root: URL) {
+    private func makeGatedEnv(loading: StubSourceLoading = StubSourceLoading()) -> (store: SourcesStore, library: SourceLibrary, secrets: GatedSecretStore, root: URL) {
         let root = URL.temporaryDirectory.appending(path: "SpotterTests-\(UUID().uuidString)", directoryHint: .isDirectory)
         let secrets = GatedSecretStore()
         let library = SourceLibrary(
             secrets: secrets, sourcesFile: root.appending(path: "sources.json"),
             cacheRoot: { id in root.appending(path: id.rawValue.uuidString, directoryHint: .isDirectory) })
-        return (SourcesStore(library: library, loading: StubSourceLoading()), library, secrets, root)
+        return (SourcesStore(library: library, loading: loading), library, secrets, root)
     }
 
     @Test func addCommitFailureRollsBackEverything() async throws {
@@ -1045,5 +1045,229 @@ struct SourcesStoreTests {
 
         #expect(env.store.statuses[id]?.guideProblem == .credentialsMissing)
         #expect(env.store.statuses[id]?.channelsProblem == nil)
+    }
+
+    // MARK: Load progress
+
+    private nonisolated static let t0 = ContinuousClock.now
+    private nonisolated static let connecting = LoadProgress.connecting(.m3u, startedAt: t0)
+    private nonisolated static func downloading(_ channels: Int, startedAt: ContinuousClock.Instant = t0) -> LoadProgress {
+        LoadProgress(
+            phase: .downloading, kind: .m3u, channels: channels, bytesReceived: Int64(channels) * 10,
+            bytesExpected: nil, startedAt: startedAt)
+    }
+
+    /// Yields until `condition` holds (bounded, so a bug fails instead of hanging).
+    private func settle(_ condition: @MainActor () -> Bool) async {
+        for _ in 0..<5_000 {
+            if condition() { return }
+            await Task.yield()
+        }
+    }
+
+    @Test func checkProgressFlowsDuringAdd() async throws {
+        let steps = StepGate()
+        let loading = StubSourceLoading(channelsWithProgress: { _, id, progress in
+            for update in [Self.connecting, Self.downloading(10), Self.downloading(20), Self.downloading(30)] {
+                progress?(update)
+                await steps.wait()
+            }
+            return StubSourceLoading.channelLoad(id)
+        })
+        let env = makeGatedEnv(loading: loading)
+        let secretGate = Gate()
+        await env.secrets.arm(secretGate)
+        let store = env.store
+        let draft = m3uDraft
+        let task = Task { try await store.add(draft) }
+
+        var seen: [LoadProgress?] = []
+        for (index, expected) in [Self.connecting, Self.downloading(10), Self.downloading(20), Self.downloading(30)].enumerated() {
+            while await steps.waiting <= index { await Task.yield() }
+            await settle { store.checkProgress == expected }
+            seen.append(store.checkProgress)
+            await steps.release()
+        }
+        while await secretGate.entered == 0 { await Task.yield() }
+        #expect(store.checkProgress?.phase == .saving)
+        #expect(store.checkProgress?.channels == 2)
+        await secretGate.open()
+        _ = try await task.value
+
+        #expect(seen == [Self.connecting, Self.downloading(10), Self.downloading(20), Self.downloading(30)])
+        #expect(store.checkProgress == nil)
+    }
+
+    /// Adds a source with the plain stub, then makes channel loads park after one progress update.
+    private func parkedRefreshEnv() async throws -> (env: Env, id: SourceID, gate: Gate) {
+        let env = makeEnv()
+        let id = try await addAndSettle(env)
+        let gate = Gate()
+        await env.loading.setChannelsWithProgress { _, id, progress in
+            progress?(Self.downloading(5))
+            await gate.pass()
+            return StubSourceLoading.channelLoad(id)
+        }
+        return (env, id, gate)
+    }
+
+    @Test func refreshProgressClearsOnDisable() async throws {
+        let (env, id, gate) = try await parkedRefreshEnv()
+        let store = env.store
+        let refresh = Task { await store.refresh(id, force: true) }
+        await settle { store.refreshProgress[id]?.phase == .downloading }
+        #expect(store.refreshProgress[id] == Self.downloading(5))
+
+        await store.setEnabled(false, id: id)
+        #expect(store.refreshProgress[id] == nil)
+        await gate.open()
+        await refresh.value
+        await store.waitForRefresh(id)
+        #expect(store.refreshProgress[id] == nil)
+    }
+
+    @Test func refreshProgressClearsOnDelete() async throws {
+        let (env, id, gate) = try await parkedRefreshEnv()
+        let store = env.store
+        let refresh = Task { await store.refresh(id, force: true) }
+        await settle { store.refreshProgress[id]?.phase == .downloading }
+        #expect(store.refreshProgress[id] != nil)
+
+        await store.delete(id)
+        #expect(store.refreshProgress[id] == nil)
+        await gate.open()
+        await refresh.value
+        await store.waitForRefresh(id)
+        #expect(store.refreshProgress[id] == nil)
+    }
+
+    @Test func refreshProgressClearsWhenTheRefreshEnds() async throws {
+        let (env, id, gate) = try await parkedRefreshEnv()
+        let store = env.store
+        let refresh = Task { await store.refresh(id, force: true) }
+        await settle { store.refreshProgress[id] != nil }
+        await gate.open()
+        await refresh.value
+        #expect(store.refreshProgress.isEmpty)
+    }
+
+    @Test func cancelledCheckClearsProgress() async throws {
+        let gate = Gate()
+        let loading = StubSourceLoading(channelsWithProgress: { _, id, progress in
+            progress?(Self.connecting)
+            await gate.pass()
+            return StubSourceLoading.channelLoad(id)
+        })
+        let env = makeEnv(loading: loading)
+        let store = env.store
+        let draft = m3uDraft
+        let task = Task { try await store.add(draft) }
+        await settle { store.checkProgress != nil }
+        #expect(store.checkProgress == Self.connecting)
+
+        store.cancelCheck()
+        task.cancel()
+        #expect(store.checkProgress == nil)
+        await gate.open()
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(store.checkProgress == nil)
+        #expect(store.sources.isEmpty)
+    }
+
+    @Test func staleCallbackAfterCancelIsDropped() async throws {
+        let gate = Gate()
+        let callback = Box<(@Sendable (LoadProgress) -> Void)?>(nil)
+        let loading = StubSourceLoading(channelsWithProgress: { _, id, progress in
+            callback.value = progress
+            progress?(Self.connecting)
+            await gate.pass()
+            return StubSourceLoading.channelLoad(id)
+        })
+        let env = makeEnv(loading: loading)
+        let store = env.store
+        let draft = m3uDraft
+        let task = Task { try await store.add(draft) }
+        await settle { store.checkProgress != nil }
+
+        store.cancelCheck()
+        task.cancel()
+        callback.value?(Self.downloading(99))
+        for _ in 0..<200 { await Task.yield() }
+        #expect(store.checkProgress == nil)
+
+        await gate.open()
+        _ = await task.result
+        #expect(store.checkProgress == nil)
+    }
+
+    @Test func cancelledCheckCannotClearANewerCheck() async throws {
+        let gateA = Gate()
+        let gateB = Gate()
+        let calls = Box(0)
+        let loading = StubSourceLoading(channelsWithProgress: { _, id, progress in
+            calls.value += 1
+            if calls.value == 1 {
+                progress?(Self.connecting)
+                await gateA.pass()
+            } else {
+                progress?(Self.downloading(7))
+                await gateB.pass()
+            }
+            return StubSourceLoading.channelLoad(id)
+        })
+        let env = makeEnv(loading: loading)
+        let store = env.store
+        let draftA = m3uDraft
+        let draftB = SourceDraft(name: "Other", kind: .m3u, m3uURL: "http://example.com/other.m3u")
+        let taskA = Task { try await store.add(draftA) }
+        while await gateA.entered == 0 { await Task.yield() }
+        await settle { store.checkProgress == Self.connecting }
+
+        store.cancelCheck()
+        taskA.cancel()
+        let taskB = Task { try await store.add(draftB) }
+        while await gateB.entered == 0 { await Task.yield() }
+        await settle { store.checkProgress == Self.downloading(7) }
+
+        await gateA.open()
+        _ = await taskA.result
+        for _ in 0..<200 { await Task.yield() }
+        #expect(store.checkProgress == Self.downloading(7))
+
+        await gateB.open()
+        _ = try await taskB.value
+        #expect(store.checkProgress == nil)
+    }
+
+    @Test func guideOnlyRefreshHasNoChannelProgress() async throws {
+        let env = makeEnv()
+        let id = try await addAndSettle(env)
+        let gate = Gate()
+        await env.loading.setGuide { _, _ in
+            await gate.pass()
+            return StubSourceLoading.guideLoad()
+        }
+        env.clock.advance(hours: 5)   // channels fresh, guide stale
+        let store = env.store
+        let refresh = Task { await store.refresh(id, force: false) }
+        while await gate.entered == 0 { await Task.yield() }
+
+        #expect(store.refreshing.contains(id))
+        #expect(store.refreshProgress[id] == nil)
+        await gate.open()
+        await refresh.value
+        #expect(store.refreshProgress.isEmpty)
+        #expect(await env.loading.channelCalls == 1)
+    }
+
+    @Test func previousChannelCountComesFromStatus() async throws {
+        let env = makeEnv()
+        let id = try await addAndSettle(env)
+        #expect(env.store.previousChannelCount(for: id) == 2)
+        #expect(env.store.previousChannelCount(for: .new()) == nil)
+
+        let empty = Source(id: .new(), name: "Empty", kind: .m3u, addedAt: .now)
+        env.store.seedForPreview(sources: [empty], statuses: [empty.id: .empty], refreshing: [])
+        #expect(env.store.previousChannelCount(for: empty.id) == nil)
     }
 }
