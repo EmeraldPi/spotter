@@ -333,10 +333,12 @@ import Testing
 
         env.coordinator.closeSingle(id: env.coordinator.singlePlayer!.id)
         env.context(.multiview)
+        let callsBefore = env.runtime.calls
         let add = Task { await env.coordinator.addToMultiview(F.request("m1")) }
         await settle()
         #expect(env.hub.engines.count == 1)
         #expect(env.coordinator.requestedChannelIDs.contains(F.id("m1")))
+        #expect(env.runtime.calls == callsBefore)  // an unvalidated reservation holds no audio demand
         env.coordinator.reconcileChannels(F.lookup(["m1"]), completeSources: [F.sourceA])
         await add.value
         await settle()
@@ -448,5 +450,32 @@ import Testing
         let newLoad = log.lastIndex { $0.contains(":load=") }
         #expect(targetStop != nil && singleStop != nil && newLoad != nil, "\(log)")
         #expect(targetStop! < singleStop! && singleStop! < newLoad!, "\(log)")
+    }
+
+    @Test func laterCompleteSnapshotOmittingAChannelDeauthorizesIt() async {
+        let env = PlaybackEnv(requiresValidation: true)
+        env.ready()
+        env.coordinator.reconcileChannels(F.lookup(["s1"]), completeSources: [F.sourceA])
+        env.coordinator.reconcileChannels(F.lookup(["x"]), completeSources: [F.sourceA])
+        await env.coordinator.play(F.request("s1"))
+        await settle()
+        #expect(env.hub.engines.isEmpty)
+        #expect(env.runtime.calls.isEmpty)
+    }
+
+    @Test func transferOmittedFromCompleteSnapshotIsRejectedAndReleasesDemand() async {
+        let env = PlaybackEnv(requiresValidation: true)
+        env.ready()
+        env.context(.multiview)
+        let add = Task { await env.coordinator.addToMultiview(F.request("m1")) }
+        await settle()
+        #expect(env.coordinator.requestedChannelIDs.contains(F.id("m1")))
+        env.coordinator.reconcileChannels(F.lookup(["other"]), completeSources: [F.sourceA])
+        await add.value
+        await settle()
+        #expect(env.coordinator.multiview.tiles.isEmpty)
+        #expect(env.coordinator.problem == .sourceUnavailable)
+        #expect(env.runtime.calls.isEmpty)
+        #expect(!env.coordinator.requestedChannelIDs.contains(F.id("m1")))
     }
 }

@@ -58,7 +58,9 @@ final class PlaybackCoordinator {
     /// Requests being transferred (token → request), so their channels join the requested-ID lookup.
     private var inFlight: [UUID: PlaybackRequest] = [:]
     /// Channels found in a validated snapshot. Nothing starts before its channel is in here (when required).
-    @ObservationIgnored private var validated: Set<ChannelID> = []
+    @ObservationIgnored private var validated: [ChannelID: SourceID] = [:]
+    @ObservationIgnored private var snapshotCount = 0
+    @ObservationIgnored private var lastCompleteSources: Set<SourceID> = []
     @ObservationIgnored private let requiresValidation: Bool
     @ObservationIgnored private var validationWaiters: [CheckedContinuation<Void, Never>] = []
     /// A persistent audio failure rests here until a new trigger; no automatic re-attempt.
@@ -149,7 +151,10 @@ final class PlaybackCoordinator {
 
     private var wantsPlayback: Bool {
         guard isForegroundEligible else { return false }
-        if reservations > 0 { return true }
+        // A reservation drives demand only once its channel is validated: no audio for unvalidated channels.
+        if inFlight.values.contains(where: { !requiresValidation || validated[$0.queue.current.channel.id] != nil }) {
+            return true
+        }
         if let single = singlePlayer { return Self.wants(single) && isValidated(single) }
         return selectedTab == .multiview && multiview.hasPlayableVisibleTile
     }
@@ -160,7 +165,7 @@ final class PlaybackCoordinator {
     }
 
     private func isValidated(_ controller: PlaybackController) -> Bool {
-        !requiresValidation || validated.contains(controller.currentCandidate.channel.id)
+        !requiresValidation || validated[controller.currentCandidate.channel.id] != nil
     }
 
     /// Reconciles engines with the current context and demand. Losses are applied before anything else.
@@ -360,12 +365,21 @@ final class PlaybackCoordinator {
             token == transferToken && isForegroundEligible && admits(request) && singlePlayer === origin
                 && (additionID == nil || pendingAddition?.id == additionID)
         }
-        guard await waitForAudio(), isCurrent() else { return false }
-        // The incoming channel must be in a validated snapshot before it may load.
-        while requiresValidation, !validated.contains(request.queue.current.channel.id) {
+        // The incoming channel must be in a validated snapshot before audio activates or anything loads.
+        let incoming = request.queue.current.channel
+        let startedAt = snapshotCount
+        while requiresValidation, validated[incoming.id] == nil {
             await withCheckedContinuation { validationWaiters.append($0) }
             guard isCurrent() else { return false }
+            // Definitive absence from a snapshot that arrived while waiting rejects the request.
+            if snapshotCount > startedAt, validated[incoming.id] == nil, lastCompleteSources.contains(incoming.sourceID),
+                lastLookup[incoming.id] == nil
+            {
+                problem = .sourceUnavailable
+                return false
+            }
         }
+        guard await waitForAudio(), isCurrent() else { return false }
 
         let selectAudio = selectsAudio ?? (origin != nil || { if case .replace = target { true } else { false } }())
         // Everything below runs without suspending.
@@ -444,8 +458,12 @@ final class PlaybackCoordinator {
     /// nonempty snapshot; only they can prove removal.
     func reconcileChannels(_ channelsByID: [ChannelID: Channel], completeSources: Set<SourceID>) {
         lastLookup = channelsByID
-        validated.formUnion(channelsByID.keys)
-        if requiresValidation { multiview.setValidatedChannels(validated) }
+        snapshotCount += 1
+        lastCompleteSources = completeSources
+        // A channel definitively absent from a complete snapshot loses its validated status.
+        validated = validated.filter { channelsByID[$0.key] != nil || !completeSources.contains($0.value) }
+        for (id, channel) in channelsByID { validated[id] = channel.sourceID }
+        if requiresValidation { multiview.setValidatedChannels(Set(validated.keys)) }
         resumeValidationWaiters()
         let enabled = enabledSources ?? completeSources
         singlePlayer?.reconcile(channelsByID: channelsByID, enabledSources: enabled, completeSources: completeSources)
