@@ -92,6 +92,21 @@ struct PlaybackLogPrivacyTests {
         }
     }
 
+    @Test func shortUserWithEmptyPasswordIsRefused() {
+        guard case .unsupported = PlaybackLogPrivacy.protect(url("https://ab:@h10.example.invalid/c.ts")) else {
+            Issue.record("`ab:@` is not redacted by the engine and must be refused")
+            return
+        }
+    }
+
+    @Test func benignShortQueryValueIsRefusedByDesign() {
+        // Deliberately broad fail-closed policy: ?hd=1 is refused like ?username=ab.
+        guard case .unsupported = PlaybackLogPrivacy.protect(url("https://h17.example.invalid/c.ts?hd=1")) else {
+            Issue.record("short values of unverified query names are refused, credential-like or not")
+            return
+        }
+    }
+
     @Test(arguments: Array(PlaybackLogPrivacy.verifiedShortQueryNames.sorted()))
     func verifiedShortQueryNamesAreRedactedByTheEngine(name: String) throws {
         let protection = try protect("https://h14.example.invalid/c.ts?\(name)=zq9")

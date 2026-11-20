@@ -10,7 +10,8 @@ import Foundation
 /// `/live|movie|series|timeshift/<user>/<pass>/` layout, and query parameters named exactly `password`, `pwd`,
 /// `passwd`, `token`, `apikey`, `api_key`, `secret`, `signature`, `access_token`. It does NOT redact a short
 /// `user` in `user:pass@`, a short Xtream username, or short values of other names (`username`, `user`, `key`...).
-/// Any short value outside the covered shapes cannot be protected, so the URL is refused before any load and
+/// Also not hidden: `user:@` (empty password). Any short value outside the covered shapes - including EVERY short
+/// query value of an unverified name, credential-like or not (`?hd=1`) - cannot be protected, so the URL is refused before any load and
 /// flagged for owner review rather than guessed at.
 enum PlaybackLogPrivacy {
     enum Outcome {
@@ -64,13 +65,17 @@ enum PlaybackLogPrivacy {
         let password = components.percentEncodedPassword.map { $0.removingPercentEncoding ?? $0 }
         if let user, !user.isEmpty { values.insert(user) }
         if let password, !password.isEmpty { values.insert(password) }
-        // The engine hides a short password and a lone userinfo, but not a short user that has a password.
-        if let user, !user.isEmpty, user.utf8.count < minimumRegistrableBytes, password?.isEmpty == false {
+        // The engine hides a short password and a lone userinfo (`user@`), but not a short user once a colon is
+        // present, even with an empty password (`user:@`, probed: nothing is redacted).
+        if let user, !user.isEmpty, user.utf8.count < minimumRegistrableBytes, password != nil {
             unprotectable = true
         }
         for item in components.queryItems ?? [] {
             if let value = item.value, !value.isEmpty {
                 values.insert(value)
+                // Deliberately broad (owner ruling, pending validation against a real source): EVERY short value
+                // of an unverified parameter name is refused, not only credential-looking names such as `username`.
+                // Benign short values like `?hd=1` are refused too; telling them apart would be guesswork.
                 if value.utf8.count < minimumRegistrableBytes, !verifiedShortQueryNames.contains(item.name) {
                     unprotectable = true
                 }
