@@ -353,4 +353,24 @@ import SpotterNetworking
         let urls = await loader.requested.map(\.absoluteString)
         #expect(urls.filter { $0.contains("get_live_categories") }.count == 1)
     }
+
+    @Test func downloadingStartsOnTheFirstBodyChunk() async throws {
+        let loader = HeldBodyLoader()
+        let client = XtreamClient(loader: loader, retryDelay: .zero, progressInterval: .zero)
+        let recorder = ProgressRecorder()
+        let fixtureData = try fixture("xtream-live-streams")
+        let credentials = self.credentials, sourceID = self.sourceID
+        let task = Task {
+            try await client.liveChannels(credentials, sourceID: sourceID, account: XtreamAccount(), progress: recorder.callback)
+        }
+        while await loader.byteCalls == 0 { await Task.yield() }
+        for _ in 0..<200 { await Task.yield() }
+        #expect(recorder.updates.isEmpty)   // headers are in, no body yet: still "connecting"
+
+        await loader.feed(fixtureData)
+        await loader.finish()
+        _ = try await task.value
+        #expect(!recorder.updates.isEmpty)
+        #expect(recorder.updates.allSatisfy { $0.phase == .downloading })
+    }
 }

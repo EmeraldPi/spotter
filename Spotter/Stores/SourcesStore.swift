@@ -39,6 +39,10 @@ final class SourcesStore {
     @ObservationIgnored private var detachedTasks: [UUID: (id: SourceID, task: Task<Void, Never>)] = [:]
     /// Identifies the current add/edit check; callbacks from a replaced or cancelled check are dropped.
     @ObservationIgnored private var checkToken = UUID()
+    /// One per check validation / channels load; progress is accepted only while its load is running, so a
+    /// callback queued behind the load's end can't resurrect cleared progress.
+    @ObservationIgnored private var checkLoadToken: UUID?
+    @ObservationIgnored private var refreshLoadTokens: [SourceID: UUID] = [:]
     @ObservationIgnored private var persistTask: Task<Bool, Never>?
     /// The one in-memory copy of enabled sources' channels and guide data, valid for `contentCacheRevision`.
     @ObservationIgnored private var contentCache: [SourceContent] = []
@@ -244,6 +248,7 @@ final class SourcesStore {
     /// Drops the check in progress: later callbacks from it are ignored and its progress disappears at once.
     func cancelCheck() {
         checkToken = UUID()
+        checkLoadToken = nil
         setCheckProgress(nil)
     }
 
@@ -399,6 +404,7 @@ final class SourcesStore {
         }
         refreshTasks[id] = nil
         refreshing.remove(id)
+        refreshLoadTokens[id] = nil
         setRefreshProgress(id, nil)
     }
 
@@ -447,13 +453,22 @@ final class SourcesStore {
             return
         }
         let load: ChannelLoad
+        let loadToken = UUID()
+        refreshLoadTokens[id] = loadToken
         setRefreshProgress(id, .connecting(source.kind, startedAt: .now))
-        defer { if refreshTasks[id]?.token == token { setRefreshProgress(id, nil) } }
+        defer {
+            if refreshTasks[id]?.token == token {
+                refreshLoadTokens[id] = nil
+                setRefreshProgress(id, nil)
+            }
+        }
         do {
             load = try await loading.loadChannels(configuration, sourceID: id) { update in
-                Task { @MainActor in self.applyRefreshProgress(update, id: id, token: token) }
+                Task { @MainActor in self.applyRefreshProgress(update, id: id, token: token, loadToken: loadToken) }
             }
+            if refreshLoadTokens[id] == loadToken { refreshLoadTokens[id] = nil }
         } catch {
+            if refreshLoadTokens[id] == loadToken { refreshLoadTokens[id] = nil }
             guard isLive(id, token) else { return }
             if let problem = Self.problem(from: error, fallback: .unreachable) {
                 setProblem(id) { $0.channelsProblem = problem }
@@ -588,11 +603,15 @@ final class SourcesStore {
 
     private func validate(_ parsed: Parsed, sourceID: SourceID, token: UUID) async throws -> ChannelLoad {
         let load: ChannelLoad
+        let loadToken = UUID()
+        if checkToken == token { checkLoadToken = loadToken }
         do {
             load = try await loading.loadChannels(parsed.configuration, sourceID: sourceID) { update in
-                Task { @MainActor in self.applyCheckProgress(update, token: token) }
+                Task { @MainActor in self.applyCheckProgress(update, token: token, loadToken: loadToken) }
             }
+            if checkLoadToken == loadToken { checkLoadToken = nil }
         } catch {
+            if checkLoadToken == loadToken { checkLoadToken = nil }
             throw Self.problem(from: error, fallback: .unreachable) ?? CancellationError()
         }
         if checkToken == token {
@@ -606,6 +625,7 @@ final class SourcesStore {
     private func beginCheck() -> UUID {
         let token = UUID()
         checkToken = token
+        checkLoadToken = nil
         setCheckProgress(nil)
         return token
     }
@@ -614,13 +634,13 @@ final class SourcesStore {
         if checkToken == token { setCheckProgress(nil) }
     }
 
-    private func applyCheckProgress(_ update: LoadProgress, token: UUID) {
-        guard checkToken == token, checkProgress?.phase != .saving else { return }
+    private func applyCheckProgress(_ update: LoadProgress, token: UUID, loadToken: UUID) {
+        guard checkToken == token, checkLoadToken == loadToken, checkProgress?.phase != .saving else { return }
         setCheckProgress(update)
     }
 
-    private func applyRefreshProgress(_ update: LoadProgress, id: SourceID, token: UUID) {
-        guard refreshTasks[id]?.token == token, refreshProgress[id]?.phase != .saving else { return }
+    private func applyRefreshProgress(_ update: LoadProgress, id: SourceID, token: UUID, loadToken: UUID) {
+        guard refreshTasks[id]?.token == token, refreshLoadTokens[id] == loadToken, refreshProgress[id]?.phase != .saving else { return }
         setRefreshProgress(id, update)
     }
 

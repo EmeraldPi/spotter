@@ -1385,4 +1385,61 @@ struct SourcesStoreTests {
         await gate.open()
         await store.waitForRefresh(id)
     }
+
+    // MARK: Per-load progress tokens
+
+    private func capturingLoading(fail: Bool) -> (StubSourceLoading, Box<(@Sendable (LoadProgress) -> Void)?>) {
+        let callback = Box<(@Sendable (LoadProgress) -> Void)?>(nil)
+        let loading = StubSourceLoading(channelsWithProgress: { _, id, progress in
+            callback.value = progress
+            if fail { throw SourceProblem.unreachable }
+            return StubSourceLoading.channelLoad(id)
+        })
+        return (loading, callback)
+    }
+
+    @Test func lateCheckCallbackAfterAddIsDropped() async throws {
+        let (loading, callback) = capturingLoading(fail: false)
+        let env = makeEnv(loading: loading)
+        _ = try await env.store.add(m3uDraft)
+        callback.value?(Self.downloading(9))
+        for _ in 0..<200 { await Task.yield() }
+        #expect(env.store.checkProgress == nil)
+    }
+
+    @Test func lateCheckCallbackAfterFailedAddIsDropped() async throws {
+        let (loading, callback) = capturingLoading(fail: true)
+        let env = makeEnv(loading: loading)
+        await #expect(throws: SourceProblem.unreachable) { try await env.store.add(m3uDraft) }
+        callback.value?(Self.downloading(9))
+        for _ in 0..<200 { await Task.yield() }
+        #expect(env.store.checkProgress == nil)
+    }
+
+    @Test func lateRefreshCallbackDuringGuideStepIsDropped() async throws {
+        for fail in [false, true] {
+            let env = makeEnv()
+            let id = try await addAndSettle(env)
+            let callback = Box<(@Sendable (LoadProgress) -> Void)?>(nil)
+            let guideGate = Gate()
+            await env.loading.setChannelsWithProgress { _, id, progress in
+                callback.value = progress
+                if fail { throw SourceProblem.unreachable }
+                return StubSourceLoading.channelLoad(id)
+            }
+            await env.loading.setGuide { _, _ in
+                await guideGate.pass()
+                return StubSourceLoading.guideLoad()
+            }
+            let store = env.store
+            let refresh = Task { await store.refresh(id, force: true) }
+            await spin { await guideGate.entered > 0 }   // channels step is over, guide step in flight
+            callback.value?(Self.downloading(9))
+            for _ in 0..<200 { await Task.yield() }
+            #expect(store.refreshProgress[id] == nil)
+            await guideGate.open()
+            await refresh.value
+            #expect(store.refreshProgress[id] == nil)
+        }
+    }
 }

@@ -155,7 +155,7 @@ public struct XtreamClient: Sendable {
     }
 
     /// Streams `get_live_streams`, counting objects as the bytes arrive. The first update of every attempt
-    /// (count 0) is forced, so a retry resets the displayed count.
+    /// (on its first body chunk) is forced, so a retry resets the displayed count.
     private func fetchStreams(
         _ url: URL, startedAt: ContinuousClock.Instant, throttle: inout ProgressThrottle,
         progress: (@Sendable (LoadProgress) -> Void)?
@@ -177,15 +177,18 @@ public struct XtreamClient: Sendable {
             guard let progress, throttle.shouldEmit(at: .now, force: force) else { return }
             progress(LoadProgress(phase: .downloading, kind: .xtream, channels: objects, bytesReceived: received, bytesExpected: expected, startedAt: startedAt))
         }
-        report(0, 0, force: true)
         var counter = XtreamJSONCounter()
         var data = Data()
+        // Headers alone don't end "connecting": a stalled body keeps the waiting state. The first chunk of every
+        // attempt is forced, which also resets a retry's displayed count.
+        var isFirstChunk = true
         do {
             for try await chunk in stream {
                 try Task.checkCancellation()
                 data.append(chunk)
                 counter.feed(chunk)
-                report(counter.objects, Int64(data.count), force: false)
+                report(counter.objects, Int64(data.count), force: isFirstChunk)
+                isFirstChunk = false
             }
         } catch {
             stream.cancel()

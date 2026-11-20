@@ -45,7 +45,8 @@ struct LoadProgressText: Equatable {
 
     private static func downloading(_ progress: LoadProgress, previousCount: Int?) -> LoadProgressText {
         let count = progress.channels.formatted(.number)
-        if let expected = progress.bytesExpected, expected > 0 {
+        // Byte percent is M3U-only: Xtream always reports by channel count.
+        if progress.kind == .m3u, let expected = progress.bytesExpected, expected > 0 {
             let fraction = min(1.0, Double(progress.bytesReceived) / Double(expected))
             let percent = Int(fraction * 100)
             let received = progress.bytesReceived.formatted(.byteCount(style: .file))

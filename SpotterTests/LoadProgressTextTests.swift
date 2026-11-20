@@ -97,4 +97,16 @@ struct LoadProgressTextTests {
         let text = LoadProgressText.make(progress(.saving, channels: 55_299), previousCount: 55_300, elapsed: .seconds(90))
         #expect(text == LoadProgressText(primary: "Saving 55,299 channels…", secondary: nil, fraction: nil, isIndeterminate: true))
     }
+    @Test func xtreamIgnoresBytesExpected() {
+        let progress = LoadProgress(
+            phase: .downloading, kind: .xtream, channels: 27_412, bytesReceived: 9_400_000, bytesExpected: 20_000_000,
+            startedAt: .now)
+        let text = LoadProgressText.make(progress, previousCount: 55_300, elapsed: .seconds(9))
+        #expect(text.primary == "Downloading channels… 27,412")
+        #expect(text.secondary == "27,412 of about 55,300")
+        let bare = LoadProgressText.make(progress, previousCount: nil, elapsed: .seconds(9))
+        #expect(bare.primary == "Downloading channels… 27,412")
+        #expect(bare.secondary == "9.4 MB")
+        #expect(bare.fraction == nil)
+    }
 }
