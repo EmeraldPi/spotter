@@ -24,6 +24,11 @@ public final class PlaybackController: Identifiable {
 
     public var currentCandidate: PlaybackCandidate { request.queue.current }
     public var hasNextStream: Bool { request.queue.next() != nil }
+    /// False after a reconciliation found the current channel removed or its source disabled: the stream cannot be
+    /// loaded, retried or resumed. Only an explicit Next to a valid successor clears it.
+    public private(set) var canStartCurrentCandidate = true
+    /// The current and remaining channels, for building a requested-ID lookup.
+    public var requestedChannelIDs: Set<ChannelID> { Set(request.queue.remainingCandidates.map(\.id)) }
     /// True while an engine is attached or a recovery episode owns the reload, i.e. the stream is not stopped.
     public var isLoaded: Bool { observedDriver != nil || isRecovering }
     /// The volume last requested by the owner (before mute is applied by the engine).
@@ -45,7 +50,7 @@ public final class PlaybackController: Identifiable {
     @ObservationIgnored public private(set) var activeRole: PlaybackOutputRole?
     /// Told after user- or engine-driven changes to play intent or terminal state, never after owner calls such as
     /// `start`, `resume`, `suspend`, `stop` or `setVolume`. A multiview session uses it to migrate audio.
-    @ObservationIgnored var onAvailabilityChange: (@MainActor () -> Void)?
+    @ObservationIgnored public var onAvailabilityChange: (@MainActor () -> Void)?
     /// Set by a `MultiviewSession` that owns this controller. While true the public engine-changing commands
     /// (`start`, `resume`, `suspend`, `stop`, `setVolume`) are ignored so nothing outside the session can load a
     /// hidden engine, double audio or skip survivor promotion; the session uses the `owner…` variants.
@@ -115,9 +120,27 @@ public final class PlaybackController: Identifiable {
         beginLoad(role: role)
     }
 
+    /// Updates future URL inputs and prunes unavailable successors without reordering or resetting the cursor. An
+    /// unavailable current remains a display snapshot but synchronously cancels/stops, finalizes `.sourceUnavailable`
+    /// and cannot load or Retry. `completeSources` are the sources with a validated, nonempty snapshot; an omitted
+    /// source is unknown and never proves removal.
+    public func reconcile(
+        channelsByID: [ChannelID: Channel], enabledSources: Set<SourceID>, completeSources: Set<SourceID>
+    ) {
+        var queue = request.queue
+        let currentAvailable = queue.reconcile(
+            channelsByID: channelsByID, enabledSources: enabledSources, completeSources: completeSources)
+        request.queue = queue
+        guard !currentAvailable, canStartCurrentCandidate else { return }
+        canStartCurrentCandidate = false
+        cancelRecovery()
+        resetEpisode()
+        finish(with: .sourceUnavailable)
+    }
+
     /// Explicit Play. Never revives a terminal stream; reloads only a session that an outage invalidated.
     public func play() {
-        guard !isTerminal, let role = permittedLoadRole() else { return }  // a managed tile asks the session first
+        guard !isTerminal, canStartCurrentCandidate, let role = permittedLoadRole() else { return }  // a managed tile asks the session first
         defer { onAvailabilityChange?() }
         wantsToPlay = true
         if let observedDriver {
@@ -154,7 +177,7 @@ public final class PlaybackController: Identifiable {
 
     /// Explicit Retry: a fresh load of the current stream with a new episode and new play intent.
     public func retry() {
-        guard let role = permittedLoadRole() else { return }
+        guard canStartCurrentCandidate, let role = permittedLoadRole() else { return }
         wantsToPlay = true
         beginLoad(role: role)
         onAvailabilityChange?()
@@ -164,6 +187,7 @@ public final class PlaybackController: Identifiable {
     @discardableResult
     public func tryNextStream(excluding: Set<ChannelID> = []) -> Bool {
         guard let role = permittedLoadRole(), request.queue.advance(excluding: excluding) else { return false }
+        canStartCurrentCandidate = true
         wantsToPlay = true
         beginLoad(role: role)
         onAvailabilityChange?()
@@ -229,6 +253,7 @@ public final class PlaybackController: Identifiable {
 
     /// A user-initiated load: supersedes any recovery and starts a new episode.
     private func beginLoad(role: PlaybackOutputRole) {
+        guard canStartCurrentCandidate else { return }
         cancelRecovery()
         resetEpisode()
         sessionInvalidated = false
@@ -447,6 +472,7 @@ public final class PlaybackController: Identifiable {
     /// Stops the current engine, loads a fresh one and gives it the observation budget to start moving.
     private func freshLoadRung(token: UUID) async -> RungOutcome {
         guard let role = activeRole else { return .cancelled }
+        guard canStartCurrentCandidate else { return .terminal }
         let baseline = movingEpoch
         cancelHealthy()
         guard let (driver, attempt) = installEngine(role: role, initialStatus: .reconnecting) else { return .terminal }

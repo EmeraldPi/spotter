@@ -1,9 +1,13 @@
 import Foundation
 import SwiftUI
+import UIKit
 
 struct RootTabView: View {
     @State private var selection: AppTab = InitialTabArgument.value ?? .games
     @State private var searchQuery = ""
+    @State private var viewport = CGSize.zero
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(PlaybackCoordinator.self) private var coordinator
 
     var body: some View {
         TabView(selection: $selection) {
@@ -27,6 +31,19 @@ struct RootTabView: View {
         // instead of waiting for a second tap on the field.
         .tabViewSearchActivation(.searchTabSelection)
         .tabBarMinimizeBehavior(.onScrollDown)
+        // Playback context hooks run for every tab and call the coordinator synchronously (never in a Task).
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+            viewport = size
+            applyPlaybackContext()
+        }
+        .onChange(of: selection) { applyPlaybackContext() }
+        .onChange(of: scenePhase) { applyPlaybackContext() }
+        .onChange(of: coordinator.multiviewNavigationID) { _, id in
+            guard let id else { return }
+            selection = .multiview
+            coordinator.acknowledgeMultiviewNavigation(id: id)
+            applyPlaybackContext()
+        }
         .environment(\.openTab, OpenTabAction { selection = $0 })
         .environment(\.openSearch, OpenSearchAction { query in
             searchQuery = query
@@ -40,5 +57,12 @@ struct RootTabView: View {
             }
         }
         #endif
+    }
+
+    private func applyPlaybackContext() {
+        coordinator.applyContext(
+            selectedTab: selection, scenePhase: scenePhase,
+            visibleLimit: MultiviewViewport.visibleLimit(
+                isPhone: UIDevice.current.userInterfaceIdiom == .phone, size: viewport))
     }
 }

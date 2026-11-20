@@ -8,6 +8,7 @@ struct SpotterApp: App {
     @State private var matchStore: MatchStore
     @State private var sourcesStore: SourcesStore
     @State private var channelLogoCache = ChannelLogoCache()
+    @State private var playbackCoordinator: PlaybackCoordinator
     private let isDemo: Bool
     @Environment(\.scenePhase) private var scenePhase
 
@@ -20,10 +21,14 @@ struct SpotterApp: App {
             _preferencesStore = State(initialValue: PreviewData.preferencesStore(PreviewData.preferences))
             _matchStore = State(initialValue: PreviewData.matchStore())
             _sourcesStore = State(initialValue: PreviewData.demoSourcesStore())
+            // Demo: fake engines and a no-op runtime; no production engine or audio session is ever created.
+            _playbackCoordinator = State(initialValue: PlaybackCoordinator.preview())
             return
         }
         #endif
         isDemo = false
+        _playbackCoordinator = State(initialValue: DemoContentArgument.isUnitTestHost
+            ? previewCoordinator() : PlaybackCoordinator(runtime: PlaybackRuntime.live()))
         _scheduleStore = State(initialValue: ScheduleStore())
         _preferencesStore = State(initialValue: PreferencesStore())
         _matchStore = State(initialValue: MatchStore())
@@ -39,11 +44,13 @@ struct SpotterApp: App {
             } else {
             RootTabView()
                 .modifier(MatchingDriver(isEnabled: !isDemo))
+                .modifier(PlaybackDriver(isEnabled: !isDemo))
                 .preferredColorScheme(.dark)
                 .environment(scheduleStore)
                 .environment(preferencesStore)
                 .environment(sourcesStore)
                 .environment(matchStore)
+                .environment(playbackCoordinator)
                 .environment(\.channelLogoCache, channelLogoCache)
                 .onChange(of: scenePhase) { _, phase in
                     guard !isDemo else { return }
@@ -55,6 +62,7 @@ struct SpotterApp: App {
                 .task {
                     // Demo content stays exactly as seeded: no loading, no network.
                     guard !isDemo else { return }
+                    playbackCoordinator.start()
                     await preferencesStore.load()
                     await matchStore.load()
                     async let schedule: Void = scheduleStore.start()
@@ -64,4 +72,14 @@ struct SpotterApp: App {
             }
         }
     }
+}
+
+/// The inert coordinator the test host uses (DEBUG builds only); release builds never take that path.
+@MainActor
+private func previewCoordinator() -> PlaybackCoordinator {
+    #if DEBUG
+    PlaybackCoordinator.preview()
+    #else
+    PlaybackCoordinator(runtime: PlaybackRuntime.live())
+    #endif
 }

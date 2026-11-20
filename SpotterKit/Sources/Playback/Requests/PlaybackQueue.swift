@@ -5,6 +5,9 @@ import SpotterModels
 public struct PlaybackQueue: Sendable {
     private var candidates: [PlaybackCandidate]
     private var index: Int
+    /// Set by `reconcile`; nil until a reconciliation happened (the request's own matches are trusted until then).
+    private var enabledSources: Set<SourceID>?
+    private var validatedIDs: Set<ChannelID>?
 
     /// Deduplicates by channel (first occurrence wins), drops everything before `selected`,
     /// and fails when `selected` is absent.
@@ -21,7 +24,7 @@ public struct PlaybackQueue: Sendable {
     /// The current candidate and the ones after it.
     public var remainingCandidates: [PlaybackCandidate] { Array(candidates[index...]) }
 
-    /// The next candidate after the current one whose channel is not excluded.
+    /// The next candidate after the current one whose channel is not excluded and may be loaded.
     public func next(excluding: Set<ChannelID> = []) -> PlaybackCandidate? {
         nextIndex(excluding: excluding).map { candidates[$0] }
     }
@@ -34,7 +37,49 @@ public struct PlaybackQueue: Sendable {
         return true
     }
 
+    /// Updates future URL inputs from `channelsByID` and prunes unavailable successors **without reordering or
+    /// moving the cursor**. A candidate is removed when its source is disabled, or when its source's snapshot is
+    /// complete and the channel is absent. The current candidate is never removed (it stays a display snapshot);
+    /// the result says whether it is still available. Sources that are not complete (cache unreadable, empty or
+    /// not yet loaded) prove nothing, so retained candidates stay, but later `next`/`advance` calls only consider
+    /// candidates present in the validated snapshot.
+    @discardableResult
+    public mutating func reconcile(
+        channelsByID: [ChannelID: Channel], enabledSources: Set<SourceID>, completeSources: Set<SourceID>
+    ) -> Bool {
+        self.enabledSources = enabledSources
+        validatedIDs = Set(channelsByID.keys)
+
+        func resolve(_ candidate: PlaybackCandidate) -> PlaybackCandidate? {
+            let source = candidate.channel.sourceID
+            guard enabledSources.contains(source) else { return nil }
+            if let channel = channelsByID[candidate.id] {
+                return PlaybackCandidate(channel: channel, sourceName: candidate.sourceName)
+            }
+            return completeSources.contains(source) ? nil : candidate
+        }
+
+        let currentAvailable: Bool
+        if let updated = resolve(candidates[index]) {
+            candidates[index] = updated
+            currentAvailable = true
+        } else {
+            currentAvailable = false
+        }
+        let future = candidates[(index + 1)...].compactMap(resolve)
+        candidates = Array(candidates[...index]) + future
+        return currentAvailable
+    }
+
+    private func isLoadable(_ candidate: PlaybackCandidate) -> Bool {
+        if let enabledSources, !enabledSources.contains(candidate.channel.sourceID) { return false }
+        if let validatedIDs, !validatedIDs.contains(candidate.id) { return false }
+        return true
+    }
+
     private func nextIndex(excluding: Set<ChannelID>) -> Int? {
-        candidates.indices.dropFirst(index + 1).first { !excluding.contains(candidates[$0].id) }
+        candidates.indices.dropFirst(index + 1).first {
+            !excluding.contains(candidates[$0].id) && isLoadable(candidates[$0])
+        }
     }
 }

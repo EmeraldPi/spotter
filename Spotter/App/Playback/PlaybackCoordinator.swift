@@ -1,0 +1,400 @@
+import Foundation
+import Observation
+import Playback
+import SpotterModels
+import SwiftUI
+
+/// The single authority that arbitrates full-screen vs Multiview playback, source invalidation and the
+/// platform-service demand (audio session, idle timer).
+///
+/// Everything that can *lose* eligibility (scene, tab, interruption, route, source removal) runs synchronously:
+/// pending launches are invalidated and affected engines are muted/suspended before any `await`. Only positive
+/// demand (audio activation) and snapshot work are asynchronous, and their completions are generation-guarded.
+@MainActor @Observable
+final class PlaybackCoordinator {
+    private(set) var singlePlayer: PlaybackController?
+    let multiview: MultiviewSession
+    private(set) var pendingAddition: MultiviewAddition?
+    private(set) var problem: PlaybackProblem?
+    private(set) var multiviewNavigationID: UUID?
+
+    /// Every channel the open players may still try; drives the requested-ID lookup.
+    var requestedChannelIDs: Set<ChannelID> {
+        var ids = multiview.requestedChannelIDs
+        if let singlePlayer { ids.formUnion(singlePlayer.requestedChannelIDs) }
+        return ids
+    }
+
+    private enum Interruption { case none, held, awaitingActive }
+    private enum TransferTarget { case add, replace(tileID: UUID) }
+
+    @ObservationIgnored private let runtime: any PlaybackRuntimeManaging
+    @ObservationIgnored private let controllerFactory: @MainActor (PlaybackRequest) -> PlaybackController
+
+    // Context.
+    @ObservationIgnored private var selectedTab: AppTab = .games
+    @ObservationIgnored private var scenePhase: ScenePhase = .inactive
+    @ObservationIgnored private var visibleLimit = MultiviewSession.compactLimit
+    @ObservationIgnored private var backgrounded = false
+    @ObservationIgnored private var interruption = Interruption.none
+    @ObservationIgnored private var hasAppliedContext = false
+
+    // Sources.
+    @ObservationIgnored private var enabledSources: Set<SourceID>?
+    @ObservationIgnored private var lastLookup: [ChannelID: Channel] = [:]
+
+    // Demand.
+    @ObservationIgnored private var reservations = 0
+    @ObservationIgnored private var transferToken = UUID()
+    @ObservationIgnored private var demandHeld = false
+    @ObservationIgnored private var audioReady = false
+    @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var activationTask: Task<Void, Never>?
+    @ObservationIgnored private var isSyncing = false
+    /// Non-zero while a handoff commit runs: session callbacks must not resume the suspended originating player.
+    @ObservationIgnored private var commitDepth = 0
+    @ObservationIgnored private var needsSync = false
+
+    init(
+        runtime: any PlaybackRuntimeManaging,
+        multiview: MultiviewSession = MultiviewSession(),
+        controllerFactory: @escaping @MainActor (PlaybackRequest) -> PlaybackController = {
+            PlaybackController(request: $0)
+        }
+    ) {
+        self.runtime = runtime
+        self.multiview = multiview
+        self.controllerFactory = controllerFactory
+        multiview.onDemandChange = { [weak self] in self?.syncEngines() }
+    }
+
+    /// Starts listening for audio interruptions and route changes. Not called in demo mode or the test host.
+    func start() {
+        runtime.onEvent = { [weak self] in self?.handle($0) }
+        runtime.startObserving()
+    }
+
+    // MARK: Context (synchronous)
+
+    func applyContext(selectedTab tab: AppTab, scenePhase phase: ScenePhase, visibleLimit limit: Int) {
+        // A just-committed handoff holds the tab on Multiview until the root has opened it.
+        let effectiveTab = multiviewNavigationID == nil ? tab : .multiview
+        if hasAppliedContext, effectiveTab == selectedTab, phase == scenePhase, limit == visibleLimit { return }
+        hasAppliedContext = true
+        selectedTab = effectiveTab
+        scenePhase = phase
+        visibleLimit = limit
+        // `.inactive` alone (Control Center, banners) never churns playback.
+        if phase == .background { backgrounded = true }
+        if phase == .active {
+            backgrounded = false
+            if interruption == .awaitingActive { interruption = .none }
+        }
+        syncEngines()
+    }
+
+    func acknowledgeMultiviewNavigation(id: UUID) {
+        guard multiviewNavigationID == id else { return }
+        multiviewNavigationID = nil
+    }
+
+    private var isForegroundEligible: Bool { !backgrounded && interruption == .none }
+
+    private func handle(_ event: PlaybackRuntimeEvent) {
+        switch event {
+        case .interruptionBegan:
+            interruption = .held
+        case .interruptionEnded(let shouldResume):
+            guard interruption == .held else { return }
+            if shouldResume {
+                interruption = scenePhase == .active ? .none : .awaitingActive
+            } else {
+                // The system said not to resume: clear intent so a later scene change cannot auto-play.
+                pauseAllIntent()
+                interruption = .none
+            }
+        case .privateRouteLost:
+            pauseAllIntent()
+        }
+        syncEngines()
+    }
+
+    private func pauseAllIntent() {
+        singlePlayer?.pause()
+        for tile in multiview.tiles { tile.controller.pause() }
+    }
+
+    // MARK: Engines and demand
+
+    private var wantsPlayback: Bool {
+        guard isForegroundEligible else { return false }
+        if reservations > 0 { return true }
+        if let single = singlePlayer { return Self.wants(single) }
+        return selectedTab == .multiview && multiview.hasPlayableVisibleTile
+    }
+
+    private static func wants(_ controller: PlaybackController) -> Bool {
+        controller.wantsToPlay && !controller.isTerminal && controller.status != .failed && controller.status != .ended
+            && controller.canStartCurrentCandidate
+    }
+
+    /// Reconciles engines with the current context and demand. Losses are applied before anything else.
+    private func syncEngines() {
+        if isSyncing || commitDepth > 0 {
+            needsSync = true
+            return
+        }
+        isSyncing = true
+        defer { isSyncing = false }
+        repeat {
+            needsSync = false
+            let wants = wantsPlayback
+            let multiviewContext = selectedTab == .multiview && singlePlayer == nil && isForegroundEligible
+            multiview.setVisibleLimit(visibleLimit)
+            multiview.setActive(multiviewContext && (audioReady || !wants))
+            if let single = singlePlayer {
+                if !isForegroundEligible {
+                    if single.isLoaded { single.suspend() }
+                } else if audioReady, !single.isLoaded {
+                    single.resume(role: .primary)
+                }
+            }
+            syncDemand()
+        } while needsSync
+    }
+
+    private func syncDemand() {
+        guard wantsPlayback else {
+            generation += 1
+            activationTask = nil
+            audioReady = false
+            if demandHeld {
+                demandHeld = false
+                runtime.clearDemand()
+            }
+            return
+        }
+        guard !audioReady, activationTask == nil else { return }
+        demandHeld = true
+        let mine = generation
+        activationTask = Task { [weak self] in
+            var outcome: Bool?
+            do {
+                guard let runtime = self?.runtime else { return }
+                try await runtime.setDemand(keepsScreenAwake: true, needsAudio: true)
+                outcome = true
+            } catch is CancellationError {
+                outcome = nil
+            } catch {
+                outcome = false
+            }
+            self?.activationFinished(generation: mine, outcome: outcome)
+        }
+    }
+
+    private func activationFinished(generation finished: Int, outcome: Bool?) {
+        guard finished == generation else { return }
+        activationTask = nil
+        guard let outcome else { return }
+        if outcome {
+            audioReady = true
+            problem = nil
+        } else {
+            demandHeld = false
+            problem = .audioSession
+        }
+        syncEngines()
+    }
+
+    /// True once audio is active for the current demand. False on failure, cancellation or lost eligibility.
+    private func waitForAudio() async -> Bool {
+        syncDemand()
+        if audioReady { return true }
+        guard let task = activationTask else { return false }
+        await task.value
+        return audioReady
+    }
+
+    // MARK: Full-screen playback
+
+    func play(_ request: PlaybackRequest) async {
+        guard admits(request) else {
+            problem = .sourceUnavailable
+            return
+        }
+        guard isForegroundEligible else { return }
+        problem = nil
+        if let old = singlePlayer {
+            old.onAvailabilityChange = nil
+            old.stop()
+        }
+        let controller = controllerFactory(request)
+        controller.onAvailabilityChange = { [weak self] in self?.syncEngines() }
+        singlePlayer = controller
+        syncEngines()  // Multiview stops first; the pending launch is demand; the engine loads after activation.
+        _ = await waitForAudio()
+    }
+
+    /// Closes the full-screen player with this **controller** ID. A stale ID never affects a newer player.
+    func closeSingle(id: UUID) {
+        guard let single = singlePlayer, single.id == id else { return }
+        single.onAvailabilityChange = nil
+        single.stop()
+        singlePlayer = nil
+        syncEngines()
+    }
+
+    private func admits(_ request: PlaybackRequest) -> Bool {
+        enabledSources?.contains(request.queue.current.channel.sourceID) ?? true
+    }
+
+    // MARK: Multiview
+
+    func addToMultiview(_ request: PlaybackRequest, fromSingleID: UUID? = nil) async {
+        guard admits(request), isForegroundEligible else { return }
+        var origin: PlaybackController?
+        if let fromSingleID {
+            guard let single = singlePlayer, single.id == fromSingleID else { return }  // stale origin
+            origin = single
+        }
+        switch multiview.previewAdd(request) {
+        case .full:
+            // Only records the chooser; the single player keeps playing until the user confirms.
+            pendingAddition = MultiviewAddition(request: request, fromSingleID: fromSingleID)
+            return
+        case .existing(let tileID):
+            if !multiview.isPlayable(tileID: tileID) {
+                // A paused/terminal duplicate is never implicitly revived. Without a single player there is
+                // nothing to transfer, so the game page just opens the retained session.
+                if origin == nil { navigateToMultiview() }
+                return
+            }
+        case .available:
+            break
+        }
+        _ = await transfer(request, origin: origin, target: .add)
+    }
+
+    func confirmReplacement(additionID: UUID, tileID: UUID) async {
+        guard let addition = pendingAddition, addition.id == additionID, multiview.tile(id: tileID) != nil else { return }
+        var origin: PlaybackController?
+        if let fromSingleID = addition.fromSingleID {
+            guard let single = singlePlayer, single.id == fromSingleID else {
+                pendingAddition = nil
+                return
+            }
+            origin = single
+        }
+        if await transfer(addition.request, origin: origin, target: .replace(tileID: tileID)),
+            pendingAddition?.id == additionID
+        {
+            pendingAddition = nil
+        }
+    }
+
+    func cancelAddition(id: UUID) {
+        guard pendingAddition?.id == id else { return }
+        pendingAddition = nil
+    }
+
+    /// Swaps the stream in a Multiview tile, keeping its position and audio selection.
+    func replace(tileID: UUID, with request: PlaybackRequest) async -> Bool {
+        guard admits(request), isForegroundEligible, multiview.tile(id: tileID) != nil else { return false }
+        return await transfer(request, origin: nil, target: .replace(tileID: tileID), selectsAudio: false)
+    }
+
+    /// The handoff transaction: reserve demand, activate audio **while the single player stays alive**, revalidate,
+    /// then commit with no suspension point. The reservation spans the commit so demand never dips to zero.
+    private func transfer(
+        _ request: PlaybackRequest, origin: PlaybackController?, target: TransferTarget, selectsAudio: Bool? = nil
+    ) async -> Bool {
+        reservations += 1
+        let token = UUID()
+        transferToken = token
+        syncEngines()
+        defer {
+            reservations -= 1
+            syncEngines()
+        }
+        guard await waitForAudio() else { return false }
+        guard token == transferToken, isForegroundEligible, admits(request), singlePlayer === origin else { return false }
+
+        let selectAudio = selectsAudio ?? (origin != nil || { if case .replace = target { true } else { false } }())
+        // Everything below runs without suspending.
+        switch target {
+        case .add:
+            switch multiview.previewAdd(request) {
+            case .full:
+                pendingAddition = MultiviewAddition(request: request, fromSingleID: origin?.id)
+                return false
+            case .existing(let tileID):
+                guard multiview.isPlayable(tileID: tileID) || origin == nil else { return false }
+            case .available:
+                break
+            }
+        case .replace(let tileID):
+            guard multiview.tile(id: tileID) != nil else { return false }
+        }
+
+        // Stop the single player's engine before any tile can load; it is restored if the session refuses.
+        commitDepth += 1
+        defer { commitDepth -= 1 }
+        origin?.suspend()
+        let accepted: Bool
+        switch target {
+        case .add:
+            if case .full = multiview.add(request, selectAudio: selectAudio) { accepted = false } else { accepted = true }
+        case .replace(let tileID):
+            accepted = multiview.replace(tileID: tileID, with: request, selectAudio: selectAudio)
+        }
+        guard accepted else {
+            origin?.resume(role: .primary)
+            return false
+        }
+        if let origin {
+            origin.onAvailabilityChange = nil
+            origin.stop()
+            singlePlayer = nil
+        }
+        commitDepth -= 1
+        defer { commitDepth += 1 }  // balanced by the earlier defer
+        navigateToMultiview()
+        return true
+    }
+
+    private func navigateToMultiview() {
+        selectedTab = .multiview
+        multiviewNavigationID = UUID()
+        syncEngines()
+    }
+
+    // MARK: Data
+
+    func updateGames(_ games: [Game]) {
+        multiview.updateGames(Dictionary(games.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }))
+    }
+
+    /// Synchronously stops anything whose source was disabled or removed. Runs before any content reload.
+    func restrictSources(to enabled: Set<SourceID>) {
+        enabledSources = enabled
+        multiview.setEnabledSources(enabled)
+        // An enabled-set change alone proves no channel was removed (`completeSources: []`).
+        singlePlayer?.reconcile(channelsByID: lastLookup, enabledSources: enabled, completeSources: [])
+        multiview.reconcileChannels(channelsByID: lastLookup, enabledSources: enabled, completeSources: [])
+        if let pending = pendingAddition, !enabled.contains(pending.request.queue.current.channel.sourceID) {
+            pendingAddition = nil
+        }
+        syncEngines()
+    }
+
+    /// Applies a validated snapshot of the requested channels. `completeSources` are sources with a present,
+    /// nonempty snapshot; only they can prove removal.
+    func reconcileChannels(_ channelsByID: [ChannelID: Channel], completeSources: Set<SourceID>) {
+        lastLookup = channelsByID
+        let enabled = enabledSources ?? completeSources
+        singlePlayer?.reconcile(channelsByID: channelsByID, enabledSources: enabled, completeSources: completeSources)
+        multiview.reconcileChannels(
+            channelsByID: channelsByID, enabledSources: enabled, completeSources: completeSources)
+        syncEngines()
+    }
+}

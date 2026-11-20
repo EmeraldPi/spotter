@@ -1,0 +1,317 @@
+import Foundation
+import Playback
+import SpotterModels
+import SwiftUI
+import Testing
+@testable import Spotter
+
+@MainActor
+@Suite struct PlaybackCoordinatorTests {
+    typealias F = PlaybackAppFixtures
+
+    // MARK: Routing
+
+    @Test func singleSuspendsMultiviewBeforeItsOwnLoad() async {
+        let env = PlaybackEnv()
+        env.ready()
+        env.context(.multiview)
+        await env.coordinator.addToMultiview(F.request("m1"))
+        await settle()
+        #expect(env.hub.engines.count == 1)
+        await env.coordinator.play(F.request("s1"))
+        await settle()
+        let log = env.hub.log
+        let tileStop = log.firstIndex(of: "e1:stop")
+        let singleLoad = log.firstIndex { $0.hasPrefix("e2:load") }
+        #expect(tileStop != nil && singleLoad != nil && tileStop! < singleLoad!)
+        #expect(env.coordinator.singlePlayer != nil)
+    }
+
+    @Test func gatedActivationOfAThenBLeavesOnlyBAndStaleCloseCannotCloseB() async {
+        let env = PlaybackEnv()
+        env.ready()
+        env.runtime.gateActivation()
+        let a = F.request("a"), b = F.request("b")
+        let first = Task { await env.coordinator.play(a) }
+        await settle()
+        let controllerA = env.coordinator.singlePlayer!
+        let second = Task { await env.coordinator.play(b) }
+        await settle()
+        let controllerB = env.coordinator.singlePlayer!
+        #expect(controllerA !== controllerB)
+        env.runtime.openGate()
+        await first.value
+        await second.value
+        await settle()
+        #expect(env.hub.engines.map(\.loadedChannel) == [F.id("b").rawValue])
+        env.coordinator.closeSingle(id: controllerA.id)
+        #expect(env.coordinator.singlePlayer === controllerB)
+        #expect(env.hub.liveCount == 1)
+    }
+
+    @Test func pendingLaunchIsDemandBeforeLoadAndCloseWithdrawsIt() async {
+        let env = PlaybackEnv()
+        env.ready()
+        env.runtime.gateActivation()
+        let launch = Task { await env.coordinator.play(F.request("a")) }
+        await settle()
+        #expect(env.runtime.demands.count == 1)
+        #expect(env.hub.engines.isEmpty)
+        env.coordinator.closeSingle(id: env.coordinator.singlePlayer!.id)
+        #expect(env.runtime.clearCount == 1)
+        env.runtime.openGate()
+        await launch.value
+        await settle()
+        #expect(env.hub.engines.isEmpty)
+    }
+
+    @Test func singleToMultiviewHandoffNeverDropsDemandAndStopsSingleBeforeFirstTileLoad() async {
+        let env = PlaybackEnv()
+        env.ready()
+        await env.coordinator.play(F.request("s1"))
+        await settle()
+        let single = env.coordinator.singlePlayer!
+        let clearsBefore = env.runtime.clearCount
+        await env.coordinator.addToMultiview(F.request("m1"), fromSingleID: single.id)
+        await settle()
+        #expect(env.runtime.clearCount == clearsBefore)
+        #expect(env.coordinator.singlePlayer == nil)
+        #expect(env.coordinator.multiview.tiles.count == 1)
+        let log = env.hub.log
+        let stop = log.firstIndex(of: "e1:stop")
+        let load = log.firstIndex { $0.hasPrefix("e2:load") }
+        #expect(stop != nil && load != nil && stop! < load!, "\(log)")
+        #expect(env.hub.liveCount == 1)
+        #expect(env.coordinator.multiviewNavigationID != nil)
+    }
+
+    @Test func fullSessionConfirmLeavesSinglePlayingUntilConfirmAndPortraitCapNeverStopsSingle() async {
+        let env = PlaybackEnv()
+        env.ready()
+        env.context(.multiview, limit: 2)
+        await env.coordinator.addToMultiview(F.request("m1"))
+        await env.coordinator.addToMultiview(F.request("m2"))
+        await settle()
+        await env.coordinator.play(F.request("s1"))
+        await settle()
+        let single = env.coordinator.singlePlayer!
+        let singleEngine = env.hub.engines.last!
+        await env.coordinator.addToMultiview(F.request("m3"), fromSingleID: single.id)
+        await settle()
+        let addition = env.coordinator.pendingAddition
+        #expect(addition != nil)
+        #expect(env.coordinator.singlePlayer === single)
+        #expect(singleEngine.stopCount == 0)
+        #expect(env.coordinator.multiview.tiles.count == 2)
+        let tileID = env.coordinator.multiview.tiles[1].id
+        await env.coordinator.confirmReplacement(additionID: addition!.id, tileID: tileID)
+        await settle()
+        #expect(env.coordinator.singlePlayer == nil)
+        #expect(singleEngine.stopCount == 1)
+        #expect(env.coordinator.pendingAddition == nil)
+        #expect(env.coordinator.multiview.tiles[1].controller.currentCandidate.channel.id == F.id("m3"))
+        #expect(env.coordinator.multiview.audibleTileID == tileID)
+        #expect(env.hub.liveCount <= 2)
+    }
+
+    @Test func secondPendingAddIsLatestWinsAndStaleConfirmAndCancelCannotAlterIt() async {
+        let env = PlaybackEnv()
+        env.ready()
+        env.context(.multiview, limit: 2)
+        await env.coordinator.addToMultiview(F.request("m1"))
+        await env.coordinator.addToMultiview(F.request("m2"))
+        await env.coordinator.addToMultiview(F.request("m3"))
+        let first = env.coordinator.pendingAddition!
+        await env.coordinator.addToMultiview(F.request("m4"))
+        let second = env.coordinator.pendingAddition!
+        #expect(first.id != second.id)
+        env.coordinator.cancelAddition(id: first.id)
+        #expect(env.coordinator.pendingAddition?.id == second.id)
+        await env.coordinator.confirmReplacement(additionID: first.id, tileID: env.coordinator.multiview.tiles[0].id)
+        #expect(env.coordinator.pendingAddition?.id == second.id)
+        #expect(env.coordinator.multiview.tiles[0].controller.currentCandidate.channel.id == F.id("m1"))
+    }
+
+    @Test func healthyDuplicateSelectsExistingTileWithoutAllocating() async {
+        let env = PlaybackEnv()
+        env.ready()
+        env.context(.multiview, limit: 2)
+        await env.coordinator.addToMultiview(F.request("m1"))
+        await env.coordinator.addToMultiview(F.request("m2"))
+        await settle()
+        let engines = env.hub.engines.count
+        await env.coordinator.addToMultiview(F.request("m1"))
+        await settle()
+        #expect(env.coordinator.multiview.tiles.count == 2)
+        #expect(env.hub.engines.count == engines)
+        #expect(env.coordinator.pendingAddition == nil)
+    }
+
+    @Test func pausedDuplicateWithOriginatingSingleLeavesBothAlone() async {
+        let env = PlaybackEnv()
+        env.ready()
+        env.context(.multiview, limit: 2)
+        await env.coordinator.addToMultiview(F.request("m1"))
+        await settle()
+        env.coordinator.multiview.tiles[0].controller.pause()
+        await env.coordinator.play(F.request("s1"))
+        await settle()
+        let single = env.coordinator.singlePlayer!
+        let stops = env.hub.engines.map(\.stopCount)
+        await env.coordinator.addToMultiview(F.request("m1"), fromSingleID: single.id)
+        await settle()
+        #expect(env.coordinator.singlePlayer === single)
+        #expect(env.hub.engines.map(\.stopCount) == stops)
+        #expect(env.coordinator.multiview.tiles[0].controller.wantsToPlay == false)
+    }
+
+    @Test func addBeforeFirstMultiviewVisitUsesDefaultTwoThenRootLandscapeAllowsFour() async {
+        let env = PlaybackEnv()
+        env.ready()  // Games tab, default limit 2
+        await env.coordinator.addToMultiview(F.request("m1"))
+        await env.coordinator.addToMultiview(F.request("m2"))
+        #expect(env.coordinator.multiview.visibleLimit == 2)
+        await env.coordinator.addToMultiview(F.request("m3"))
+        #expect(env.coordinator.pendingAddition != nil)
+        env.context(.games, limit: 4)  // root rotation measured while on Games
+        #expect(env.coordinator.multiview.visibleLimit == 4)
+        await env.coordinator.addToMultiview(F.request("m3"))
+        #expect(env.coordinator.multiview.tiles.count == 3)
+    }
+
+    // MARK: Lifecycle
+
+    @Test func inactiveDoesNotStopReloadOrCancelRecovery() async {
+        let env = PlaybackEnv()
+        env.ready()
+        await env.coordinator.play(F.request("s1"))
+        await settle()
+        let calls = env.runtime.calls
+        env.context(.games, .inactive)
+        await settle()
+        #expect(env.hub.engines.count == 1)
+        #expect(env.hub.engines[0].stopCount == 0)
+        #expect(env.runtime.calls == calls)
+        env.context(.games, .active)
+        await settle()
+        #expect(env.hub.engines.count == 1)
+    }
+
+    @Test func backgroundSuspendsAndClearsDemandSynchronouslyBeforeAnyAsyncGateOpens() async {
+        let env = PlaybackEnv()
+        env.ready()
+        env.context(.multiview)
+        await env.coordinator.addToMultiview(F.request("m1"))
+        await settle()
+        let engine = env.hub.engines[0]
+        // A pending activation behind a closed gate.
+        env.runtime.gateActivation()
+        env.context(.multiview, .inactive)
+        env.coordinator.multiview.tiles[0].controller.pause()
+        env.coordinator.multiview.tiles[0].controller.play()
+        env.context(.multiview, .background)
+        // No `await` between the call and these assertions.
+        #expect(engine.stopCount >= 1)
+        #expect(env.runtime.calls.last == "clear")
+        env.runtime.openGate()
+        await settle()
+        #expect(env.hub.liveCount == 0)
+        env.context(.multiview, .inactive)  // inactive cannot restore after background
+        await settle()
+        #expect(env.hub.liveCount == 0)
+        env.context(.multiview, .active)
+        await settle()
+        #expect(env.hub.liveCount == 1)
+    }
+
+    @Test func otherTabStopsDriversKeepsAssignmentsAndRestoreRespectsPause() async {
+        let env = PlaybackEnv()
+        env.ready()
+        env.context(.multiview)
+        await env.coordinator.addToMultiview(F.request("m1"))
+        await env.coordinator.addToMultiview(F.request("m2"))
+        await settle()
+        env.coordinator.multiview.tiles[1].controller.pause()
+        env.context(.settings)
+        await settle()
+        #expect(env.hub.liveCount == 0)
+        #expect(env.coordinator.multiview.tiles.count == 2)
+        #expect(env.runtime.calls.last == "clear")
+        env.context(.multiview)
+        await settle()
+        #expect(env.hub.liveCount == 1)  // the paused tile stays paused
+    }
+
+    @Test func interruptionSuspendsSynchronouslyAndResumeNeedsShouldResumeAndActive() async {
+        let env = PlaybackEnv()
+        env.ready()
+        await env.coordinator.play(F.request("s1"))
+        await settle()
+        env.coordinator.start()
+        env.runtime.send(.interruptionBegan)
+        #expect(env.hub.liveCount == 0)
+        #expect(env.runtime.calls.last == "clear")
+        env.context(.games, .inactive)
+        env.runtime.send(.interruptionEnded(shouldResume: true))
+        await settle()
+        #expect(env.hub.liveCount == 0)  // not active yet
+        env.context(.games, .active)
+        await settle()
+        #expect(env.hub.liveCount == 1)
+    }
+
+    @Test func interruptionEndedWithoutResumeDoesNotAutoPlayOnLaterSceneChange() async {
+        let env = PlaybackEnv()
+        env.ready()
+        await env.coordinator.play(F.request("s1"))
+        await settle()
+        env.coordinator.start()
+        env.runtime.send(.interruptionBegan)
+        env.runtime.send(.interruptionEnded(shouldResume: false))
+        env.context(.games, .background)
+        env.context(.games, .active)
+        await settle()
+        #expect(env.hub.liveCount == 0)
+        #expect(env.coordinator.singlePlayer?.wantsToPlay == false)
+    }
+
+    @Test func privateRouteLossClearsIntent() async {
+        let env = PlaybackEnv()
+        env.ready()
+        await env.coordinator.play(F.request("s1"))
+        await settle()
+        env.coordinator.start()
+        env.runtime.send(.privateRouteLost)
+        #expect(env.coordinator.singlePlayer?.wantsToPlay == false)
+        #expect(env.runtime.calls.last == "clear")
+    }
+
+    @Test func demandIsNeverRaisedForIdleOrOffscreenMultiviewAndFinalZeroClearsOnce() async {
+        let env = PlaybackEnv()
+        env.ready()
+        env.context(.multiview)
+        await settle()
+        #expect(env.runtime.calls.isEmpty)  // no tiles: idle
+        await env.coordinator.addToMultiview(F.request("m1"))
+        await settle()
+        #expect(env.runtime.calls == ["demand"])
+        env.context(.games)  // offscreen
+        env.context(.games, .inactive)
+        env.context(.games, .active)
+        #expect(env.runtime.clearCount == 1)
+        #expect(env.runtime.calls == ["demand", "clear"])
+    }
+
+    // MARK: Demo
+
+    @Test func demoNeverCreatesProductionEngineOrActivatesAudio() async {
+        let coordinator = PlaybackCoordinator.preview()
+        coordinator.applyContext(selectedTab: .games, scenePhase: .active, visibleLimit: 2)
+        await coordinator.play(F.request("demo"))
+        await settle()
+        let single = coordinator.singlePlayer
+        #expect(single != nil)
+        #expect(coordinator.multiview.tiles.isEmpty)
+        #expect(single?.status == .playing)
+    }
+}

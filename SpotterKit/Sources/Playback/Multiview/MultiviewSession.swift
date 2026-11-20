@@ -31,6 +31,10 @@ public final class MultiviewSession {
 
     @ObservationIgnored private let controllerFactory: @MainActor (PlaybackRequest) -> PlaybackController
     @ObservationIgnored private let sourceAvailability: @MainActor (SourceID) -> Bool
+    /// When set, only these sources may hold engines (the app's enabled-source set). Nil allows every source.
+    @ObservationIgnored private var enabledSources: Set<SourceID>?
+    /// Told after every reconciliation, so the owner can recompute aggregate playback demand.
+    @ObservationIgnored public var onDemandChange: (@MainActor () -> Void)?
     @ObservationIgnored private var isReconciling = false
     @ObservationIgnored private var needsReconcile = false
 
@@ -52,6 +56,36 @@ public final class MultiviewSession {
 
     /// Re-evaluates eligibility after source availability changed (disabled/removed or returned).
     public func refreshAvailability() { reconcile() }
+
+    /// Restricts engines to `sources` (nil lifts the restriction) and re-evaluates eligibility synchronously.
+    public func setEnabledSources(_ sources: Set<SourceID>?) {
+        enabledSources = sources
+        reconcile()
+    }
+
+    /// Forwards a channel snapshot to every tile's queue (see `PlaybackController.reconcile`), then re-evaluates.
+    public func reconcileChannels(
+        channelsByID: [ChannelID: Channel], enabledSources: Set<SourceID>, completeSources: Set<SourceID>
+    ) {
+        for tile in tiles {
+            tile.controller.reconcile(
+                channelsByID: channelsByID, enabledSources: enabledSources, completeSources: completeSources)
+        }
+        reconcile()
+    }
+
+    /// Every channel any tile may still play (current and remaining candidates).
+    public var requestedChannelIDs: Set<ChannelID> {
+        tiles.reduce(into: Set<ChannelID>()) { $0.formUnion($1.controller.requestedChannelIDs) }
+    }
+
+    /// True when a tile on screen wants to play and may load (ignores whether the session is active).
+    public var hasPlayableVisibleTile: Bool {
+        tiles.contains { visibleTileIDs.contains($0.id) && isEligible($0) }
+    }
+
+    /// True when the tile exists, wants to play, is not terminal and its source is available.
+    public func isPlayable(tileID: UUID) -> Bool { tile(id: tileID).map(isEligible) ?? false }
 
     // MARK: Queries
 
@@ -195,8 +229,8 @@ public final class MultiviewSession {
 
     private func isEligible(_ tile: MultiviewTile) -> Bool {
         let controller = tile.controller
-        return sourceAvailability(controller.currentCandidate.channel.sourceID)
-            && controller.wantsToPlay && !controller.isTerminal && controller.status != .failed
+        return isSourceAvailable(controller.currentCandidate.channel.sourceID)
+            && controller.canStartCurrentCandidate && controller.wantsToPlay && !controller.isTerminal && controller.status != .failed
             && controller.status != .ended
     }
 
@@ -204,9 +238,14 @@ public final class MultiviewSession {
     /// source unavailable, or no longer owned).
     private func permittedRole(of controller: PlaybackController) -> PlaybackOutputRole? {
         guard isActive, let tile = tiles.first(where: { $0.controller === controller }),
-            visibleTileIDs.contains(tile.id), sourceAvailability(controller.currentCandidate.channel.sourceID)
+            visibleTileIDs.contains(tile.id), isSourceAvailable(controller.currentCandidate.channel.sourceID),
+            controller.canStartCurrentCandidate
         else { return nil }
         return tile.id == audibleTileID ? .primary : .secondary
+    }
+
+    private func isSourceAvailable(_ id: SourceID) -> Bool {
+        (enabledSources?.contains(id) ?? true) && sourceAvailability(id)
     }
 
     private func tile(occupying channel: ChannelID) -> MultiviewTile? {
@@ -235,6 +274,8 @@ public final class MultiviewSession {
             needsReconcile = false
             applyDesiredState()
         } while needsReconcile
+        isReconciling = false
+        onDemandChange?()
     }
 
     private func applyDesiredState() {
