@@ -41,8 +41,9 @@ public actor SourceLibrary {
     }
 
     private let secretStore: any SecretStore
-    private let sourcesFile: URL
-    private let sourcesStore: JSONFileStore<SourcesFile>
+    /// Where the sources file lives on disk, for `quarantineSourcesFile()`; `nil` when the store isn't a plain file.
+    private let quarantineURL: URL?
+    private let sourcesFileStore: any SourcesFileStoring
     private let cacheRoot: @Sendable (SourceID) -> URL
     private let keyProvider: CacheKeyProvider
     /// Per-source serial chain: each operation waits for the previous one for the same source.
@@ -57,9 +58,21 @@ public actor SourceLibrary {
         sourcesFile: URL = StorageLocation.sourcesFile,
         cacheRoot: @escaping @Sendable (SourceID) -> URL = StorageLocation.sourceCacheDirectory
     ) {
+        self.init(
+            secrets: secrets, sourcesFileStore: FileSourcesStore(fileURL: sourcesFile), quarantineURL: sourcesFile,
+            cacheRoot: cacheRoot)
+    }
+
+    /// `quarantineURL` is the on-disk file `quarantineSourcesFile()` may move aside; with `nil` that call throws.
+    public init(
+        secrets: any SecretStore,
+        sourcesFileStore: any SourcesFileStoring,
+        quarantineURL: URL?,
+        cacheRoot: @escaping @Sendable (SourceID) -> URL
+    ) {
         self.secretStore = secrets
-        self.sourcesFile = sourcesFile
-        self.sourcesStore = JSONFileStore(fileURL: sourcesFile)
+        self.sourcesFileStore = sourcesFileStore
+        self.quarantineURL = quarantineURL
         self.cacheRoot = cacheRoot
         self.keyProvider = CacheKeyProvider(store: secrets)
     }
@@ -67,7 +80,8 @@ public actor SourceLibrary {
     public func load() async throws -> (
         sources: [Source], statuses: [SourceID: SourceStatus], pendingDeletions: [SourceID]
     ) {
-        guard let file = try await sourcesStore.load() else { return ([], [:], []) }
+        guard let data = try await sourcesFileStore.loadData() else { return ([], [:], []) }
+        let file = try SourcesFileCoding.makeDecoder().decode(SourcesFile.self, from: data)
         var statuses: [SourceID: SourceStatus] = [:]
         for entry in file.statuses { statuses[entry.id] = entry.status }
         return (file.sources, statuses, file.pendingDeletions)
@@ -76,6 +90,7 @@ public actor SourceLibrary {
     /// Moves an unreadable `sources.json` aside to `sources.unreadable.json` (replacing an older copy)
     /// so a later save can't destroy it. No-op when the file doesn't exist.
     public func quarantineSourcesFile() throws {
+        guard let sourcesFile = quarantineURL else { throw SourceProblem.storage }
         let fileManager = FileManager.default
         guard fileManager.fileExists(atPath: sourcesFile.path(percentEncoded: false)) else { return }
         let copy = sourcesFile.deletingLastPathComponent().appending(path: "sources.unreadable.json")
@@ -89,7 +104,8 @@ public actor SourceLibrary {
         let entries = sources.compactMap { source in
             statuses[source.id].map { SourcesFile.StatusEntry(id: source.id, status: $0) }
         }
-        try await sourcesStore.save(SourcesFile(sources: sources, statuses: entries, pendingDeletions: pendingDeletions))
+        let file = SourcesFile(sources: sources, statuses: entries, pendingDeletions: pendingDeletions)
+        try await sourcesFileStore.saveData(try SourcesFileCoding.makeEncoder().encode(file))
     }
 
     public func secrets(for id: SourceID) async throws -> SourceSecrets? {

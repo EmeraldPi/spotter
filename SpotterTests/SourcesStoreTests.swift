@@ -36,13 +36,22 @@ struct SourcesStoreTests {
         }
     }
 
-    private func makeEnv(loading: StubSourceLoading = StubSourceLoading()) -> Env {
+    private func makeEnv(
+        loading: StubSourceLoading = StubSourceLoading(), sourcesFileStore: (any SourcesFileStoring)? = nil
+    ) -> Env {
         let root = URL.temporaryDirectory.appending(path: "SpotterTests-\(UUID().uuidString)", directoryHint: .isDirectory)
         let secrets = InMemorySecretStore()
-        let library = SourceLibrary(
-            secrets: secrets,
-            sourcesFile: root.appending(path: "sources.json"),
-            cacheRoot: { id in root.appending(path: id.rawValue.uuidString, directoryHint: .isDirectory) })
+        let cacheRoot: @Sendable (SourceID) -> URL = { id in
+            root.appending(path: id.rawValue.uuidString, directoryHint: .isDirectory)
+        }
+        let library: SourceLibrary
+        if let sourcesFileStore {
+            library = SourceLibrary(
+                secrets: secrets, sourcesFileStore: sourcesFileStore, quarantineURL: nil, cacheRoot: cacheRoot)
+        } else {
+            library = SourceLibrary(
+                secrets: secrets, sourcesFile: root.appending(path: "sources.json"), cacheRoot: cacheRoot)
+        }
         let clock = TestClock()
         let store = SourcesStore(library: library, loading: loading, now: { clock.now })
         return Env(store: store, library: library, secrets: secrets, loading: loading, clock: clock, root: root)
@@ -542,7 +551,8 @@ struct SourcesStoreTests {
 
     /// The first move's save fails after a second move already applied; the failure must not undo the newer order.
     @Test func failedSaveDoesNotClobberNewerMove() async throws {
-        let env = makeEnv()
+        let fileStore = GatedSourcesFileStore()
+        let env = makeEnv(sourcesFileStore: fileStore)
         let a = try await addAndSettle(env)
         var draft = m3uDraft
         draft.name = "B"
@@ -550,17 +560,19 @@ struct SourcesStoreTests {
         draft.name = "C"
         let c = try await addAndSettle(env, draft)
         #expect(env.store.sources.map(\.id) == [a, b, c])
-        try setPermissions(0o555, env.root)
-        defer { try? setPermissions(0o755, env.root) }
+        await fileStore.arm()   // the next save suspends, then throws
 
         let first = Task { await env.store.move(fromOffsets: IndexSet(integer: 2), toOffset: 0) }   // [c, a, b]
-        while env.store.sources.map(\.id) == [a, b, c] { await Task.yield() }
+        while await fileStore.savesInFlight == 0 { await Task.yield() }
+        // Saves are serialized, so the second move applies its order now and saves once the first has failed.
         let second = Task { await env.store.move(fromOffsets: IndexSet(integer: 2), toOffset: 0) }  // [b, c, a]
         while env.store.sources.map(\.id) == [c, a, b] { await Task.yield() }
-        try setPermissions(0o755, env.root)   // the second save succeeds
+        await fileStore.release()
         await first.value
         await second.value
         #expect(env.store.sources.map(\.id) == [b, c, a])
+        #expect(try await env.library.load().sources.map(\.id) == [b, c, a])
+        #expect(env.store.libraryProblem == nil)   // the newer save succeeded
     }
 
     @Test func unreadableSourcesFileIsQuarantinedAndNotOverwritten() async throws {

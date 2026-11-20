@@ -47,6 +47,12 @@ private struct EndlessSource: AsyncSequence, Sendable {
 }
 
 @Suite struct HTTPByteStreamTests {
+    @Test func batchSizeMustBePositive() async {
+        await #expect(processExitsWith: .failure) {
+            _ = HTTPByteStream(batching: AsyncStream<UInt8> { $0.finish() }, batchSize: 0)
+        }
+    }
+
     @Test func bytesStreamIsPullDriven() async throws {
         let counter = ReadCounter()
         let stream = HTTPByteStream(batching: CountingSource(total: 1_000_000, counter: counter), batchSize: 100)

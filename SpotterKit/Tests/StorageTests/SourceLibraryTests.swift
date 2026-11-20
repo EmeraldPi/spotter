@@ -55,6 +55,48 @@ import Testing
         #expect(loaded.statuses == statuses)
     }
 
+    private actor MemorySourcesStore: SourcesFileStoring {
+        var data: Data?
+        func loadData() async throws -> Data? { data }
+        func saveData(_ data: Data) async throws { self.data = data }
+    }
+
+    @Test func libraryRoundTripsThroughCustomStore() async throws {
+        let store = MemorySourcesStore()
+        let root = FileManager.default.temporaryDirectory.appending(path: "srclib-\(UUID().uuidString)")
+        let library = SourceLibrary(
+            secrets: InMemorySecretStore(), sourcesFileStore: store, quarantineURL: nil,
+            cacheRoot: { root.appending(path: $0.rawValue.uuidString) })
+        #expect(try await library.load().sources.isEmpty)
+        let a = xtream(), b = m3u()
+        let statuses: [SourceID: SourceStatus] = [
+            a.id: SourceStatus(channelCount: 5, channelsRefreshedAt: Date(timeIntervalSince1970: 1_700_000_000.5)),
+            b.id: .empty,
+        ]
+        try await library.save(sources: [b, a], statuses: statuses, pendingDeletions: [])
+        #expect(await store.data != nil)
+        let loaded = try await library.load()
+        #expect(loaded.sources == [b, a])
+        #expect(loaded.statuses == statuses)
+        await #expect(throws: (any Error).self) { try await library.quarantineSourcesFile() }
+    }
+
+    @Test func fileStoreReadsFilesWrittenByJSONFileStore() async throws {
+        let env = Env()
+        defer { env.cleanup() }
+        let file = env.root.appending(path: "support/sources.json")
+        let a = xtream()
+        // Same bytes the pre-seam library wrote: JSONFileStore's ISO8601 millisecond dates.
+        struct Legacy: Codable, Sendable {
+            struct Entry: Codable, Sendable { var id: SourceID; var status: SourceStatus }
+            var sources: [Source]; var statuses: [Entry]; var pendingDeletions: [SourceID]
+        }
+        try await JSONFileStore<Legacy>(fileURL: file).save(
+            Legacy(sources: [a], statuses: [.init(id: a.id, status: .empty)], pendingDeletions: []))
+        let loaded = try await env.library.load()
+        #expect(loaded.sources == [a])
+    }
+
     @Test func pendingDeletionsRoundTripAndOldFilesDecodeAsEmpty() async throws {
         let env = Env()
         defer { env.cleanup() }

@@ -12,6 +12,7 @@ public struct HTTPByteStream: AsyncSequence, Sendable {
     /// Batches `source` into chunks of up to `batchSize` bytes, reading only when a chunk is requested.
     public init<Source: AsyncSequence & Sendable>(batching source: Source, batchSize: Int = 64 * 1024)
     where Source.Element == UInt8 {
+        precondition(batchSize > 0, "batchSize must be positive")
         makeNext = {
             var iterator = source.makeAsyncIterator()
             return {
