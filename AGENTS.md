@@ -15,12 +15,17 @@ A free, open-source iPhone/iPad app (tvOS later) that lists sports games on **to
 | Phase | Plan | State |
 |---|---|---|
 | 1 Foundation + Schedule | `docs/superpowers/plans/2026-11-17-phase-1-foundation-schedule.md` | Done |
-| 2 IPTV Sources | `docs/superpowers/plans/2026-11-18-phase-2-iptv-sources.md` | Done (pending phase review) |
+| 2 IPTV Sources | `docs/superpowers/plans/2026-11-18-phase-2-iptv-sources.md` | Done |
 | 3 Matching + Game page | to be written at start of phase | Next |
 | 4 Playback + Multiview | to be written at start of phase | — |
 | 5 Search, Settings, About | to be written at start of phase | — |
 | 6 Hardening + release readiness | to be written at start of phase | — |
 | 7 tvOS | needs its own design pass | — |
+
+**Carry-over into Phase 3's plan (from the Phase 2 review):**
+- `HTTPByteStream` doesn't validate `batchSize` (zero ends the stream, negative traps); production always uses 64 KB — add a precondition or clamp.
+- `SourcesStoreTests.failedSaveDoesNotClobberNewerMove` can't force the failed-save/newer-move interleaving deterministically; needs a write seam for `sources.json` in `SourceLibrary`.
+- Phase 3 matching must treat a `Channel.guideChannelID` with no matching `GuideChannel` as unlinked (guide is saved before relinked channels).
 
 Update this table (and the plan checkboxes) as tasks land. Record notable decisions and gotchas in **Decision log** / **Gotchas** below in the same commit that introduces them.
 

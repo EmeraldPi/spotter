@@ -442,4 +442,4 @@ Behavior:
 - [x] **Step 1:** `scripts/test.sh` → package + app tests pass, `** BUILD SUCCEEDED **`.
 - [x] **Step 2:** `grep -rn "import UIKit" SpotterKit/Sources` → none; `grep -rnE "DispatchQueue|ObservableObject|@Published|foregroundColor\(|cornerRadius\(|NavigationView|\b(ISO8601)?DateFormatter\b|print\(" Spotter SpotterKit/Sources` → none; `grep -rnE "get_vod|get_series|/movie/|/series/" SpotterKit/Sources` → only `VODFilter`.
 - [x] **Step 3:** Update `AGENTS.md`; commit `docs: mark phase 2 complete`.
-- [ ] **Step 4:** Whole-phase review (reviewer model per AGENTS.md) against spec §6.2, §6.5, §7.5 and this plan's Review Focus; one fix wave.
+- [x] **Step 4:** Whole-phase review (reviewer model per AGENTS.md) against spec §6.2, §6.5, §7.5 and this plan's Review Focus; one fix wave.
