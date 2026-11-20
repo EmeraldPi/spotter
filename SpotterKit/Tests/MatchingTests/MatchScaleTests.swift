@@ -162,6 +162,14 @@ import Testing
                     broadcasts: broadcasts))
         }
 
+        struct Planted: Hashable {
+            let id: ChannelID
+            let programme: Programme
+        }
+        var plantedGuide: [String: Set<Planted>] = [:]
+        var plantedReplays: [String: Set<ChannelID>] = [:]
+        var plantedNetwork: [String: Set<ChannelID>] = [:]  // network token → its planted channels
+
         var contents: [SourceContent] = []
         for (s, id) in sourceIDs.enumerated() {
             var channels: [Channel] = []
@@ -169,12 +177,25 @@ import Testing
             var guideIDs = Set<String>()
             // Network channels (~650 per source).
             for name in ["ESPN", "ESPN HD", "ESPN 2", "FOX", "FOX HD", "FS1", "FS1 HD", "FS1 FHD", "ABC", "CBS", "NBC"] {
-                channels.append(Self.fullChannel(name, key: name.lowercased(), source: id))
+                let channel = Self.fullChannel(name, key: name.lowercased(), source: id)
+                channels.append(channel)
+                // "ESPN 2", "CBS" and "NBC" are decoys: no game is broadcast on them.
+                switch name {
+                case "ESPN", "ESPN HD": plantedNetwork["espn", default: []].insert(channel.id)
+                case "FOX", "FOX HD": plantedNetwork["fox", default: []].insert(channel.id)
+                case "FS1", "FS1 HD", "FS1 FHD": plantedNetwork["fs1", default: []].insert(channel.id)
+                case "ABC": plantedNetwork["abc", default: []].insert(channel.id)
+                default: break
+                }
             }
             for city in Self.cities {
                 for network in ["ABC", "CBS", "NBC", "FOX"] {
                     for n in 1...8 {
-                        channels.append(Self.fullChannel("\(network) \(n) \(city)", key: "\(network)\(n)\(city)", source: id))
+                        let affiliate = Self.fullChannel(
+                            "\(network) \(n) \(city)", key: "\(network)\(n)\(city)", source: id)
+                        channels.append(affiliate)
+                        if network == "FOX" { plantedNetwork["fox", default: []].insert(affiliate.id) }
+                        if network == "ABC" { plantedNetwork["abc", default: []].insert(affiliate.id) }
                     }
                 }
             }
@@ -190,15 +211,22 @@ import Testing
                 for k in 0..<8 where k % 3 == s {
                     let guide = "pg\(i)_\(k)"
                     guideIDs.insert(guide)
-                    channels.append(Self.fullChannel("Slate \(i) \(k) HD", key: "pg\(i)_\(k)hd", source: id, quality: .hd, guide: guide))
-                    channels.append(Self.fullChannel("Slate \(i) \(k) FHD", key: "pg\(i)_\(k)fhd", source: id, quality: .fhd, guide: guide))
-                    channels.append(Self.fullChannel("Slate \(i) \(k) B", key: "pg\(i)_\(k)b", source: id, backup: true, guide: guide))
+                    let linked = [
+                        Self.fullChannel("Slate \(i) \(k) HD", key: "pg\(i)_\(k)hd", source: id, quality: .hd, guide: guide),
+                        Self.fullChannel("Slate \(i) \(k) FHD", key: "pg\(i)_\(k)fhd", source: id, quality: .fhd, guide: guide),
+                        Self.fullChannel("Slate \(i) \(k) B", key: "pg\(i)_\(k)b", source: id, backup: true, guide: guide),
+                    ]
+                    channels.append(contentsOf: linked)
                     let replay = k >= 6
                     let prefix = replay ? (k == 6 ? "Classic: " : "Replay: ") : ""
-                    programmes.append(
-                        programme(
-                            "\(prefix)\(g.away.displayName) at \(g.home.displayName)", guideChannelID: guide,
-                            start: g.startDate.addingTimeInterval(Double(k) * 120)))
+                    let planted = programme(
+                        "\(prefix)\(g.away.displayName) at \(g.home.displayName)", guideChannelID: guide,
+                        start: g.startDate.addingTimeInterval(Double(k) * 120))
+                    programmes.append(planted)
+                    for channel in linked {
+                        plantedGuide[g.id, default: []].insert(Planted(id: channel.id, programme: planted))
+                        if replay { plantedReplays[g.id, default: []].insert(channel.id) }
+                    }
                 }
             }
 
@@ -239,13 +267,23 @@ import Testing
         #expect(result.count == games.count)
         for (i, g) in games.enumerated() {
             let m = result[g.id]!
-            #expect(m.guide.count >= 5, "guide matches for \(g.id): \(m.guide.count)")
-            #expect(m.guide.first?.programme?.title.contains("Replay") == false)
-            #expect(m.guide.first?.programme?.title.contains("Classic") == false)
-            let network = ["espn", "fox", "fs1"][i % 3]
-            let expected = Set(sourceIDs.map { ChannelID(sourceID: $0, key: network) })
-            #expect(expected.isSubset(of: Set(m.national.map(\.id))), "national for \(g.id)")
-            if i % 2 == 0 { #expect(!m.local.isEmpty, "ABC affiliates for \(g.id)") }
+            let planted = plantedGuide[g.id] ?? []
+            let found = Set(m.guide.map { Planted(id: $0.id, programme: $0.programme!) })
+            #expect(found == planted, "guide set for \(g.id): \(found.count) found, \(planted.count) planted")
+            #expect(m.guide.count == planted.count, "no duplicate channels for \(g.id)")
+            let replays = plantedReplays[g.id] ?? []
+            #expect(m.guide.first.map { !replays.contains($0.id) } == true, "top guide match is a replay for \(g.id)")
+            if let lastLive = m.guide.lastIndex(where: { !replays.contains($0.id) }),
+                let firstReplay = m.guide.firstIndex(where: { replays.contains($0.id) })
+            {
+                #expect(lastLive < firstReplay, "a replay outranks a live listing for \(g.id)")
+            }
+
+            let nationalToken = ["espn", "fox", "fs1"][i % 3]
+            #expect(Set(m.national.map(\.id)) == plantedNetwork[nationalToken], "national for \(g.id)")
+            #expect(m.national.count == plantedNetwork[nationalToken]?.count)
+            let expectedLocal = i % 2 == 0 ? plantedNetwork["abc"] ?? [] : []
+            #expect(Set(m.local.map(\.id)) == expectedLocal, "local for \(g.id)")
         }
         #expect(match < .seconds(10))
         #expect(build < .seconds(20))
