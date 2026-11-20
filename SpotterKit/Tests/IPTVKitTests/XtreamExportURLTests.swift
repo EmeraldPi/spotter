@@ -28,6 +28,12 @@ import Testing
         #expect(found.server.absoluteString == "http://h.example.com")
     }
 
+    @Test func ipv6Host() throws {
+        let found = try #require(XtreamExportURL.credentials(
+            in: "http://[2001:db8::1]:8080/get.php?username=u&password=p"))
+        #expect(found.server.absoluteString == "http://[2001:db8::1]:8080")
+    }
+
     @Test func basePathIsKept() throws {
         let found = try #require(XtreamExportURL.credentials(
             in: "http://h.example.com:8080/portal/get.php?username=u&password=p"))
@@ -44,6 +50,26 @@ import Testing
         "",
     ])
     func rejects(input: String) {
+        #expect(XtreamExportURL.credentials(in: input) == nil)
+    }
+
+    @Test(arguments: [
+        ("pa+ss", "pa ss"),
+        ("pa%2Bss", "pa+ss"),
+        ("pa%20ss", "pa ss"),
+    ])
+    func formStyleDecoding(raw: String, expected: String) throws {
+        let found = try #require(XtreamExportURL.credentials(
+            in: "http://h.example.com/get.php?username=\(raw)&password=\(raw)"))
+        #expect(found.password == expected)
+        #expect(found.username == expected)
+    }
+
+    @Test(arguments: [
+        "http://h.example.com/get.php?username=a&username=b&password=p",
+        "http://h.example.com/get.php?username=u&password=p&PASSWORD=q",
+    ])
+    func duplicateKeysAreRejected(input: String) {
         #expect(XtreamExportURL.credentials(in: input) == nil)
     }
 

@@ -12,12 +12,23 @@ public enum XtreamExportURL {
               last.lowercased() == "get.php"
         else { return nil }
 
-        func value(_ name: String) -> String? {
-            let found = components.queryItems?.first { $0.name.lowercased() == name }?.value
-            guard let found, !found.isEmpty else { return nil }
-            return found
+        // Panels are PHP: a raw `+` in the query is a space, `%2B` is a plus. Decode the way `$_GET` does.
+        func formDecoded(_ text: Substring) -> String? {
+            text.replacingOccurrences(of: "+", with: " ").removingPercentEncoding
         }
-        guard let username = value("username"), let password = value("password") else { return nil }
+        var values: [String: [String]] = [:]
+        for pair in (components.percentEncodedQuery ?? "").split(separator: "&") {
+            let parts = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            guard parts.count == 2, let name = formDecoded(parts[0])?.lowercased(),
+                  name == "username" || name == "password", let value = formDecoded(parts[1])
+            else { continue }
+            values[name, default: []].append(value)
+        }
+        // Servers disagree on first vs last duplicate, so a repeated key is no suggestion at all.
+        guard let usernames = values["username"], usernames.count == 1, !usernames[0].isEmpty,
+              let passwords = values["password"], passwords.count == 1, !passwords[0].isEmpty
+        else { return nil }
+        let username = usernames[0], password = passwords[0]
 
         // `normalize` drops `get.php` and everything after it, and the query with it.
         guard let server = try? XtreamServer.normalize(trimmed) else { return nil }

@@ -19,7 +19,7 @@ public enum XtreamServer {
             if apiFiles.contains(segment.lowercased()) { break }
             segments.append(segment)
         }
-        var result = "\(scheme)://\(host.contains(":") ? "[\(host)]" : host)"
+        var result = "\(scheme)://\(host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host)"
         if let port = components.port { result += ":\(port)" }
         if !segments.isEmpty { result += "/" + segments.joined(separator: "/") }
         guard let url = URL(string: result) else { throw SourceProblem.invalidAddress }

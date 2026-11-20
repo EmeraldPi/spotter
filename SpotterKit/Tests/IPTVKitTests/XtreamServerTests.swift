@@ -11,6 +11,8 @@ import SpotterModels
         ("  HOST.tv  ", "http://host.tv"),
         ("http://u:p@h.tv/get.php?username=u&password=p", "http://h.tv"),
         ("http://h.tv/sub/xmltv.php", "http://h.tv/sub"),
+        ("http://[2001:db8::1]:8080/portal", "http://[2001:db8::1]:8080/portal"),
+        ("[2001:db8::1]", "http://[2001:db8::1]"),
     ])
     func normalizes(input: String, expected: String) throws {
         #expect(try XtreamServer.normalize(input).absoluteString == expected)
