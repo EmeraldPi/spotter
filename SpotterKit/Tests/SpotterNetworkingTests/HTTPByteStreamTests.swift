@@ -46,6 +46,13 @@ private struct EndlessSource: AsyncSequence, Sendable {
     func makeAsyncIterator() -> Iterator { Iterator(counter: counter) }
 }
 
+private final class Flag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var raised = false
+    var isRaised: Bool { lock.withLock { raised } }
+    func raise() { lock.withLock { raised = true } }
+}
+
 @Suite struct HTTPByteStreamTests {
     @Test func batchSizeMustBePositive() async {
         await #expect(processExitsWith: .failure) {
@@ -97,5 +104,30 @@ private struct EndlessSource: AsyncSequence, Sendable {
         let atCancel = await counter.reads
         try await Task.sleep(for: .milliseconds(50))
         #expect(await counter.reads <= atCancel + 1)
+    }
+
+    @Test func cancelInvokesOnCancel() {
+        let flag = Flag()
+        let stream = HTTPByteStream(
+            batching: CountingSource(total: 10, counter: ReadCounter()), onCancel: { flag.raise() })
+        #expect(!flag.isRaised)
+        stream.cancel()
+        #expect(flag.isRaised)
+    }
+
+    @Test func taskCancellationDuringReadInvokesOnCancel() async throws {
+        let counter = ReadCounter()
+        let flag = Flag()
+        let stream = HTTPByteStream(
+            batching: EndlessSource(counter: counter), batchSize: 1_000_000, onCancel: { flag.raise() })
+        let task = Task { for try await _ in stream {} }
+        while await counter.reads < 3 { await Task.yield() }
+        task.cancel()
+        _ = try? await task.value
+        #expect(flag.isRaised)
+    }
+
+    @Test func streamsWithoutHookCanStillBeCancelled() {
+        HTTPByteStream(chunks: [Data([1])]).cancel()
     }
 }

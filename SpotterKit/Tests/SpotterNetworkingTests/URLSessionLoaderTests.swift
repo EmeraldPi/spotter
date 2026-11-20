@@ -70,4 +70,15 @@ import Testing
         #expect(captured.cachePolicy == .reloadIgnoringLocalAndRemoteCacheData)
         #expect(captured.httpShouldHandleCookies == false)
     }
+
+    @Test func cancellingABytesStreamStopsTheTransfer() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [HangingProtocol.self]
+        let loader = URLSessionLoader(session: URLSession(configuration: configuration), userAgent: "Spotter/test")
+        let (stream, _) = try await loader.bytes(for: .spotter(url, timeout: 10))
+        #expect(!HangingProtocol.stopped)
+        stream.cancel()
+        for _ in 0..<200 where !HangingProtocol.stopped { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(HangingProtocol.stopped)
+    }
 }

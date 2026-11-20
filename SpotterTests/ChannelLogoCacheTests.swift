@@ -19,6 +19,7 @@ private actor StubLogoLoader: HTTPDataLoading {
     private let chunkSize: Int
     private let declaredLength: Int?
     nonisolated let pulls = PullCounter()
+    nonisolated let cancels = PullCounter()
 
     init(
         status: Int = 200, body: Data = StubLogoLoader.png, delay: Duration = .milliseconds(100),
@@ -49,7 +50,7 @@ private actor StubLogoLoader: HTTPDataLoading {
         let length = declaredLength ?? body.count
         let response = HTTPURLResponse(
             url: url, statusCode: status, httpVersion: nil, headerFields: ["Content-Length": String(length)])!
-        let body = body, chunkSize = chunkSize, pulls = pulls
+        let body = body, chunkSize = chunkSize, pulls = pulls, cancels = cancels
         let position = PullCounter()
         let stream = AsyncThrowingStream<Data, any Error> {
             pulls.increment()
@@ -58,7 +59,7 @@ private actor StubLogoLoader: HTTPDataLoading {
             guard start < body.count else { return nil }
             return body.subdata(in: start..<min(start + chunkSize, body.count))
         }
-        return (HTTPByteStream(stream), response)
+        return (HTTPByteStream(stream, onCancel: { cancels.increment() }), response)
     }
 }
 
@@ -95,6 +96,13 @@ struct ChannelLogoCacheTests {
         #expect(await loader.requested.isEmpty)
     }
 
+    @Test func badStatusCancelsTheTransfer() async {
+        let loader = StubLogoLoader(status: 500)
+        let cache = ChannelLogoCache(loader: loader)
+        #expect(await cache.image(for: url) == nil)
+        #expect(loader.cancels.count >= 1)
+    }
+
     @Test func oversizedBodyIsNil() async {
         let loader = StubLogoLoader(body: Data(count: 1_048_577))
         let cache = ChannelLogoCache(loader: loader)
@@ -112,6 +120,7 @@ struct ChannelLogoCacheTests {
         let cache = ChannelLogoCache(loader: loader)
         #expect(await cache.image(for: url) == nil)
         #expect(loader.pulls.count <= 1_048_576 / (64 * 1024) + 1)
+        #expect(loader.cancels.count >= 1)
     }
 
     @Test func declaredLengthOverCapIsRejectedWithoutReading() async {
@@ -119,6 +128,7 @@ struct ChannelLogoCacheTests {
         let cache = ChannelLogoCache(loader: loader)
         #expect(await cache.image(for: url) == nil)
         #expect(loader.pulls.count == 0)
+        #expect(loader.cancels.count >= 1)
     }
 }
 
@@ -132,5 +142,12 @@ struct ChannelLogoViewTests {
         #expect(ChannelLogoView.image(in: loaded, for: b) == nil)
         #expect(ChannelLogoView.image(in: loaded, for: nil) == nil)
         #expect(ChannelLogoView.image(in: nil, for: a) == nil)
+    }
+
+    @Test func resultIsAssignedOnlyWhileStillCurrent() {
+        #expect(ChannelLogoView.shouldAssign(requested: a, current: a, isCancelled: false))
+        #expect(!ChannelLogoView.shouldAssign(requested: a, current: b, isCancelled: false))
+        #expect(!ChannelLogoView.shouldAssign(requested: a, current: nil, isCancelled: false))
+        #expect(!ChannelLogoView.shouldAssign(requested: a, current: a, isCancelled: true))
     }
 }

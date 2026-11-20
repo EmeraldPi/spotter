@@ -45,7 +45,7 @@ public struct URLSessionLoader: HTTPDataLoading {
     public func bytes(for request: URLRequest) async throws -> (HTTPByteStream, HTTPURLResponse) {
         let (bytes, response) = try await session.bytes(for: prepared(request))
         guard let http = response as? HTTPURLResponse else { throw HTTPError.notHTTP }
-        return (HTTPByteStream(batching: bytes, batchSize: Self.batchSize), http)
+        return (HTTPByteStream(batching: bytes, batchSize: Self.batchSize, onCancel: { [task = bytes.task] in task.cancel() }), http)
     }
 
     private static let batchSize = 64 * 1024
