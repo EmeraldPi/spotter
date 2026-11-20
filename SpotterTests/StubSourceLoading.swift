@@ -104,10 +104,16 @@ actor StubSourceLoading: SourceLoading {
 actor GatedSecretStore: SecretStore {
     private let base = InMemorySecretStore()
     private var gate: Gate?
+    private var readGate: Gate?
 
     func arm(_ gate: Gate) { self.gate = gate }
+    /// While armed, reads of per-source secrets suspend until the gate opens.
+    func armReads(_ gate: Gate) { readGate = gate }
 
-    func data(for account: String) async throws -> Data? { try await base.data(for: account) }
+    func data(for account: String) async throws -> Data? {
+        if account.hasPrefix("source."), let readGate { await readGate.pass() }
+        return try await base.data(for: account)
+    }
 
     func setData(_ data: Data?, for account: String) async throws {
         if account.hasPrefix("source."), let gate { await gate.pass() }

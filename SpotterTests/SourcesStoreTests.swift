@@ -1270,4 +1270,119 @@ struct SourcesStoreTests {
         env.store.seedForPreview(sources: [empty], statuses: [empty.id: .empty], refreshing: [])
         #expect(env.store.previousChannelCount(for: empty.id) == nil)
     }
+
+    // MARK: Progress tokens are invalidated before awaits
+
+    /// Bounded wait on an async condition, so a regression fails instead of hanging.
+    private func spin(_ condition: () async -> Bool) async {
+        for _ in 0..<20_000 {
+            if await condition() { return }
+            await Task.yield()
+        }
+    }
+
+    @Test func cancelledUpdateCannotTouchANewerCheck() async throws {
+        let gateB = Gate()
+        let calls = Box(0)
+        let loading = StubSourceLoading(channelsWithProgress: { _, id, progress in
+            calls.value += 1
+            if calls.value > 1 {
+                progress?(Self.downloading(7))
+                await gateB.pass()
+            }
+            return StubSourceLoading.channelLoad(id)
+        })
+        let env = makeGatedEnv(loading: loading)
+        let id = try await env.store.add(m3uDraft)
+        await env.store.waitForRefresh(id)
+        let readGate = Gate()
+        await env.secrets.armReads(readGate)
+        let store = env.store
+        var changed = m3uDraft
+        changed.m3uURL = "http://example.com/changed.m3u"
+        let changedDraft = changed
+        let taskA = Task { try await store.update(id, with: changedDraft) }
+        await spin { await readGate.entered > 0 }   // A is suspended reading secrets
+
+        store.cancelCheck()
+        taskA.cancel()
+        let draftB = SourceDraft(name: "Other", kind: .m3u, m3uURL: "http://example.com/other.m3u")
+        let taskB = Task { try await store.add(draftB) }
+        await spin { await gateB.entered > 0 }
+        await settle { store.checkProgress == Self.downloading(7) }
+
+        await readGate.open()
+        await #expect(throws: CancellationError.self) { try await taskA.value }
+        for _ in 0..<200 { await Task.yield() }
+        #expect(store.checkProgress == Self.downloading(7))
+        #expect(calls.value == 2)   // A never started a load
+
+        await gateB.open()
+        _ = try await taskB.value
+        #expect(store.checkProgress == nil)
+    }
+
+    /// A source whose refresh is parked mid-download, with `sources.json` saves held open once armed.
+    private func heldPersistenceEnv() async throws -> (
+        env: Env, id: SourceID, file: GatedSourcesFileStore, gate: Gate, callback: Box<(@Sendable (LoadProgress) -> Void)?>
+    ) {
+        let file = GatedSourcesFileStore()
+        let env = makeEnv(sourcesFileStore: file)
+        let id = try await addAndSettle(env)
+        let gate = Gate()
+        let callback = Box<(@Sendable (LoadProgress) -> Void)?>(nil)
+        await env.loading.setChannelsWithProgress { _, id, progress in
+            callback.value = progress
+            progress?(Self.downloading(5))
+            await gate.pass()
+            return StubSourceLoading.channelLoad(id)
+        }
+        let store = env.store
+        let refresh = Task { await store.refresh(id, force: true) }
+        await settle { store.refreshProgress[id] != nil }
+        _ = refresh
+        await file.arm()
+        return (env, id, file, gate, callback)
+    }
+
+    @Test func disableInvalidatesProgressBeforePersistenceFinishes() async throws {
+        let (env, id, file, gate, callback) = try await heldPersistenceEnv()
+        let store = env.store
+        let disable = Task { await store.setEnabled(false, id: id) }
+        await spin { await file.savesInFlight > 0 }
+
+        #expect(store.refreshProgress[id] == nil)
+        callback.value?(Self.downloading(9))
+        for _ in 0..<200 { await Task.yield() }
+        #expect(store.refreshProgress[id] == nil)
+
+        // The save fails: the change rolls back and the refresh starts over.
+        await file.release()
+        await disable.value
+        #expect(store.sources.first?.isEnabled == true)
+        await spin { await env.loading.channelCalls >= 3 }
+        #expect(store.refreshing.contains(id))
+        await gate.open()
+        await store.waitForRefresh(id)
+    }
+
+    @Test func deleteInvalidatesProgressBeforePersistenceFinishes() async throws {
+        let (env, id, file, gate, callback) = try await heldPersistenceEnv()
+        let store = env.store
+        let delete = Task { await store.delete(id) }
+        await spin { await file.savesInFlight > 0 }
+
+        #expect(store.refreshProgress[id] == nil)
+        callback.value?(Self.downloading(9))
+        for _ in 0..<200 { await Task.yield() }
+        #expect(store.refreshProgress[id] == nil)
+
+        await file.release()
+        await delete.value
+        #expect(store.sources.map(\.id) == [id])
+        await spin { await env.loading.channelCalls >= 3 }
+        #expect(store.refreshing.contains(id))
+        await gate.open()
+        await store.waitForRefresh(id)
+    }
 }

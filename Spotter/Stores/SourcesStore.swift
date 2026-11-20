@@ -114,12 +114,17 @@ final class SourcesStore {
     func update(_ id: SourceID, with draft: SourceDraft) async throws {
         guard !isReadOnly else { throw SourceProblem.storage }
         guard let old = sources.first(where: { $0.id == id }) else { return }
+        // Taken before the first await, so `cancelCheck()` invalidates this update from the start.
+        let checkToken = beginCheck()
+        defer { endCheck(checkToken) }
         let oldSecrets: SourceSecrets?
         do {
             oldSecrets = try await library.secrets(for: id)
         } catch {
             throw SourceProblem.storage
         }
+        try Task.checkCancellation()
+        guard self.checkToken == checkToken else { throw CancellationError() }
         let parsed = try Self.parse(draft, existing: oldSecrets)
 
         let connectionChanged = old.kind != parsed.kind
@@ -129,10 +134,8 @@ final class SourcesStore {
             || oldSecrets?.xtreamPassword != parsed.secrets.xtreamPassword
         let overrideChanged = oldSecrets?.guideOverrideURL != parsed.secrets.guideOverrideURL
 
-        let checkToken = connectionChanged ? beginCheck() : nil
-        defer { if let checkToken { endCheck(checkToken) } }
         let load: ChannelLoad?
-        if let checkToken {
+        if connectionChanged {
             load = try await validate(parsed, sourceID: id, token: checkToken)
         } else {
             load = nil
@@ -253,13 +256,16 @@ final class SourcesStore {
         guard !isReadOnly else { return }
         guard let index = sources.firstIndex(where: { $0.id == id }), sources[index].isEnabled != enabled else { return }
         sources[index].isEnabled = enabled
+        // Stop the refresh and its progress now: nothing may land while the save is in flight.
+        let wasRefreshing = !enabled && refreshTasks[id] != nil
+        if !enabled { cancelRefresh(id) }
         guard await persist() else {
             if let current = sources.firstIndex(where: { $0.id == id }) { sources[current].isEnabled = !enabled }
             // A reader during the save may have cached the tentative state.
             contentRevision += 1
+            if wasRefreshing { _ = startRefresh(id, forceChannels: true, forceGuide: true) }
             return
         }
-        if !enabled { cancelRefresh(id) }
         contentRevision += 1
         if enabled { _ = startRefresh(id, forceChannels: false, forceGuide: false) }
     }
@@ -274,13 +280,16 @@ final class SourcesStore {
         sources.remove(at: index)
         statuses[id] = nil
         pendingDeletions.append(id)
+        // Stop the refresh and its progress now: nothing may land while the save is in flight.
+        let wasRefreshing = refreshTasks[id] != nil
+        cancelRefresh(id)
         guard await persist() else {
             pendingDeletions.removeAll { $0 == id }
             sources.insert(removed, at: min(index, sources.count))
             statuses[id] = removedStatus
+            if wasRefreshing { _ = startRefresh(id, forceChannels: true, forceGuide: true) }
             return
         }
-        cancelRefresh(id)
         contentRevision += 1
         if !(await finishDeletion(id)) { libraryProblem = .storage }
     }
