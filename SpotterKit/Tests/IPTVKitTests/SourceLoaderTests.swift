@@ -290,7 +290,9 @@ import SpotterModels
             }
         }
         await #expect(throws: CancellationError.self) { try await task.value }
-        #expect(loader.cancelCount >= 1)
+        // One cancel is the stream's own task-cancellation hook (fires when the cancelled task asks for the next
+        // chunk); the second is the parser's cleanup after it throws.
+        #expect(loader.cancelCount >= 2)
     }
 
     @Test func m3uNon2xxCancelsStream() async throws {

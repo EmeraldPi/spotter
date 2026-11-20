@@ -339,4 +339,18 @@ import SpotterNetworking
         }
         #expect(loader.cancelCount == 2)
     }
+
+    @Test(arguments: [StubLoader.Reply.ok(Data(), status: 500), StubLoader.Reply.failure])
+    func categoriesTransportOrStatusFailureIsNotRetried(first: StubLoader.Reply) async throws {
+        let loader = try loaderWith(
+            streams: .ok(fixture("xtream-live-streams"), status: 200),
+            categories: .queue([first, .ok(fixture("xtream-live-categories"), status: 200)])
+        )
+        let client = XtreamClient(loader: loader, retryDelay: .zero, progressInterval: .zero)
+        let channels = try await client.liveChannels(credentials, sourceID: sourceID, account: XtreamAccount())
+        #expect(channels.count == 3)
+        #expect(channels.allSatisfy { $0.group == nil })
+        let urls = await loader.requested.map(\.absoluteString)
+        #expect(urls.filter { $0.contains("get_live_categories") }.count == 1)
+    }
 }

@@ -58,11 +58,14 @@ public struct XtreamClient: Sendable {
         var groups: [String: String] = [:]
         do {
             let categoriesURL = Self.apiURL(credentials, action: "get_live_categories")
-            var categories = try? JSONDecoder().decode([XtreamCategoryDTO].self, from: try await fetch(categoriesURL))
+            // Fetch errors (transport, non-2xx) propagate to the catch below: no retry. Only a 2xx reply that
+            // isn't a list (the throttle case) waits and asks once more. Categories stay optional either way.
+            let first = try await fetch(categoriesURL)
+            var categories = try? JSONDecoder().decode([XtreamCategoryDTO].self, from: first)
             if categories == nil {
-                // A throttled reply is a 2xx that isn't a list: wait and ask once more. Still optional.
                 try await Task.sleep(for: retryDelay)
-                categories = try? JSONDecoder().decode([XtreamCategoryDTO].self, from: try await fetch(categoriesURL))
+                let second = try await fetch(categoriesURL)
+                categories = try? JSONDecoder().decode([XtreamCategoryDTO].self, from: second)
             }
             for category in categories ?? [] {
                 if let id = category.categoryID?.value, let name = category.categoryName?.value { groups[id] = name }
