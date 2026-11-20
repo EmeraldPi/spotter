@@ -9,4 +9,13 @@ enum DemoContentArgument {
         false
         #endif
     }
+
+    /// DEBUG-only: `-SpotterUnitTestHost` makes the hosting app render nothing and start nothing.
+    static var isUnitTestHost: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains("-SpotterUnitTestHost")
+        #else
+        false
+        #endif
+    }
 }

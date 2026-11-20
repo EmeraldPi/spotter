@@ -33,6 +33,10 @@ struct SpotterApp: App {
 
     var body: some Scene {
         WindowGroup {
+            if DemoContentArgument.isUnitTestHost {
+                // Test host: nothing renders, no tasks, engines, runtime, observers or logos.
+                Color.clear
+            } else {
             RootTabView()
                 .modifier(MatchingDriver(isEnabled: !isDemo))
                 .preferredColorScheme(.dark)
@@ -50,6 +54,7 @@ struct SpotterApp: App {
                     async let sources: Void = sourcesStore.start()
                     _ = await (schedule, sources)
                 }
+            }
         }
         .onChange(of: scenePhase) { _, phase in
             guard !isDemo else { return }
