@@ -13,9 +13,14 @@ public enum StorageLocation {
         URL.applicationSupportDirectory.appending(path: "Spotter/sources.json")
     }
 
-    /// Caches/Spotter/sources/<uuid>/ (channels.bin encrypted, guide.json plain)
+    /// Caches/Spotter/sources/<uuid>/ (channels.bin and guide.bin, both encrypted)
     public static func sourceCacheDirectory(_ id: SourceID) -> URL {
         URL.cachesDirectory.appending(path: "Spotter/sources/\(id.rawValue.uuidString)")
+    }
+
+    /// Application Support/Spotter/overrides.json (stream pins and wrong-game exclusions; no secrets)
+    public static var matchOverridesFile: URL {
+        URL.applicationSupportDirectory.appending(path: "Spotter/overrides.json")
     }
 
     /// Caches/Spotter/schedule.json

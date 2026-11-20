@@ -11,6 +11,8 @@ final class ScheduleStore {
     private(set) var games: [Game] = []
     private(set) var lastFullFetch: Date?
     private(set) var isRefreshing = false
+    /// True once `start()` has read the cached snapshot (before the network refresh).
+    private(set) var hasLoaded = false
     @ObservationIgnored private var fullRefreshGeneration = 0
     private(set) var refreshProblem: String?
 
@@ -44,6 +46,7 @@ final class ScheduleStore {
             games = snapshot.games
             lastFullFetch = snapshot.fetchedAt
         }
+        hasLoaded = true
         await refresh()
     }
 

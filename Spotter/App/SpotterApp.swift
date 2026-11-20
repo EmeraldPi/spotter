@@ -5,6 +5,7 @@ import Storage
 struct SpotterApp: App {
     @State private var scheduleStore = ScheduleStore()
     @State private var preferencesStore = PreferencesStore()
+    @State private var matchStore = MatchStore()
     @State private var sourcesStore = SourcesStore(
         library: SourceLibrary(secrets: KeychainSecretStore()), loading: LiveSourceLoading())
     @Environment(\.scenePhase) private var scenePhase
@@ -12,12 +13,15 @@ struct SpotterApp: App {
     var body: some Scene {
         WindowGroup {
             RootTabView()
+                .modifier(MatchingDriver())
                 .preferredColorScheme(.dark)
                 .environment(scheduleStore)
                 .environment(preferencesStore)
                 .environment(sourcesStore)
+                .environment(matchStore)
                 .task {
                     await preferencesStore.load()
+                    await matchStore.load()
                     async let schedule: Void = scheduleStore.start()
                     async let sources: Void = sourcesStore.start()
                     _ = await (schedule, sources)

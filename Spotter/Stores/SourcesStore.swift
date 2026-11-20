@@ -1,5 +1,6 @@
 import Foundation
 import IPTVKit
+import Matching
 import Observation
 import SpotterModels
 import Storage
@@ -15,6 +16,9 @@ final class SourcesStore {
     /// Set when the saved sources list couldn't be read.
     private(set) var libraryProblem: SourceProblem?
 
+    /// True once `start()` has read sources.json (success or failure).
+    private(set) var hasLoaded = false
+
     var hasSources: Bool { !sources.isEmpty }
 
     /// Set until next launch when an unreadable sources file couldn't be moved aside: nothing may be written.
@@ -29,10 +33,9 @@ final class SourcesStore {
     /// Cancelled (disabled/deleted) tasks that haven't finished unwinding; only used to await them.
     @ObservationIgnored private var detachedTasks: [UUID: (id: SourceID, task: Task<Void, Never>)] = [:]
     @ObservationIgnored private var persistTask: Task<Bool, Never>?
-    @ObservationIgnored private var channelsCache: [Channel] = []
-    @ObservationIgnored private var channelsRevision = -1
-    @ObservationIgnored private var programmesCache: [Programme] = []
-    @ObservationIgnored private var programmesRevision = -1
+    /// The one in-memory copy of enabled sources' channels and guide data, valid for `contentCacheRevision`.
+    @ObservationIgnored private var contentCache: [SourceContent] = []
+    @ObservationIgnored private var contentCacheRevision = -1
 
     init(
         library: SourceLibrary,
@@ -69,6 +72,7 @@ final class SourcesStore {
             pendingDeletions = []
             libraryProblem = .storage
         }
+        hasLoaded = true
         await retryPendingDeletions()
         await refreshIfNeeded()
     }
@@ -305,28 +309,28 @@ final class SourcesStore {
 
     // MARK: Content
 
-    func channels() async -> [Channel] {
+    /// Enabled sources in priority order (`order` 0…), cached per `contentRevision`.
+    func matchContent() async -> [SourceContent] {
         let revision = contentRevision
-        if channelsRevision == revision { return channelsCache }
-        var result: [Channel] = []
-        for id in sources.filter(\.isEnabled).map(\.id) {
-            if let cache = try? await library.cache(for: id) { result += cache.channels }
+        if contentCacheRevision == revision { return contentCache }
+        var result: [SourceContent] = []
+        for (order, source) in sources.filter(\.isEnabled).enumerated() {
+            guard let cache = try? await library.cache(for: source.id) else { continue }
+            result.append(SourceContent(
+                sourceID: source.id, sourceName: source.name, order: order, channels: cache.channels,
+                guideChannelIDs: Set(cache.guideChannels.map(\.id)), programmes: cache.programmes))
         }
-        channelsCache = result
-        channelsRevision = revision
+        contentCache = result
+        contentCacheRevision = revision
         return result
     }
 
+    func channels() async -> [Channel] {
+        await matchContent().flatMap(\.channels)
+    }
+
     func programmes() async -> [Programme] {
-        let revision = contentRevision
-        if programmesRevision == revision { return programmesCache }
-        var result: [Programme] = []
-        for id in sources.filter(\.isEnabled).map(\.id) {
-            if let cache = try? await library.cache(for: id) { result += cache.programmes }
-        }
-        programmesCache = result
-        programmesRevision = revision
-        return result
+        await matchContent().flatMap(\.programmes)
     }
 
     // MARK: Refresh workflow

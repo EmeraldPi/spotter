@@ -1,0 +1,29 @@
+import Matching
+import SwiftUI
+
+/// Rematches whenever games, source content or overrides change, and every 5 minutes (guide windows move with time).
+struct MatchingDriver: ViewModifier {
+    @Environment(ScheduleStore.self) private var scheduleStore
+    @Environment(SourcesStore.self) private var sourcesStore
+    @Environment(MatchStore.self) private var matchStore
+
+    func body(content: Content) -> some View {
+        content.task(id: trigger) {
+            guard trigger.ready else { return }
+            while !Task.isCancelled {
+                await matchStore.update(
+                    games: scheduleStore.games, contentRevision: sourcesStore.contentRevision,
+                    loadContent: { await sourcesStore.matchContent() })
+                try? await Task.sleep(for: .seconds(300))
+            }
+        }
+    }
+
+    private var trigger: MatchTrigger {
+        MatchTrigger(
+            ready: scheduleStore.hasLoaded && sourcesStore.hasLoaded && matchStore.hasLoadedOverrides,
+            gamesSignature: MatchSignature.of(scheduleStore.games),
+            contentRevision: sourcesStore.contentRevision,
+            overridesRevision: matchStore.overridesRevision)
+    }
+}

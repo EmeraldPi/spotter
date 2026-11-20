@@ -1,5 +1,6 @@
 import Foundation
 import IPTVKit
+import Matching
 import SpotterModels
 import Storage
 import Testing
@@ -140,6 +141,28 @@ struct SourcesStoreTests {
         #expect(after.guideProblem == .guideUnavailable)
         #expect(await env.store.channels().count == 2)
         #expect(await env.store.programmes().count == 2)
+    }
+
+    @Test func matchContentFollowsPriorityAndSkipsDisabled() async throws {
+        let env = makeEnv()
+        let first = try await addAndSettle(env)
+        let second = try await addAndSettle(env, SourceDraft(name: "Other", kind: .m3u, m3uURL: "http://example.com/other.m3u"))
+        await env.store.setEnabled(false, id: second)
+        let content = await env.store.matchContent()
+        #expect(content.count == 1)
+        #expect(content.first?.sourceID == first)
+        #expect(content.first?.order == 0)
+        #expect(content.first?.sourceName == "Home")
+        #expect(content.first?.guideChannelIDs == ["espn.us"])
+        #expect(content.first?.channels.count == 2)
+        #expect(content.first?.programmes.count == 2)
+    }
+
+    @Test func hasLoadedAfterStart() async {
+        let env = makeEnv()
+        #expect(!env.store.hasLoaded)
+        await env.store.start()
+        #expect(env.store.hasLoaded)
     }
 
     @Test func guideLoadLinksChannels() async throws {
