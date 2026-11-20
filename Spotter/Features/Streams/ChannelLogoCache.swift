@@ -71,6 +71,11 @@ actor ChannelLogoCache {
 
 import SwiftUI
 
+extension ChannelLogoCache {
+    /// Single default instance for the environment value (`SpotterApp` injects its own).
+    static let shared = ChannelLogoCache()
+}
+
 extension EnvironmentValues {
-    @Entry var channelLogoCache = ChannelLogoCache()
+    @Entry var channelLogoCache = ChannelLogoCache.shared
 }
