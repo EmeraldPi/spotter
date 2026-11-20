@@ -31,11 +31,8 @@ struct SourceEditorView: View {
                             password: $model.draft.xtreamPassword,
                             isEditing: model.isEditing)
                     }
-                    LabeledContent("Name") {
-                        TextField("Name", text: $model.draft.name, prompt: Text(model.defaultName))
-                            .multilineTextAlignment(.trailing)
-                            .accessibilityLabel("Name, optional")
-                    }
+                    TextField("Playlist name (optional)", text: $model.draft.name)
+                        .accessibilityLabel("Name, optional")
                 } footer: {
                     VStack(alignment: .leading, spacing: 6) {
                         if let problem = model.problem {
