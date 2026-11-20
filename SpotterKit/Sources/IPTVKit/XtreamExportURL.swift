@@ -14,7 +14,7 @@ public enum XtreamExportURL {
 
         // Panels are PHP: a raw `+` in the query is a space, `%2B` is a plus. Decode the way `$_GET` does.
         func formDecoded(_ text: Substring) -> String? {
-            text.replacingOccurrences(of: "+", with: " ").removingPercentEncoding
+            String(text.replacing("+", with: " ")).removingPercentEncoding
         }
         var values: [String: [String]] = [:]
         for pair in (components.percentEncodedQuery ?? "").split(separator: "&") {
