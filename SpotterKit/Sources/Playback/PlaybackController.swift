@@ -1,9 +1,14 @@
 import AetherEngine
 import Foundation
 import Observation
+import SpotterModels
 
 /// Owns one stream's engine and exposes Observation state. Views render controllers; they never create or start
 /// an engine. A controller is lazy: nothing is created until it is started, and every stop releases the engine.
+///
+/// Live recovery is bounded: one recovery task per episode, four spent attempts delayed 1/2/4/8 s, at most one
+/// retained `retryLiveSourceRecovery()` per episode, and 45 s of observation for a new nonmoving → playing edge.
+/// Owners should call `stop()` before releasing a controller; a running recovery task keeps it alive until it ends.
 @MainActor @Observable
 public final class PlaybackController: Identifiable {
     public let id = UUID()
@@ -15,16 +20,44 @@ public final class PlaybackController: Identifiable {
     public private(set) var isMuted = false
     /// A finalized refusal, exhaustion, end or source invalidation, not a transient error handed to recovery.
     public private(set) var isTerminal = false
+    private var isRecovering = false
 
     public var currentCandidate: PlaybackCandidate { request.queue.current }
     public var hasNextStream: Bool { request.queue.next() != nil }
 
+    /// "Reconnecting…" while a recovery is running and the stream is not yet moving; otherwise nil.
+    public var recoveryMessage: String? {
+        isRecovering && status != .playing ? PlaybackRecoveryPolicy.reconnectingMessage : nil
+    }
+
     @ObservationIgnored private let engineFactory: @MainActor (String) throws -> any PlaybackEngineDriving
+    @ObservationIgnored private let timing: PlaybackTiming
     private var observedDriver: (any PlaybackEngineDriving)?
     @ObservationIgnored private var loadTask: Task<Void, Never>?
+    @ObservationIgnored private var rungLoad: Task<Result<Void, any Error>, Never>?
     @ObservationIgnored private var attemptID: UUID?
     @ObservationIgnored private var activeRole: PlaybackOutputRole?
     @ObservationIgnored private var volume: Float = 1
+
+    // Recovery episode state.
+    @ObservationIgnored private var recoveryTask: Task<Void, Never>?
+    @ObservationIgnored private var recoveryToken: UUID?
+    @ObservationIgnored private(set) var recoveryAttemptsSpent = 0
+    @ObservationIgnored private(set) var hasSpentRetainedRetry = false
+    /// True after pause/suspend dropped the engine mid-outage; only an explicit Play may reload it.
+    @ObservationIgnored private var sessionInvalidated = false
+    @ObservationIgnored private var movingEpoch = 0
+    @ObservationIgnored private var motionWaiter: CheckedContinuation<Bool, Never>?
+    @ObservationIgnored private var motionWaitID = 0
+    @ObservationIgnored private var motionTimeout: Task<Void, Never>?
+    @ObservationIgnored private var healthyTask: Task<Void, Never>?
+    @ObservationIgnored private var healthyGeneration = 0
+    @ObservationIgnored private var healthySince: Duration = .zero
+    @ObservationIgnored private var noticeTask: Task<Void, Never>?
+    @ObservationIgnored private var noticeGeneration = 0
+
+    private enum RecoveryTrigger { case reset, error }
+    private enum RungOutcome { case moving, transient, terminal, cancelled }
 
     /// The concrete engine for rendering, when the production adapter holds one. Fakes yield nil.
     var surfaceEngine: AetherEngine? { (observedDriver as? AetherPlaybackEngine)?.surfaceEngine }
@@ -38,14 +71,21 @@ public final class PlaybackController: Identifiable {
     /// `engineFactory` receives an opaque log tag. Nil uses the production AetherEngine adapter.
     public init(
         request: PlaybackRequest,
-        engineFactory: (@MainActor (String) throws -> any PlaybackEngineDriving)? = nil
+        engineFactory: (@MainActor (String) throws -> any PlaybackEngineDriving)? = nil,
+        timing: PlaybackTiming = .live
     ) {
         self.request = request
         self.engineFactory = engineFactory ?? { tag in AetherPlaybackEngine(logTag: tag) }
+        self.timing = timing
     }
 
     isolated deinit {
         loadTask?.cancel()
+        rungLoad?.cancel()
+        recoveryTask?.cancel()
+        healthyTask?.cancel()
+        noticeTask?.cancel()
+        motionTimeout?.cancel()
         observedDriver?.onEvent = nil
         observedDriver?.stop()
     }
@@ -58,13 +98,27 @@ public final class PlaybackController: Identifiable {
         beginLoad(role: role)
     }
 
+    /// Explicit Play. Never revives a terminal stream; reloads only a session that an outage invalidated.
     public func play() {
+        guard !isTerminal else { return }
         wantsToPlay = true
-        observedDriver?.play()
+        if let observedDriver {
+            observedDriver.play()
+        } else if sessionInvalidated {
+            beginLoad(role: activeRole ?? .primary)
+        }
     }
 
     public func pause() {
         wantsToPlay = false
+        if isRecovering {
+            cancelRecovery()
+            cancelHealthy()
+            releaseEngine()
+            sessionInvalidated = true
+            status = .paused
+            return
+        }
         observedDriver?.pause()
     }
 
@@ -74,54 +128,58 @@ public final class PlaybackController: Identifiable {
         observedDriver?.volume = newVolume
     }
 
+    /// Explicit Retry: a fresh load of the current stream with a new episode and new play intent.
+    public func retry() {
+        wantsToPlay = true
+        beginLoad(role: activeRole ?? .primary)
+    }
+
+    /// Moves to the next non-excluded candidate and loads it with a fresh episode. False leaves everything unchanged.
+    @discardableResult
+    public func tryNextStream(excluding: Set<ChannelID> = []) -> Bool {
+        guard request.queue.advance(excluding: excluding) else { return false }
+        wantsToPlay = true
+        beginLoad(role: activeRole ?? .primary)
+        return true
+    }
+
     /// Synchronously stops and releases the engine, keeping intent and request. Terminal UI is retained.
     public func suspend() {
+        cancelRecovery()
+        cancelHealthy()
+        clearNotice()
         releaseEngine()
         if status != .failed && status != .ended { status = .paused }
-        notice = nil
     }
 
     /// Reloads after a suspension, only if play is still wanted. An unchanged active role is a no-op.
     public func resume(role: PlaybackOutputRole) {
-        guard wantsToPlay, !isTerminal, status != .ended, status != .failed else { return }
+        guard wantsToPlay, !isTerminal, status != .ended, status != .failed, recoveryTask == nil else { return }
         if observedDriver != nil && activeRole == role { return }
         beginLoad(role: role)
     }
 
     /// Synchronously stops and releases the engine and clears play intent. Idempotent.
     public func stop() {
+        cancelRecovery()
+        resetEpisode()
+        clearNotice()
         releaseEngine()
+        sessionInvalidated = false
         wantsToPlay = false
         status = .idle
         problem = nil
-        notice = nil
         isTerminal = false
     }
 
     // MARK: Loading
 
+    /// A user-initiated load: supersedes any recovery and starts a new episode.
     private func beginLoad(role: PlaybackOutputRole) {
-        releaseEngine()
-        problem = nil
-        notice = nil
-        isTerminal = false
-        activeRole = role
-        let attempt = UUID()
-        attemptID = attempt
-
-        let newDriver: any PlaybackEngineDriving
-        do {
-            newDriver = try engineFactory("pb-\(id.uuidString.prefix(8))")
-        } catch {
-            finish(with: .unsupported)
-            return
-        }
-        // Subscribe before load; volume is applied before autoplay can begin.
-        newDriver.onEvent = { [weak self] attemptID, event in self?.receive(event, attempt: attemptID) }
-        newDriver.volume = isMuted ? 0 : volume
-        observedDriver = newDriver
-        status = .loading
-
+        cancelRecovery()
+        resetEpisode()
+        sessionInvalidated = false
+        guard let (newDriver, attempt) = installEngine(role: role, initialStatus: .loading) else { return }
         let candidate = currentCandidate
         let autoplay = wantsToPlay
         loadTask = Task { [weak self, newDriver] in
@@ -137,6 +195,33 @@ public final class PlaybackController: Identifiable {
         }
     }
 
+    /// Releases the old engine, clears transient UI and attaches a fresh engine with events subscribed.
+    private func installEngine(
+        role: PlaybackOutputRole, initialStatus: PlaybackStatus
+    ) -> (any PlaybackEngineDriving, UUID)? {
+        releaseEngine()
+        clearNotice()
+        problem = nil
+        isTerminal = false
+        activeRole = role
+        let attempt = UUID()
+        attemptID = attempt
+
+        let newDriver: any PlaybackEngineDriving
+        do {
+            newDriver = try engineFactory("pb-\(id.uuidString.prefix(8))")
+        } catch {
+            finish(with: .unsupported)
+            return nil
+        }
+        // Subscribe before load; volume is applied before autoplay can begin.
+        newDriver.onEvent = { [weak self] attemptID, event in self?.receive(event, attempt: attemptID) }
+        newDriver.volume = isMuted ? 0 : volume
+        observedDriver = newDriver
+        status = initialStatus
+        return (newDriver, attempt)
+    }
+
     private func loadSucceeded(attempt: UUID) {
         guard attempt == attemptID, let observedDriver else { return }
         if !wantsToPlay { observedDriver.pause() }
@@ -144,7 +229,12 @@ public final class PlaybackController: Identifiable {
 
     private func loadFailed(_ error: any Error, attempt: UUID) {
         guard attempt == attemptID, observedDriver != nil, !isFinished else { return }
-        finish(with: (error as? PlaybackProblem) ?? .unsupported)
+        let failure = (error as? PlaybackProblem) ?? .unsupported
+        if failure.isAutomaticallyRecoverable {
+            handleTransient()
+        } else {
+            finish(with: failure)
+        }
     }
 
     private func receive(_ event: PlaybackEngineEvent, attempt: UUID) {
@@ -157,42 +247,294 @@ public final class PlaybackController: Identifiable {
             } else if newStatus == .failed {
                 finish(with: .unsupported)
             } else {
-                status = newStatus
+                applyStatus(newStatus)
             }
         case .failed(let newProblem):
             guard !isFinished else { return }
-            finish(with: newProblem)
-        case .liveSourceReset, .liveResumeClamped:
-            break  // bounded recovery and notices arrive with Task 3
+            if newProblem.isAutomaticallyRecoverable {
+                handleTransient()
+            } else {
+                finish(with: newProblem)
+            }
+        case .liveSourceReset:
+            guard wantsToPlay, !isFinished, recoveryTask == nil else { return }  // duplicates coalesce
+            cancelHealthy()
+            startRecovery(trigger: .reset)
+        case .liveResumeClamped:
+            showNotice()
         }
     }
 
     private var isFinished: Bool { status == .failed || status == .ended }
 
+    /// Applies an engine phase. Only a nonmoving → playing change counts as motion evidence.
+    private func applyStatus(_ newStatus: PlaybackStatus) {
+        let previous = status
+        status = newStatus
+        if newStatus == .playing {
+            if previous != .playing {
+                movingEpoch += 1
+                resolveMotion(true)
+                armHealthy()
+            }
+        } else {
+            cancelHealthy()
+        }
+    }
+
     private func finish(with newProblem: PlaybackProblem) {
+        cancelRecovery()
+        cancelHealthy()
+        clearNotice()
         // Mark recovery state before publishing the failure.
         isTerminal = !newProblem.isAutomaticallyRecoverable
         releaseEngine()
         problem = newProblem
         status = .failed
         wantsToPlay = wantsToPlay && !isTerminal
+        sessionInvalidated = false
     }
 
     private func finishEnded() {
+        cancelRecovery()
+        cancelHealthy()
+        clearNotice()
         isTerminal = true
         releaseEngine()
         status = .ended
         wantsToPlay = false
+        sessionInvalidated = false
     }
 
     /// Cancels any load, invalidates the attempt, then stops and releases the engine exactly once.
     private func releaseEngine() {
         loadTask?.cancel()
         loadTask = nil
+        rungLoad?.cancel()
+        rungLoad = nil
         attemptID = nil
         guard let old = observedDriver else { return }
         observedDriver = nil
         old.onEvent = nil
         old.stop()
+    }
+
+    // MARK: Recovery
+
+    /// A transient loss on the current engine: stop it and let recovery (running or new) reload.
+    private func handleTransient() {
+        releaseEngine()
+        cancelHealthy()
+        if recoveryTask != nil {
+            status = .reconnecting
+            resolveMotion(false)  // the running action treats this as its failed outcome
+            return
+        }
+        guard wantsToPlay else {
+            sessionInvalidated = true
+            status = .paused
+            return
+        }
+        status = .reconnecting
+        startRecovery(trigger: .error)
+    }
+
+    private func startRecovery(trigger: RecoveryTrigger) {
+        guard wantsToPlay, recoveryTask == nil else { return }
+        let token = UUID()
+        recoveryToken = token
+        isRecovering = true
+        recoveryTask = Task { [weak self] in
+            await self?.runRecovery(token: token, trigger: trigger)
+        }
+    }
+
+    private func isCurrent(_ token: UUID) -> Bool { token == recoveryToken && !Task.isCancelled }
+
+    private func runRecovery(token: UUID, trigger initialTrigger: RecoveryTrigger) async {
+        var trigger = initialTrigger
+        let delays = PlaybackRecoveryPolicy.delays
+        while recoveryAttemptsSpent < delays.count {
+            let delay = delays[recoveryAttemptsSpent]
+            recoveryAttemptsSpent += 1
+            do { try await timing.sleep(delay) } catch { return }
+            guard isCurrent(token) else { return }
+
+            // One retained retry per episode, only for a reset on a still-attached engine.
+            if trigger == .reset, !hasSpentRetainedRetry, let driver = observedDriver {
+                hasSpentRetainedRetry = true
+                let baseline = movingEpoch
+                if driver.retryLiveSourceRecovery() {
+                    let moved = await waitForMotion(after: baseline)
+                    guard isCurrent(token) else { return }
+                    if moved {
+                        completeRecovery(token)
+                        return
+                    }
+                }
+                // Rejected or stuck: stop, then a full load within this same attempt.
+            }
+
+            switch await freshLoadRung(token: token) {
+            case .moving:
+                completeRecovery(token)
+                return
+            case .cancelled, .terminal:
+                return
+            case .transient:
+                trigger = .error
+            }
+        }
+        guard isCurrent(token) else { return }
+        finish(with: .recoveryExhausted)
+    }
+
+    /// Stops the current engine, loads a fresh one and gives it the observation budget to start moving.
+    private func freshLoadRung(token: UUID) async -> RungOutcome {
+        guard let role = activeRole else { return .cancelled }
+        let baseline = movingEpoch
+        cancelHealthy()
+        guard let (driver, attempt) = installEngine(role: role, initialStatus: .reconnecting) else { return .terminal }
+        let candidate = currentCandidate
+        let autoplay = wantsToPlay
+        let load = Task<Result<Void, any Error>, Never> {
+            do {
+                try await driver.load(candidate, role: role, autoplay: autoplay, attemptID: attempt)
+                return .success(())
+            } catch {
+                return .failure(error)
+            }
+        }
+        rungLoad = load
+        let result = await load.value
+        if rungLoad == load { rungLoad = nil }
+        guard isCurrent(token) else { return .cancelled }
+        switch result {
+        case .failure(let error):
+            if error is CancellationError { return .transient }  // released by a transient event
+            let failure = (error as? PlaybackProblem) ?? .unsupported
+            if failure.isAutomaticallyRecoverable {
+                releaseEngine()
+                status = .reconnecting
+                return .transient
+            }
+            finish(with: failure)
+            return .terminal
+        case .success:
+            guard attempt == attemptID else { return .transient }
+            let moved = await waitForMotion(after: baseline)
+            guard isCurrent(token) else { return .cancelled }
+            if moved { return .moving }
+            releaseEngine()
+            status = .reconnecting
+            return .transient
+        }
+    }
+
+    private func completeRecovery(_ token: UUID) {
+        guard token == recoveryToken else { return }
+        recoveryTask = nil
+        recoveryToken = nil
+        isRecovering = false
+    }
+
+    private func cancelRecovery() {
+        recoveryTask?.cancel()
+        recoveryTask = nil
+        recoveryToken = nil
+        isRecovering = false
+        rungLoad?.cancel()
+        resolveMotion(false)
+    }
+
+    private func resetEpisode() {
+        recoveryAttemptsSpent = 0
+        hasSpentRetainedRetry = false
+        cancelHealthy()
+    }
+
+    // MARK: Motion observation
+
+    /// Waits for a motion edge newer than `baseline`, up to the observation budget. False on timeout or cancel.
+    private func waitForMotion(after baseline: Int) async -> Bool {
+        if movingEpoch > baseline { return true }
+        resolveMotion(false)
+        motionWaitID += 1
+        let waitID = motionWaitID
+        return await withCheckedContinuation { continuation in
+            motionWaiter = continuation
+            motionTimeout = Task { [weak self, timing] in
+                do { try await timing.sleep(PlaybackRecoveryPolicy.observationBudget) } catch { return }
+                self?.timeoutMotion(waitID)
+            }
+        }
+    }
+
+    private func timeoutMotion(_ waitID: Int) {
+        guard waitID == motionWaitID else { return }
+        resolveMotion(false)
+    }
+
+    private func resolveMotion(_ moved: Bool) {
+        motionTimeout?.cancel()
+        motionTimeout = nil
+        guard let waiter = motionWaiter else { return }
+        motionWaiter = nil
+        waiter.resume(returning: moved)
+    }
+
+    // MARK: Healthy re-arm
+
+    private func armHealthy() {
+        guard recoveryAttemptsSpent > 0 || hasSpentRetainedRetry else { return }
+        healthyTask?.cancel()
+        healthyGeneration += 1
+        let generation = healthyGeneration
+        healthySince = timing.now()
+        healthyTask = Task { [weak self, timing] in
+            do { try await timing.sleep(PlaybackRecoveryPolicy.healthyRearm) } catch { return }
+            self?.healthyElapsed(generation)
+        }
+    }
+
+    private func healthyElapsed(_ generation: Int) {
+        guard generation == healthyGeneration, status == .playing,
+            timing.now() - healthySince >= PlaybackRecoveryPolicy.healthyRearm
+        else { return }
+        healthyTask = nil
+        recoveryAttemptsSpent = 0
+        hasSpentRetainedRetry = false
+    }
+
+    private func cancelHealthy() {
+        healthyTask?.cancel()
+        healthyTask = nil
+        healthyGeneration += 1
+    }
+
+    // MARK: Notice
+
+    private func showNotice() {
+        noticeTask?.cancel()
+        noticeGeneration += 1
+        let generation = noticeGeneration
+        notice = PlaybackRecoveryPolicy.liveResumeNotice
+        noticeTask = Task { [weak self, timing] in
+            do { try await timing.sleep(PlaybackRecoveryPolicy.noticeLifetime) } catch { return }
+            self?.expireNotice(generation)
+        }
+    }
+
+    private func expireNotice(_ generation: Int) {
+        guard generation == noticeGeneration else { return }
+        notice = nil
+        noticeTask = nil
+    }
+
+    private func clearNotice() {
+        noticeTask?.cancel()
+        noticeTask = nil
+        noticeGeneration += 1
+        if notice != nil { notice = nil }
     }
 }

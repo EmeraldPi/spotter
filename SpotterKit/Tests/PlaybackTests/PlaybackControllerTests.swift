@@ -181,17 +181,6 @@ struct PlaybackControllerTests {
         #expect(controller.isTerminal)
     }
 
-    @Test func transientUnavailableIsNotTerminalButStopsTheEngine() async {
-        let factory = FakeEngineFactory()
-        let controller = makeController(factory)
-        controller.start(role: .primary)
-        await settle()
-        factory.engines[0].emit(.failed(.unavailable))
-        #expect(controller.problem == .unavailable)
-        #expect(!controller.isTerminal)
-        #expect(factory.engines[0].stopCount == 1)
-    }
-
     @Test func factoryFailureIsSafe() async {
         let factory = FakeEngineFactory()
         factory.failure = URLError(.badURL)
