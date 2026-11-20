@@ -41,22 +41,6 @@ struct GameDetailView: View {
 }
 
 #if DEBUG
-private struct GamePagePreview: View {
-    let game: Game
-    let matchStore: MatchStore
-    let sourcesStore: SourcesStore
-
-    var body: some View {
-        NavigationStack {
-            GameDetailView(gameID: game.id)
-        }
-        .environment(PreviewData.scheduleStore())
-        .environment(matchStore)
-        .environment(sourcesStore)
-        .preferredColorScheme(.dark)
-    }
-}
-
 #Preview("Game page – matches") {
     GamePagePreview(game: PreviewData.liveGame, matchStore: PreviewData.matchStore(), sourcesStore: PreviewData.demoSourcesStore())
 }

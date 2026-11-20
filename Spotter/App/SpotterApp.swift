@@ -13,6 +13,7 @@ struct SpotterApp: App {
     init() {
         #if DEBUG
         if DemoContentArgument.isEnabled {
+            // Demo mode makes no ESPN schedule or IPTV requests (team logos still load).
             isDemo = true
             _scheduleStore = State(initialValue: PreviewData.scheduleStore())
             _preferencesStore = State(initialValue: PreviewData.preferencesStore(PreviewData.preferences))
