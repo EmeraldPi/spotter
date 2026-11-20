@@ -60,10 +60,11 @@ final class MatchStore {
         results[gameID]
     }
 
+    /// True until a pass for the current content has produced an entry for this game.
+    /// Deliberately independent of `isMatching` so cards don't re-render on no-op rematches.
     func isPending(gameID: String, currentContentRevision: Int) -> Bool {
-        guard let entry = results[gameID], let matched = matchedContentRevision else { return true }
-        if matched < currentContentRevision { return true }
-        return isMatching && entry.streamCount == 0
+        guard results[gameID] != nil, let matched = matchedContentRevision else { return true }
+        return matched < currentContentRevision
     }
 
     func update(
@@ -82,7 +83,7 @@ final class MatchStore {
             return
         }
         if matched != results { results = matched }
-        matchedContentRevision = contentRevision
+        if matchedContentRevision != contentRevision { matchedContentRevision = contentRevision }
         isMatching = false
     }
 

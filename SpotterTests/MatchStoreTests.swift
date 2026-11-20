@@ -51,6 +51,23 @@ struct MatchStoreTests {
 
     // MARK: Matching
 
+    @Test func unchangedRematchDoesNotInvalidateCards() async {
+        let (store, _) = makeStore()
+        let content = content()
+        let id = games[0].id
+        await store.update(games: games, contentRevision: 1, loadContent: { content })
+        let idle = CallCounter()
+        withObservationTracking {
+            _ = store.isPending(gameID: id, currentContentRevision: 1)
+            _ = store.matches(for: id)
+        } onChange: { MainActor.assumeIsolated { idle.bump() } }
+        await store.update(games: games, contentRevision: 1, loadContent: { content })
+        #expect(idle.value == 0)
+
+        await store.update(games: games, contentRevision: 2, loadContent: { content })
+        #expect(idle.value == 1)
+    }
+
     @Test func unchangedRematchDoesNotReplaceResults() async {
         let (store, _) = makeStore()
         let content = content()
