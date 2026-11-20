@@ -17,13 +17,13 @@ enum PlaybackFixtures {
             programme: nil)
     }
 
-    static func game(id: String = "1") -> Game {
+    static func game(id: String = "1", homeScore: String? = nil) -> Game {
         let league = League(id: "basketball/nba", sport: .basketball, slug: "nba", name: "NBA", abbreviation: "NBA")
         func competitor(_ id: String, home: Bool) -> Competitor {
             Competitor(
                 key: TeamKey(leagueID: league.id, teamID: id), displayName: "Team \(id)", shortName: id,
                 abbreviation: id, location: nil, colorHex: nil, alternateColorHex: nil, logoURL: nil,
-                logoDarkURL: nil, score: nil, isHome: home)
+                logoDarkURL: nil, score: home ? homeScore : nil, isHome: home)
         }
         return Game(
             id: id, league: league, startDate: Date(timeIntervalSince1970: 0), name: "A at B", shortName: "A @ B",

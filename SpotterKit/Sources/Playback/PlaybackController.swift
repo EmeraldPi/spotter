@@ -24,6 +24,10 @@ public final class PlaybackController: Identifiable {
 
     public var currentCandidate: PlaybackCandidate { request.queue.current }
     public var hasNextStream: Bool { request.queue.next() != nil }
+    /// True while an engine is attached or a recovery episode owns the reload, i.e. the stream is not stopped.
+    public var isLoaded: Bool { observedDriver != nil || isRecovering }
+    /// The volume last requested by the owner (before mute is applied by the engine).
+    public var currentVolume: Float { volume }
 
     /// "Reconnecting…" while a recovery is running and the stream is not yet moving; otherwise nil.
     public var recoveryMessage: String? {
@@ -36,7 +40,12 @@ public final class PlaybackController: Identifiable {
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var rungLoad: Task<Result<Void, any Error>, Never>?
     @ObservationIgnored private var attemptID: UUID?
-    @ObservationIgnored private var activeRole: PlaybackOutputRole?
+    /// The role this controller loads (or will load) with. `resume(role:)` records it even when nothing loads, so a
+    /// later Retry/Next/Play always uses the current desired role.
+    @ObservationIgnored public private(set) var activeRole: PlaybackOutputRole?
+    /// Told after user- or engine-driven changes to play intent or terminal state, never after owner calls such as
+    /// `start`, `resume`, `suspend`, `stop` or `setVolume`. A multiview session uses it to migrate audio.
+    @ObservationIgnored var onAvailabilityChange: (@MainActor () -> Void)?
     @ObservationIgnored private var volume: Float = 1
 
     // Recovery episode state.
@@ -101,6 +110,7 @@ public final class PlaybackController: Identifiable {
     /// Explicit Play. Never revives a terminal stream; reloads only a session that an outage invalidated.
     public func play() {
         guard !isTerminal else { return }
+        defer { onAvailabilityChange?() }
         wantsToPlay = true
         if let observedDriver {
             observedDriver.play()
@@ -110,6 +120,7 @@ public final class PlaybackController: Identifiable {
     }
 
     public func pause() {
+        defer { onAvailabilityChange?() }
         wantsToPlay = false
         cancelHealthy()
         if isRecovering {
@@ -132,6 +143,7 @@ public final class PlaybackController: Identifiable {
     public func retry() {
         wantsToPlay = true
         beginLoad(role: activeRole ?? .primary)
+        onAvailabilityChange?()
     }
 
     /// Moves to the next non-excluded candidate and loads it with a fresh episode. False leaves everything unchanged.
@@ -140,6 +152,7 @@ public final class PlaybackController: Identifiable {
         guard request.queue.advance(excluding: excluding) else { return false }
         wantsToPlay = true
         beginLoad(role: activeRole ?? .primary)
+        onAvailabilityChange?()
         return true
     }
 
@@ -152,10 +165,13 @@ public final class PlaybackController: Identifiable {
         if status != .failed && status != .ended { status = .paused }
     }
 
-    /// Reloads after a suspension, only if play is still wanted. An unchanged active role is a no-op.
+    /// Records the desired role (even when stopped or terminal), then reloads after a suspension, only if play is
+    /// still wanted. An unchanged active role is a no-op; a changed role on a live engine reloads it.
     public func resume(role: PlaybackOutputRole) {
+        let previousRole = activeRole
+        activeRole = role
         guard wantsToPlay, !isTerminal, status != .ended, status != .failed, recoveryTask == nil else { return }
-        if observedDriver != nil && activeRole == role { return }
+        if observedDriver != nil && previousRole == role { return }
         beginLoad(role: role)
     }
 
@@ -293,6 +309,7 @@ public final class PlaybackController: Identifiable {
         status = .failed
         wantsToPlay = wantsToPlay && !isTerminal
         sessionInvalidated = false
+        onAvailabilityChange?()
     }
 
     private func finishEnded() {
@@ -304,6 +321,7 @@ public final class PlaybackController: Identifiable {
         status = .ended
         wantsToPlay = false
         sessionInvalidated = false
+        onAvailabilityChange?()
     }
 
     /// Cancels any load, invalidates the attempt, then stops and releases the engine exactly once.

@@ -1,0 +1,477 @@
+import Foundation
+import SpotterModels
+import Testing
+@testable import Playback
+
+/// Builds sessions whose controllers use fake engines that write to one shared, ordered trace.
+@MainActor
+private final class Harness {
+    var engines: [FakePlaybackEngine] = []
+    var trace: [String] = []
+    var controllersMade = 0
+    var behavior: FakePlaybackEngine.LoadBehavior = .immediate
+
+    func request(_ key: String, extra: [String] = [], game: Game? = nil) -> PlaybackRequest {
+        let keys = [key] + extra
+        let queue = PlaybackQueue(candidates: keys.map(PlaybackFixtures.candidate), selected: PlaybackFixtures.id(key))!
+        return PlaybackRequest(game: game ?? PlaybackFixtures.game(id: key), kind: .broadcast, queue: queue)
+    }
+
+    func makeSession(active: Bool = true, limit: Int = 4) -> MultiviewSession {
+        let session = MultiviewSession(controllerFactory: { [self] request in
+            controllersMade += 1
+            let name = request.queue.current.channel.name
+            return PlaybackController(
+                request: request,
+                engineFactory: { [self] _ in
+                    let engine = FakePlaybackEngine()
+                    engine.name = name
+                    engine.behavior = behavior
+                    engine.trace = { [self] in trace.append($0) }
+                    engines.append(engine)
+                    return engine
+                })
+        })
+        session.setVisibleLimit(limit)
+        session.setActive(active)
+        return session
+    }
+
+    var active: [FakePlaybackEngine] { engines.filter { $0.stopCount == 0 } }
+    var activePrimaries: [FakePlaybackEngine] { active.filter { $0.lastRole == .primary } }
+    var nonzeroVolume: [FakePlaybackEngine] { active.filter { $0.volume != 0 } }
+    func engines(_ name: String) -> [FakePlaybackEngine] { engines.filter { $0.name == name } }
+    func index(_ event: String, after start: Int = 0) -> Int? {
+        trace.indices.dropFirst(start).first { trace[$0] == event }
+    }
+    func clearTrace() { trace = [] }
+}
+
+@MainActor
+struct MultiviewSessionTests {
+    private func fail(_ harness: Harness, _ name: String) {
+        harness.active.first { $0.name == name }?.emit(.failed(.refused))
+    }
+
+    // MARK: Admission and invariants
+
+    @Test func emptySessionHasNothing() {
+        let session = MultiviewSession()
+        #expect(session.tiles.isEmpty)
+        #expect(session.audibleTileID == nil)
+        #expect(session.primaryTileID == nil)
+        #expect(session.visibleTileIDs.isEmpty)
+        #expect(session.visibleLimit == 2)
+    }
+
+    @Test func setVisibleLimitInvalidIsNoOp() {
+        let session = MultiviewSession()
+        for bad in [-1, 0, 1, 3, 5] {
+            session.setVisibleLimit(bad)
+            #expect(session.visibleLimit == 2)
+        }
+        session.setVisibleLimit(4)
+        #expect(session.visibleLimit == 4)
+        session.setVisibleLimit(3)
+        #expect(session.visibleLimit == 4)
+    }
+
+    @Test func capacityFollowsVisibleLimitWithoutAllocating() async {
+        let h = Harness()
+        let portrait = h.makeSession(limit: 2)
+        portrait.add(h.request("a"))
+        portrait.add(h.request("b"))
+        let made = h.controllersMade
+        #expect(portrait.add(h.request("c")) == .full(limit: 2))
+        #expect(h.controllersMade == made)
+        #expect(portrait.tiles.count == 2)
+
+        let expanded = h.makeSession(limit: 4)
+        for key in ["a", "b", "c", "d"] { expanded.add(h.request(key)) }
+        #expect(expanded.add(h.request("e")) == .full(limit: 4))
+        #expect(expanded.tiles.count == 4)
+    }
+
+    @Test func previewAddHasNoSideEffects() async {
+        let h = Harness()
+        let session = h.makeSession(limit: 2)
+        #expect(session.previewAdd(h.request("a")) == .available)
+        #expect(h.controllersMade == 0 && session.tiles.isEmpty && h.engines.isEmpty)
+        let a = session.add(h.request("a"))
+        guard case .added(let aID) = a else { Issue.record("expected added"); return }
+        session.add(h.request("b"))
+        await settle()
+        let engines = h.engines.count
+        let trace = h.trace
+        let made = h.controllersMade
+        #expect(session.previewAdd(h.request("c")) == .full(limit: 2))
+        #expect(session.previewAdd(h.request("a")) == .existing(tileID: aID))
+        #expect(h.controllersMade == made && h.engines.count == engines && h.trace == trace)
+    }
+
+    @Test func duplicateReturnsTileIDEvenWhenFull() async {
+        let h = Harness()
+        let session = h.makeSession(limit: 2)
+        guard case .added(let a) = session.add(h.request("a")) else { Issue.record("a"); return }
+        session.add(h.request("b"))
+        #expect(session.add(h.request("a")) == .existing(a))
+        #expect(session.tiles.count == 2)
+    }
+
+    @Test func hiddenDuplicateBecomesSelectedAndVisible() async {
+        let h = Harness()
+        let session = h.makeSession(limit: 4)
+        for key in ["a", "b", "c"] { session.add(h.request(key)) }
+        session.setVisibleLimit(2)
+        let hidden = session.tiles[2].id
+        #expect(!session.visibleTileIDs.contains(hidden))
+        #expect(session.add(h.request("c")) == .existing(hidden))
+        #expect(session.audibleTileID == hidden && session.primaryTileID == hidden)
+        #expect(session.visibleTileIDs.contains(hidden))
+        await settle()
+        #expect(h.active.count == 2)
+    }
+
+    @Test func terminalOrPausedDuplicateNeverRevives() async {
+        let h = Harness()
+        let session = h.makeSession()
+        session.add(h.request("a"))
+        session.add(h.request("b"))
+        session.add(h.request("c"))
+        await settle()
+        let audible = session.audibleTileID
+        fail(h, "b")
+        session.tiles[2].controller.pause()
+        await settle()
+        let loads = h.engines.count
+        #expect(session.add(h.request("b")) == .existing(session.tiles[1].id))
+        #expect(session.add(h.request("c")) == .existing(session.tiles[2].id))
+        await settle()
+        #expect(session.audibleTileID == audible)
+        #expect(session.tiles[1].controller.status == .failed)
+        #expect(!session.tiles[2].controller.wantsToPlay)
+        #expect(h.engines.count == loads)
+    }
+
+    @Test func inactiveAddsOpenNothingUntilActivated() async {
+        let h = Harness()
+        let session = h.makeSession(active: false)
+        session.add(h.request("a"))
+        session.add(h.request("b"))
+        await settle()
+        #expect(h.engines.isEmpty)
+        #expect(session.audibleTileID == session.tiles[0].id && session.primaryTileID == session.audibleTileID)
+        session.selectAudio(tileID: session.tiles[1].id)
+        await settle()
+        #expect(h.engines.isEmpty)
+        session.setActive(true)
+        await settle()
+        #expect(h.active.count == 2)
+        #expect(h.engines("b").first?.lastRole == .primary && h.engines("a").first?.lastRole == .secondary)
+        session.setActive(false)
+        #expect(h.active.isEmpty)
+        #expect(session.tiles.count == 2)
+    }
+
+    @Test func settledSessionHasOnePrimaryAndOneNonzeroVolume() async {
+        let h = Harness()
+        let session = h.makeSession()
+        for key in ["a", "b", "c", "d"] { session.add(h.request(key)) }
+        await settle()
+        #expect(h.active.count == 4)
+        #expect(h.activePrimaries.count == 1 && h.nonzeroVolume.count == 1)
+        #expect(h.activePrimaries[0].name == "a" && h.nonzeroVolume[0].name == "a")
+        #expect(session.audibleTileID == session.tiles[0].id && session.primaryTileID == session.audibleTileID)
+    }
+
+    // MARK: Transitions
+
+    @Test func differentAudioTileStopsBothBeforeRoleReloads() async {
+        let h = Harness()
+        let session = h.makeSession()
+        for key in ["a", "b", "c"] { session.add(h.request(key)) }
+        await settle()
+        h.clearTrace()
+        let b = session.tiles[1].id
+        session.selectAudio(tileID: b)
+        #expect(session.audibleTileID == b && session.primaryTileID == b)
+        #expect(h.active.count <= 3)
+        await settle()
+        let muteA = h.index("a:vol=0.0")
+        let stopA = h.index("a:stop")
+        let stopB = h.index("b:stop")
+        let loadA = h.index("a:load=secondary")
+        let loadB = h.index("b:load=primary")
+        #expect(muteA != nil && stopA != nil && stopB != nil && loadA != nil && loadB != nil)
+        if let muteA, let stopA, let stopB, let loadA, let loadB {
+            #expect(muteA < stopA)
+            #expect(max(stopA, stopB) < min(loadA, loadB))
+        }
+        #expect(h.trace.filter { $0.hasPrefix("c:") }.isEmpty)  // unaffected peer untouched
+        #expect(h.activePrimaries.map(\.name) == ["b"] && h.nonzeroVolume.map(\.name) == ["b"])
+        #expect(h.active.count == 3)
+    }
+
+    @Test func sameAudioSelectionAndMuteAreVolumeOnly() async {
+        let h = Harness()
+        let session = h.makeSession()
+        for key in ["a", "b"] { session.add(h.request(key)) }
+        await settle()
+        let loads = h.engines.map(\.loadCount)
+        let count = h.engines.count
+        session.selectAudio(tileID: session.tiles[0].id)
+        session.setMuted(true)
+        #expect(h.nonzeroVolume.isEmpty)
+        session.setMuted(false)
+        #expect(h.nonzeroVolume.map(\.name) == ["a"])
+        session.updateGames([:])
+        session.layout = .focus
+        session.add(h.request("a"))
+        await settle()
+        #expect(h.engines.count == count && h.engines.map(\.loadCount) == loads)
+        #expect(h.engines.allSatisfy { $0.stopCount == 0 })
+    }
+
+    @Test func removingAudibleChoosesFirstRemaining() async {
+        let h = Harness()
+        let session = h.makeSession()
+        for key in ["a", "b", "c"] { session.add(h.request(key)) }
+        await settle()
+        session.remove(tileID: session.tiles[0].id)
+        let b = session.tiles[0].id
+        #expect(session.audibleTileID == b && session.primaryTileID == b)
+        #expect(h.engines("a").first?.stopCount == 1)
+        await settle()
+        #expect(h.active.map(\.name).sorted() == ["b", "c"])
+        #expect(h.activePrimaries.map(\.name) == ["b"] && h.nonzeroVolume.map(\.name) == ["b"])
+        #expect(h.engines("c").count == 1)
+    }
+
+    @Test func audibleTileFailureMovesAudioAndPrimaryToSurvivor() async {
+        let h = Harness()
+        let session = h.makeSession()
+        for key in ["a", "b", "c"] { session.add(h.request(key)) }
+        await settle()
+        let a = session.tiles[0], b = session.tiles[1].id
+        fail(h, "a")
+        #expect(session.audibleTileID == b && session.primaryTileID == b)
+        await settle()
+        #expect(a.controller.status == .failed && a.controller.problem == .refused)
+        #expect(h.engines("a").count == 1 && h.engines("a")[0].stopCount == 1)  // failed engine stopped once
+        #expect(h.engines("b").count == 2 && h.engines("b")[0].stopCount == 1)  // only the survivor reloads
+        #expect(h.engines("b")[1].lastRole == .primary && h.engines("c").count == 1)
+        #expect(h.activePrimaries.map(\.name) == ["b"] && h.nonzeroVolume.map(\.name) == ["b"])
+        // Retry of the failed former primary uses secondary and stays silent.
+        session.retry(tileID: a.id)
+        await settle()
+        let retried = h.engines("a").last!
+        #expect(retried.lastRole == .secondary && retried.volume == 0)
+        #expect(session.audibleTileID == b && h.activePrimaries.count == 1)
+    }
+
+    @Test func failedSecondaryDoesNotChangeAudioOrPeers() async {
+        let h = Harness()
+        let session = h.makeSession()
+        for key in ["a", "b", "c"] { session.add(h.request(key)) }
+        await settle()
+        let audible = session.audibleTileID
+        fail(h, "b")
+        await settle()
+        #expect(session.audibleTileID == audible)
+        #expect(h.engines("a").count == 1 && h.engines("c").count == 1)
+        #expect(h.engines("b").count == 1 && h.engines("b")[0].stopCount == 1)
+    }
+
+    @Test func noEligibleSurvivorClearsBothIDsAndVolumes() async {
+        let h = Harness()
+        let session = h.makeSession()
+        for key in ["a", "b"] { session.add(h.request(key)) }
+        await settle()
+        fail(h, "a")
+        await settle()
+        fail(h, "b")
+        await settle()
+        #expect(session.audibleTileID == nil && session.primaryTileID == nil)
+        #expect(h.active.isEmpty)
+        #expect(session.tiles.allSatisfy { $0.controller.currentVolume == 0 })
+    }
+
+    @Test func pausingAudibleMigratesAndPlayDoesNotStealAudio() async {
+        let h = Harness()
+        let session = h.makeSession()
+        for key in ["a", "b"] { session.add(h.request(key)) }
+        await settle()
+        session.tiles[0].controller.pause()
+        let b = session.tiles[1].id
+        #expect(session.audibleTileID == b)
+        await settle()
+        #expect(h.activePrimaries.map(\.name) == ["b"])
+        session.tiles[0].controller.play()
+        await settle()
+        #expect(session.audibleTileID == b)
+        #expect(h.engines("a").last?.lastRole == .secondary && h.engines("a").last?.volume == 0)
+        #expect(h.nonzeroVolume.map(\.name) == ["b"])
+    }
+
+    @Test func transientRecoveryKeepsSelectionAndRole() async {
+        let h = Harness()
+        let session = h.makeSession()
+        for key in ["a", "b"] { session.add(h.request(key)) }
+        await settle()
+        let audible = session.audibleTileID
+        h.active.first { $0.name == "a" }?.emit(.failed(.unavailable))
+        await settle()
+        #expect(session.audibleTileID == audible && session.primaryTileID == audible)
+        #expect(h.engines("b").count == 1)
+    }
+
+    @Test func replacePreservesIDOrderAndAudioStopsOutgoingFirst() async {
+        let h = Harness()
+        let session = h.makeSession()
+        for key in ["a", "b"] { session.add(h.request(key)) }
+        await settle()
+        let ids = session.tiles.map(\.id)
+        h.clearTrace()
+        #expect(session.replace(tileID: ids[0], with: h.request("x")))
+        #expect(!session.replace(tileID: ids[0], with: h.request("b")))  // occupied by another tile
+        #expect(!session.replace(tileID: UUID(), with: h.request("y")))
+        #expect(session.tiles.map(\.id) == ids && session.audibleTileID == ids[0])
+        await settle()
+        #expect(h.index("a:stop") != nil && h.index("x:load=primary") != nil)
+        if let stop = h.index("a:stop"), let load = h.index("x:load=primary") { #expect(stop < load) }
+        #expect(h.activePrimaries.map(\.name) == ["x"] && h.engines("b").count == 1)
+
+        // Replacing a secondary with selectAudio moves audio and primary together.
+        #expect(session.replace(tileID: ids[1], with: h.request("y"), selectAudio: true))
+        await settle()
+        #expect(session.audibleTileID == ids[1])
+        #expect(h.activePrimaries.map(\.name) == ["y"] && h.nonzeroVolume.map(\.name) == ["y"])
+    }
+
+    @Test func nextSkipsOccupiedChannelsAndKeepsRole() async {
+        let h = Harness()
+        let session = h.makeSession()
+        session.add(h.request("a", extra: ["b", "c"]))
+        session.add(h.request("b"))
+        await settle()
+        let a = session.tiles[0]
+        #expect(session.hasNextStream(tileID: a.id))
+        h.clearTrace()
+        #expect(session.tryNextStream(tileID: a.id))
+        await settle()
+        #expect(a.controller.currentCandidate.channel.name == "c")
+        #expect(h.index("a:stop") != nil)
+        if let stop = h.index("a:stop"), let load = h.index("a:load=primary") { #expect(stop < load) }
+        #expect(!session.hasNextStream(tileID: a.id))
+        #expect(!session.tryNextStream(tileID: a.id))
+        #expect(h.activePrimaries.count == 1 && h.nonzeroVolume.count == 1)
+    }
+
+    @Test func removeWhileLoadingDropsLateSuccess() async {
+        let h = Harness()
+        h.behavior = .gated
+        let session = h.makeSession()
+        session.add(h.request("a"))
+        await settle()
+        let engine = h.engines[0]
+        let attempt = engine.lastAttemptID
+        session.remove(tileID: session.tiles[0].id)
+        engine.releaseGate()
+        await settle()
+        #expect(session.tiles.isEmpty && session.audibleTileID == nil)
+        #expect(engine.stopCount == 1)
+        #expect(attempt != nil && h.active.isEmpty)
+    }
+
+    // MARK: Visibility and metadata
+
+    @Test func fourToTwoKeepsAssignmentsAndStopsHidden() async {
+        let h = Harness()
+        let session = h.makeSession()
+        for key in ["a", "b", "c", "d"] { session.add(h.request(key)) }
+        session.selectAudio(tileID: session.tiles[2].id)
+        await settle()
+        let ids = session.tiles.map(\.id)
+        session.setVisibleLimit(2)
+        #expect(session.tiles.map(\.id) == ids)
+        #expect(session.visibleTileIDs == [ids[0], ids[2]])  // earliest other + audible primary, in session order
+        #expect(h.active.map(\.name).sorted() == ["a", "c"])
+        await settle()
+        #expect(h.active.count == 2 && h.activePrimaries.map(\.name) == ["c"])
+
+        session.setVisibleLimit(4)
+        await settle()
+        #expect(h.active.count == 4)
+        #expect(h.engines("b").count == 2 && h.engines("d").count == 2)  // each restarted once
+        #expect(h.engines("a").count == 1 || h.engines("a").count == 2)
+        #expect(h.activePrimaries.count == 1 && h.nonzeroVolume.count == 1)
+    }
+
+    @Test func hiddenAudioSelectionSwapsVisiblePairWithinTwoEngines() async {
+        let h = Harness()
+        let session = h.makeSession(limit: 2)
+        session.add(h.request("a"))
+        session.add(h.request("b"))
+        session.setVisibleLimit(4)
+        session.add(h.request("c"))
+        session.setVisibleLimit(2)
+        await settle()
+        h.clearTrace()
+        let c = session.tiles[2].id
+        session.selectAudio(tileID: c)
+        #expect(session.visibleTileIDs == [session.tiles[0].id, c])
+        #expect(h.active.count <= 2)
+        await settle()
+        #expect(h.active.map(\.name).sorted() == ["a", "c"])
+        #expect(h.activePrimaries.map(\.name) == ["c"] && h.nonzeroVolume.map(\.name) == ["c"])
+        if let stopB = h.index("b:stop"), let loadC = h.index("c:load=primary") { #expect(stopB < loadC) }
+    }
+
+    @Test func leavingAndReenteringPreservesPauseAndTerminalIntent() async {
+        let h = Harness()
+        let session = h.makeSession()
+        for key in ["a", "b", "c"] { session.add(h.request(key)) }
+        await settle()
+        session.tiles[1].controller.pause()
+        fail(h, "c")
+        await settle()
+        session.setActive(false)
+        #expect(h.active.isEmpty)
+        session.setActive(true)
+        await settle()
+        #expect(!session.tiles[1].controller.wantsToPlay && session.tiles[2].controller.status == .failed)
+        #expect(h.active.map(\.name) == ["a"])
+        #expect(session.audibleTileID == session.tiles[0].id)
+    }
+
+    @Test func stopAllStopsEveryEngineBeforeClearing() async {
+        let h = Harness()
+        let session = h.makeSession()
+        for key in ["a", "b", "c"] { session.add(h.request(key)) }
+        await settle()
+        session.stopAll()
+        #expect(h.engines.allSatisfy { $0.stopCount == 1 })
+        #expect(session.tiles.isEmpty && session.audibleTileID == nil && session.visibleTileIDs.isEmpty)
+    }
+
+    @Test func gameUpdatesRetainSnapshotsAndNeverReload() async {
+        let h = Harness()
+        let session = h.makeSession()
+        session.add(h.request("a"))
+        session.add(h.request("b"))
+        await settle()
+        let count = h.engines.count
+        let first = session.tiles[0].game
+        #expect(first?.home.score == nil)
+        let updated = PlaybackFixtures.game(id: "a", homeScore: "7")
+        session.updateGames(["a": updated])
+        #expect(session.tiles[0].game?.home.score == "7")
+        session.updateGames([:])  // aged out of the feed: last Game retained
+        #expect(session.tiles[0].game?.home.score == "7")
+        #expect(session.tiles[1].game?.home.score == nil)
+        session.updateGames(["a": PlaybackFixtures.game(id: "a")])  // missing score stays nil
+        #expect(session.tiles[0].game?.home.score == nil)
+        await settle()
+        #expect(h.engines.count == count && h.engines.allSatisfy { $0.stopCount == 0 })
+    }
+}

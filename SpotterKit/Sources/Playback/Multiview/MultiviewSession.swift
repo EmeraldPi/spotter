@@ -1,0 +1,268 @@
+import Foundation
+import Observation
+import SpotterModels
+
+/// Owns up to four tile assignments and their engines' lifetime.
+///
+/// **Primary follows audible.** The audible tile is the sole `.primary` engine and every other loaded tile is
+/// `.secondary`, so `primaryTileID == audibleTileID`. Changing the audible tile stops and reloads only the affected
+/// pair; same-role volume changes (mute/unmute/reselect) never reload. A terminal failure, removal or withdrawn
+/// intent on the audible tile moves both roles to the first eligible survivor in session order.
+///
+/// Every state change runs one synchronous reconciliation: mute outputs, stop departing and role-changing engines,
+/// then set volumes and load what is wanted. Hidden, inactive and ineligible tiles hold no engine. There is no
+/// persistence and nothing here logs a URL, credential or error text.
+@MainActor @Observable
+public final class MultiviewSession {
+    public static let expandedLimit = 4
+    public static let compactLimit = 2
+
+    public private(set) var tiles: [MultiviewTile] = []
+    public private(set) var audibleTileID: UUID?
+    public private(set) var visibleTileIDs: [UUID] = []
+    public private(set) var visibleLimit = MultiviewSession.compactLimit
+    public private(set) var isActive = false
+    /// Session-wide mute of the audible tile (volume only; never reloads).
+    public private(set) var isAudioMuted = false
+    public var layout: MultiviewLayout = .grid
+
+    /// Equal to `audibleTileID`, including an inactive desired selection.
+    public var primaryTileID: UUID? { audibleTileID }
+
+    @ObservationIgnored private let controllerFactory: @MainActor (PlaybackRequest) -> PlaybackController
+    @ObservationIgnored private var isReconciling = false
+    @ObservationIgnored private var needsReconcile = false
+
+    /// Nothing loads until `setActive(true)`.
+    public init(
+        controllerFactory: @escaping @MainActor (PlaybackRequest) -> PlaybackController = {
+            PlaybackController(request: $0)
+        }
+    ) {
+        self.controllerFactory = controllerFactory
+    }
+
+    // MARK: Queries
+
+    public func tile(id: UUID) -> MultiviewTile? { tiles.first { $0.id == id } }
+
+    /// Pure preflight: no IDs, controllers or engines are created.
+    public func previewAdd(_ request: PlaybackRequest) -> MultiviewAdmission {
+        if let existing = tile(occupying: request.queue.current.channel.id) { return .existing(tileID: existing.id) }
+        return tiles.count >= visibleLimit ? .full(limit: visibleLimit) : .available
+    }
+
+    public func hasNextStream(tileID: UUID) -> Bool {
+        guard let tile = tile(id: tileID) else { return false }
+        return tile.controller.request.queue.next(excluding: occupiedChannels(excluding: tileID)) != nil
+    }
+
+    // MARK: Configuration
+
+    /// 2 (phone portrait) or 4. Anything else is ignored without actions.
+    public func setVisibleLimit(_ limit: Int) {
+        guard limit == Self.compactLimit || limit == Self.expandedLimit, limit != visibleLimit else { return }
+        visibleLimit = limit
+        reconcile()
+    }
+
+    public func setActive(_ active: Bool) {
+        guard active != isActive else { return }
+        isActive = active
+        reconcile()
+    }
+
+    public func setMuted(_ muted: Bool) {
+        guard muted != isAudioMuted else { return }
+        isAudioMuted = muted
+        reconcile()
+    }
+
+    // MARK: Assignments
+
+    @discardableResult
+    public func add(_ request: PlaybackRequest, selectAudio: Bool = false) -> MultiviewAddResult {
+        switch previewAdd(request) {
+        case .full(let limit):
+            return .full(limit: limit)
+        case .existing(let id):
+            // A healthy duplicate is selected (and revealed); a paused/terminal one is never revived or promoted.
+            if let tile = tile(id: id), isEligible(tile) { audibleTileID = id }
+            reconcile()
+            return .existing(id)
+        case .available:
+            let tile = MultiviewTile(controller: makeController(request), game: request.game)
+            tiles.append(tile)
+            if selectAudio || audibleTileID == nil { audibleTileID = tile.id }
+            reconcile()
+            return .added(tile.id)
+        }
+    }
+
+    public func selectAudio(tileID: UUID) {
+        guard let tile = tile(id: tileID), isEligible(tile) else { return }
+        audibleTileID = tileID
+        reconcile()
+    }
+
+    /// Swaps the stream in a tile, keeping its ID, order and audio selection. The outgoing engine stops before
+    /// anything loads. False when the tile is gone or another tile already holds the channel.
+    @discardableResult
+    public func replace(tileID: UUID, with request: PlaybackRequest, selectAudio: Bool = false) -> Bool {
+        guard let tile = tile(id: tileID) else { return false }
+        if let holder = self.tile(occupying: request.queue.current.channel.id), holder.id != tileID { return false }
+        let old = tile.controller
+        old.onAvailabilityChange = nil
+        old.setVolume(0)
+        old.stop()
+        tile.controller = makeController(request)
+        tile.game = request.game
+        if selectAudio { audibleTileID = tileID }
+        reconcile()
+        return true
+    }
+
+    public func remove(tileID: UUID) {
+        guard let index = tiles.firstIndex(where: { $0.id == tileID }) else { return }
+        let tile = tiles.remove(at: index)
+        tile.controller.onAvailabilityChange = nil
+        tile.controller.setVolume(0)
+        tile.controller.stop()
+        reconcile()
+    }
+
+    /// Stops every engine, then clears all assignments.
+    public func stopAll() {
+        for tile in tiles {
+            tile.controller.onAvailabilityChange = nil
+            tile.controller.setVolume(0)
+            tile.controller.stop()
+        }
+        tiles = []
+        audibleTileID = nil
+        visibleTileIDs = []
+    }
+
+    /// Next ranked channel, skipping channels other tiles hold. The old engine stops before the new one loads and
+    /// the desired role is kept. False when there is nothing to advance to, or the tile is not on screen.
+    @discardableResult
+    public func tryNextStream(tileID: UUID) -> Bool {
+        guard isActive, visibleTileIDs.contains(tileID), let tile = tile(id: tileID) else { return false }
+        let excluded = occupiedChannels(excluding: tileID)
+        guard tile.controller.request.queue.next(excluding: excluded) != nil else { return false }
+        claimAudioIfNeeded(tile)
+        return tile.controller.tryNextStream(excluding: excluded)
+    }
+
+    /// Explicit Retry of a tile; the load uses the tile's current desired role (secondary after demotion).
+    public func retry(tileID: UUID) {
+        guard isActive, visibleTileIDs.contains(tileID), let tile = tile(id: tileID) else { return }
+        claimAudioIfNeeded(tile)
+        tile.controller.retry()
+    }
+
+    /// Replaces retained metadata for tiles whose game appears in `games`. Never touches engines.
+    public func updateGames(_ games: [String: Game]) {
+        for tile in tiles {
+            guard let id = tile.game?.id, let latest = games[id], latest != tile.game else { continue }
+            tile.game = latest
+        }
+    }
+
+    // MARK: Reconciliation
+
+    private func makeController(_ request: PlaybackRequest) -> PlaybackController {
+        let controller = controllerFactory(request)
+        controller.onAvailabilityChange = { [weak self] in self?.reconcile() }
+        return controller
+    }
+
+    private func isEligible(_ tile: MultiviewTile) -> Bool {
+        let controller = tile.controller
+        return controller.wantsToPlay && !controller.isTerminal && controller.status != .failed
+            && controller.status != .ended
+    }
+
+    private func tile(occupying channel: ChannelID) -> MultiviewTile? {
+        tiles.first { $0.controller.currentCandidate.channel.id == channel }
+    }
+
+    private func occupiedChannels(excluding tileID: UUID) -> Set<ChannelID> {
+        Set(tiles.filter { $0.id != tileID }.map { $0.controller.currentCandidate.channel.id })
+    }
+
+    /// With no audible tile, a tile about to play becomes it before it loads, so it loads once as primary.
+    private func claimAudioIfNeeded(_ tile: MultiviewTile) {
+        guard audibleTileID == nil || self.tile(id: audibleTileID!) == nil else { return }
+        audibleTileID = tile.id
+        tile.controller.resume(role: .primary)
+    }
+
+    private func reconcile() {
+        if isReconciling {
+            needsReconcile = true
+            return
+        }
+        isReconciling = true
+        defer { isReconciling = false }
+        repeat {
+            needsReconcile = false
+            applyDesiredState()
+        } while needsReconcile
+    }
+
+    private func applyDesiredState() {
+        // Audible target: keep it while eligible (transient recovery keeps it), else the first eligible survivor.
+        if let id = audibleTileID, !(tile(id: id).map(isEligible) ?? false) { audibleTileID = nil }
+        if audibleTileID == nil { audibleTileID = tiles.first(where: isEligible)?.id }
+        let audible = audibleTileID
+
+        let visible = computeVisible(audible: audible)
+        if visible != visibleTileIDs { visibleTileIDs = visible }
+        let visibleSet = Set(visible)
+
+        struct Plan {
+            let tile: MultiviewTile
+            let role: PlaybackOutputRole
+            let volume: Float
+            let shouldLoad: Bool
+        }
+        let plans = tiles.map { tile in
+            Plan(
+                tile: tile,
+                role: tile.id == audible ? .primary : .secondary,
+                volume: tile.id == audible && !isAudioMuted ? 1 : 0,
+                shouldLoad: isActive && visibleSet.contains(tile.id) && isEligible(tile))
+        }
+
+        // 1. Mute every output that is not wanted audible, before anything stops or loads.
+        for plan in plans where plan.volume == 0 && plan.tile.controller.currentVolume != 0 {
+            plan.tile.controller.setVolume(0)
+        }
+        // 2. Stop departing and role-changing engines (and cancel their recovery) before any replacement load.
+        for plan in plans where plan.tile.controller.isLoaded {
+            if !plan.shouldLoad || plan.tile.controller.activeRole != plan.role { plan.tile.controller.suspend() }
+        }
+        // 3. Volumes and desired roles, so a load starts at the right volume and a later Retry uses the right role.
+        for plan in plans {
+            let controller = plan.tile.controller
+            if controller.currentVolume != plan.volume { controller.setVolume(plan.volume) }
+            if !isEligible(plan.tile), !controller.isLoaded, controller.activeRole != plan.role {
+                controller.resume(role: plan.role)  // records only: ineligible tiles never load
+            }
+        }
+        // 4. Load or resume what is wanted. Already-loaded tiles with the right role are left alone.
+        for plan in plans where plan.shouldLoad && !plan.tile.controller.isLoaded {
+            plan.tile.controller.resume(role: plan.role)
+        }
+    }
+
+    /// The audible tile plus the earliest other assignments, in session order, up to `visibleLimit`.
+    private func computeVisible(audible: UUID?) -> [UUID] {
+        if tiles.count <= visibleLimit { return tiles.map(\.id) }
+        var chosen = Set<UUID>()
+        if let audible { chosen.insert(audible) }
+        for tile in tiles where chosen.count < visibleLimit { chosen.insert(tile.id) }
+        return tiles.map(\.id).filter(chosen.contains)
+    }
+}

@@ -23,6 +23,9 @@ final class FakePlaybackEngine: PlaybackEngineDriving {
     private(set) var lastAttemptID: UUID?
     private(set) var handlerInstalledOnLoadEntry = false
     var behavior: LoadBehavior = .immediate
+    /// Optional shared trace (multiview tests) so ordering across engines can be asserted.
+    var name = ""
+    var trace: (@MainActor (String) -> Void)?
     var retryResult = false
     private var gateOpen = false
 
@@ -33,7 +36,7 @@ final class FakePlaybackEngine: PlaybackEngineDriving {
     }
 
     var volume: Float = 1 {
-        didSet { log.append("volume=\(volume)") }
+        didSet { log.append("volume=\(volume)"); trace?("\(name):vol=\(volume)") }
     }
 
     func load(_ candidate: PlaybackCandidate, role: PlaybackOutputRole, autoplay: Bool, attemptID: UUID) async throws {
@@ -42,6 +45,7 @@ final class FakePlaybackEngine: PlaybackEngineDriving {
         handlerInstalledOnLoadEntry = onEvent != nil
         log.append("load-enter")
         loadCount += 1
+        trace?("\(name):load=\(role)")
         loadedCandidates.append(candidate.channel.id.rawValue)
         lastRole = role
         lastAutoplay = autoplay
@@ -70,7 +74,7 @@ final class FakePlaybackEngine: PlaybackEngineDriving {
 
     func play() { playCount += 1; log.append("play") }
     func pause() { pauseCount += 1; log.append("pause") }
-    func stop() { stopCount += 1; log.append("stop") }
+    func stop() { stopCount += 1; log.append("stop"); trace?("\(name):stop") }
 
     /// Emits an event the way an adapter would, tagged with the attempt it belongs to.
     func emit(_ event: PlaybackEngineEvent, attempt: UUID? = nil) {
