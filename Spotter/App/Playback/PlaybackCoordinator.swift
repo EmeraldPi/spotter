@@ -17,6 +17,8 @@ final class PlaybackCoordinator {
     private(set) var pendingAddition: MultiviewAddition?
     private(set) var problem: PlaybackProblem?
     private(set) var multiviewNavigationID: UUID?
+    /// A tile the user chose "Swap stream" on; Task 10's picker consumes and clears it.
+    private(set) var pendingSwapTileID: UUID?
 
     /// Every channel the open players may still try; drives the requested-ID lookup.
     var requestedChannelIDs: Set<ChannelID> {
@@ -351,6 +353,61 @@ final class PlaybackCoordinator {
         _ = await transfer(request, origin: origin, target: .add)
     }
 
+    // MARK: Multiview tile commands
+    //
+    // Thin eligibility wrappers around session commands: each rechecks foreground/tab/visibility, lets the session
+    // apply its stop-before-role-change policy synchronously, publishes demand, and only then awaits audio.
+
+    private var canCommandTiles: Bool { isForegroundEligible && selectedTab == .multiview && singlePlayer == nil }
+
+    /// Moves audio (and the primary role) to a tile. Re-selecting the audible tile is a no-op; same-role mute and
+    /// unmute stay volume-only inside the session.
+    func selectAudio(tileID: UUID) async {
+        // A hidden (retained) tile may be chosen: the session brings it on screen in place of another.
+        guard canCommandTiles, multiview.isPlayable(tileID: tileID), tileID != multiview.audibleTileID else { return }
+        multiview.selectAudio(tileID: tileID)
+        syncEngines()
+        _ = await waitForAudio()
+    }
+
+    /// Explicit Retry of a visible tile.
+    func retry(tileID: UUID) async {
+        guard canCommandTiles, multiview.visibleTileIDs.contains(tileID) else { return }
+        multiview.retry(tileID: tileID)
+        syncEngines()
+        _ = await waitForAudio()
+        syncEngines()
+    }
+
+    /// Next ranked channel for a visible tile, skipping channels other tiles hold; never wraps.
+    func tryNext(tileID: UUID) async {
+        guard canCommandTiles, multiview.visibleTileIDs.contains(tileID) else { return }
+        guard multiview.tryNextStream(tileID: tileID) else { return }
+        syncEngines()
+        _ = await waitForAudio()
+        syncEngines()
+    }
+
+    /// Removes a tile and re-syncs demand.
+    func removeTile(tileID: UUID) {
+        multiview.remove(tileID: tileID)
+        syncEngines()
+    }
+
+    /// Stops every engine and clears all assignments.
+    func stopAllTiles() {
+        multiview.stopAll()
+        syncEngines()
+    }
+
+    /// Records that the user wants to replace this tile; the chooser UI (Task 10) consumes `pendingSwap`.
+    func requestSwap(tileID: UUID) {
+        guard multiview.tile(id: tileID) != nil else { return }
+        pendingSwapTileID = tileID
+    }
+
+    func clearSwapRequest() { pendingSwapTileID = nil }
+
     func confirmReplacement(additionID: UUID, tileID: UUID) async {
         guard let addition = pendingAddition, addition.id == additionID, multiview.tile(id: tileID) != nil else { return }
         var origin: PlaybackController?
@@ -518,3 +575,23 @@ final class PlaybackCoordinator {
         waiters.forEach { $0.resume() }
     }
 }
+
+#if DEBUG
+extension PlaybackCoordinator {
+    /// `-SpotterMultiviewDemo`: adds the scenario's tiles through the public session API while the session is
+    /// expanded (so four can be added), then re-applies the REAL viewport limit — a portrait phone keeps two
+    /// active and two retained, exactly as production would.
+    func seedMultiviewDemo(_ scenario: MultiviewDemoScenario) {
+        guard multiview.tiles.isEmpty else { return }
+        // Session callbacks re-sync to the coordinator's limit, so expand that (not just the session) while adding.
+        let realLimit = visibleLimit
+        visibleLimit = MultiviewSession.expandedLimit
+        multiview.setVisibleLimit(MultiviewSession.expandedLimit)
+        for request in PlaybackPreviewData.multiviewRequests(scenario) { multiview.add(request) }
+        if scenario == .focus { multiview.layout = .focus }
+        visibleLimit = realLimit
+        multiview.setVisibleLimit(realLimit)
+        syncEngines()
+    }
+}
+#endif

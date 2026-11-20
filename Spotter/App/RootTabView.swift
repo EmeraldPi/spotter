@@ -16,7 +16,7 @@ struct RootTabView: View {
                 GamesView()
             }
             Tab("Multiview", systemImage: "rectangle.split.2x2", value: AppTab.multiview) {
-                MultiviewPlaceholderView()
+                MultiviewView()
             }
             Tab("Sources", systemImage: "antenna.radiowaves.left.and.right", value: AppTab.sources) {
                 SourcesView()
@@ -68,6 +68,11 @@ struct RootTabView: View {
     #if DEBUG
     /// `-SpotterPlaybackDemo`: presents fake media through the real coordinator and UI.
     private func runPlaybackDemo() async {
+        if let multiviewScenario = InitialMultiviewArgument.value {
+            applyPlaybackContext()
+            coordinator.seedMultiviewDemo(multiviewScenario)
+            return
+        }
         guard let scenario = InitialPlaybackArgument.value else { return }
         applyPlaybackContext()
         await coordinator.play(PlaybackPreviewData.request(scenario))

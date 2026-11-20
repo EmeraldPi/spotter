@@ -23,7 +23,11 @@ extension PlaybackCoordinator {
         case .single, .replacement, nil: behavior = .plays
         }
         let factory: @MainActor (PlaybackRequest) -> PlaybackController = {
-            PlaybackController(request: $0, engineFactory: { _ in PreviewPlaybackEngine(behavior: behavior) })
+            // A "Limited" demo channel always hits the provider connection cap, whatever the scenario.
+            let limited = $0.queue.current.channel.name.hasPrefix("Limited")
+            return PlaybackController(
+                request: $0,
+                engineFactory: { _ in PreviewPlaybackEngine(behavior: limited ? .fails(.connectionLimit) : behavior) })
         }
         return PlaybackCoordinator(
             runtime: PreviewPlaybackRuntime(), multiview: MultiviewSession(controllerFactory: factory),

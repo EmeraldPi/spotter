@@ -30,3 +30,20 @@ enum PlaybackPreviewData {
     }
 }
 #endif
+
+#if DEBUG
+extension PlaybackPreviewData {
+    /// Four distinct fake channels, each with its own game. "Limited" channels fail with a connection limit.
+    static func multiviewRequests(_ scenario: MultiviewDemoScenario) -> [PlaybackRequest] {
+        let games = [PreviewData.games[0], PreviewData.games[1], PreviewData.games[6 % PreviewData.games.count], PreviewData.games[2]]
+        let names = ["Demo Sports 1", "Demo Sports 2", "Demo Sports 3", "Demo Sports 4"]
+        return (0..<scenario.tileCount).map { index in
+            let name = scenario == .connectionLimit && index == 1 ? "Limited Sports 2" : names[index]
+            let alternate = candidate("\(name) Backup")
+            let primary = candidate(name)
+            let queue = PlaybackQueue(candidates: [primary, alternate], selected: primary.id)!
+            return PlaybackRequest(game: games[index], kind: .name, queue: queue)
+        }
+    }
+}
+#endif
