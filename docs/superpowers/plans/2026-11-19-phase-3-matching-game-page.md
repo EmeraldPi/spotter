@@ -717,7 +717,7 @@ Load the `swiftui-layout-components`, `swiftui-liquid-glass`, `ios-accessibility
     `isPinned == true`; a game listing ESPN twice yields one ESPN item.
 - [x] **Step 2: Run** `scripts/test.sh` → FAIL. Paste the tail.
 - [x] **Step 3: Implement** the views, previews ("Game page – matches", "– only guide", "– no streams", "– no sources", "– finding streams") and the DEBUG arguments.
-- [x] **Step 4: Run** `scripts/test.sh` → PASS. Then take clean-install screenshots per AGENTS.md Gotchas (iPhone 18 Pro by UDID, fresh derived data, uninstall/install, wait ≥ 5 s), with `-SpotterDemoContent -SpotterOpenGame <live demo game id>`:
+- [x] **Step 4: Run** `scripts/test.sh` → PASS. Then take clean-install screenshots per AGENTS.md Gotchas (dedicated "Spotter Agent (iPhone 18 Pro)" simulator only — see AGENTS.md Gotchas; fresh derived data, uninstall/install, wait ≥ 5 s), with `-SpotterDemoContent -SpotterOpenGame <live demo game id>`:
   - `docs/screenshots/phase-3/game-page.png`;
   - `game-page-guide.png`, adding `-SpotterInitialStreamKind guide`, a DEBUG argument read by `StreamKindSelection`;
   - `game-page-no-streams.png`, using a demo game with no matches.
