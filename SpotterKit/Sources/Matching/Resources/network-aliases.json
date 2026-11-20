@@ -1,0 +1,867 @@
+[
+  {
+    "key": "abc",
+    "displayName": "ABC",
+    "espnNames": [
+      "ABC"
+    ],
+    "channelNames": [
+      "abc"
+    ],
+    "affiliatePrefix": true,
+    "matchable": true
+  },
+  {
+    "key": "cbs",
+    "displayName": "CBS",
+    "espnNames": [
+      "CBS"
+    ],
+    "channelNames": [
+      "cbs"
+    ],
+    "affiliatePrefix": true,
+    "matchable": true
+  },
+  {
+    "key": "nbc",
+    "displayName": "NBC",
+    "espnNames": [
+      "NBC"
+    ],
+    "channelNames": [
+      "nbc"
+    ],
+    "affiliatePrefix": true,
+    "matchable": true
+  },
+  {
+    "key": "fox",
+    "displayName": "FOX",
+    "espnNames": [
+      "FOX"
+    ],
+    "channelNames": [
+      "fox"
+    ],
+    "affiliatePrefix": true,
+    "matchable": true
+  },
+  {
+    "key": "espn",
+    "displayName": "ESPN",
+    "espnNames": [
+      "ESPN"
+    ],
+    "channelNames": [
+      "espn",
+      "espn usa"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "espn2",
+    "displayName": "ESPN2",
+    "espnNames": [
+      "ESPN2",
+      "ESPN 2"
+    ],
+    "channelNames": [
+      "espn2",
+      "espn 2"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "espnu",
+    "displayName": "ESPNU",
+    "espnNames": [
+      "ESPNU",
+      "ESPN U"
+    ],
+    "channelNames": [
+      "espnu",
+      "espn u"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "espnews",
+    "displayName": "ESPNEWS",
+    "espnNames": [
+      "ESPNEWS",
+      "ESPN News"
+    ],
+    "channelNames": [
+      "espnews",
+      "espn news"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "espndeportes",
+    "displayName": "ESPN Deportes",
+    "espnNames": [
+      "ESPN Deportes"
+    ],
+    "channelNames": [
+      "espn deportes"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "tnt",
+    "displayName": "TNT",
+    "espnNames": [
+      "TNT"
+    ],
+    "channelNames": [
+      "tnt"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "tbs",
+    "displayName": "TBS",
+    "espnNames": [
+      "TBS"
+    ],
+    "channelNames": [
+      "tbs"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "trutv",
+    "displayName": "truTV",
+    "espnNames": [
+      "truTV",
+      "tru TV"
+    ],
+    "channelNames": [
+      "trutv",
+      "tru tv"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "fs1",
+    "displayName": "FS1",
+    "espnNames": [
+      "FS1",
+      "Fox Sports 1"
+    ],
+    "channelNames": [
+      "fs1",
+      "fox sports 1"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "fs2",
+    "displayName": "FS2",
+    "espnNames": [
+      "FS2",
+      "Fox Sports 2"
+    ],
+    "channelNames": [
+      "fs2",
+      "fox sports 2"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "nflnetwork",
+    "displayName": "NFL Network",
+    "espnNames": [
+      "NFL Network",
+      "NFL Net"
+    ],
+    "channelNames": [
+      "nfl network"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "nbatv",
+    "displayName": "NBA TV",
+    "espnNames": [
+      "NBA TV"
+    ],
+    "channelNames": [
+      "nba tv"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "mlbnetwork",
+    "displayName": "MLB Network",
+    "espnNames": [
+      "MLB Network"
+    ],
+    "channelNames": [
+      "mlb network"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "nhlnetwork",
+    "displayName": "NHL Network",
+    "espnNames": [
+      "NHL Network"
+    ],
+    "channelNames": [
+      "nhl network"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "btn",
+    "displayName": "Big Ten Network",
+    "espnNames": [
+      "Big Ten Network",
+      "BTN"
+    ],
+    "channelNames": [
+      "big ten network",
+      "btn"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "secn",
+    "displayName": "SEC Network",
+    "espnNames": [
+      "SEC Network",
+      "SECN"
+    ],
+    "channelNames": [
+      "sec network",
+      "secn"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "accn",
+    "displayName": "ACC Network",
+    "espnNames": [
+      "ACC Network",
+      "ACCN"
+    ],
+    "channelNames": [
+      "acc network",
+      "accn"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "cbssn",
+    "displayName": "CBS Sports Network",
+    "espnNames": [
+      "CBS Sports Network",
+      "CBSSN"
+    ],
+    "channelNames": [
+      "cbs sports network",
+      "cbssn"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "usa",
+    "displayName": "USA Network",
+    "espnNames": [
+      "USA Network",
+      "USA Net"
+    ],
+    "channelNames": [
+      "usa network",
+      "usa"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "foxdeportes",
+    "displayName": "FOX Deportes",
+    "espnNames": [
+      "FOX Deportes"
+    ],
+    "channelNames": [
+      "fox deportes"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "tudn",
+    "displayName": "TUDN",
+    "espnNames": [
+      "TUDN"
+    ],
+    "channelNames": [
+      "tudn"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "univision",
+    "displayName": "Univision",
+    "espnNames": [
+      "Univision"
+    ],
+    "channelNames": [
+      "univision"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "telemundo",
+    "displayName": "Telemundo",
+    "espnNames": [
+      "Telemundo"
+    ],
+    "channelNames": [
+      "telemundo"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "bein",
+    "displayName": "beIN SPORTS",
+    "espnNames": [
+      "beIN SPORTS"
+    ],
+    "channelNames": [
+      "bein sports"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "tennischannel",
+    "displayName": "Tennis Channel",
+    "espnNames": [
+      "Tennis Channel"
+    ],
+    "channelNames": [
+      "tennis channel"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "cw",
+    "displayName": "CW",
+    "espnNames": [
+      "CW",
+      "The CW"
+    ],
+    "channelNames": [
+      "cw",
+      "the cw"
+    ],
+    "affiliatePrefix": true,
+    "matchable": true
+  },
+  {
+    "key": "ion",
+    "displayName": "ION",
+    "espnNames": [
+      "ION"
+    ],
+    "channelNames": [
+      "ion"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "golf",
+    "displayName": "Golf Channel",
+    "espnNames": [
+      "Golf Channel"
+    ],
+    "channelNames": [
+      "golf channel"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "golazo",
+    "displayName": "CBS Sports Golazo",
+    "espnNames": [
+      "CBS Sports Golazo",
+      "Golazo Network"
+    ],
+    "channelNames": [
+      "cbs sports golazo",
+      "golazo"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "tsn",
+    "displayName": "TSN",
+    "espnNames": [
+      "TSN"
+    ],
+    "channelNames": [
+      "tsn"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "tsn1",
+    "displayName": "TSN1",
+    "espnNames": [
+      "TSN1",
+      "TSN 1"
+    ],
+    "channelNames": [
+      "tsn1",
+      "tsn 1"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "tsn2",
+    "displayName": "TSN2",
+    "espnNames": [
+      "TSN2",
+      "TSN 2"
+    ],
+    "channelNames": [
+      "tsn2",
+      "tsn 2"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "tsn3",
+    "displayName": "TSN3",
+    "espnNames": [
+      "TSN3",
+      "TSN 3"
+    ],
+    "channelNames": [
+      "tsn3",
+      "tsn 3"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "tsn4",
+    "displayName": "TSN4",
+    "espnNames": [
+      "TSN4",
+      "TSN 4"
+    ],
+    "channelNames": [
+      "tsn4",
+      "tsn 4"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "tsn5",
+    "displayName": "TSN5",
+    "espnNames": [
+      "TSN5",
+      "TSN 5"
+    ],
+    "channelNames": [
+      "tsn5",
+      "tsn 5"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "sportsnet",
+    "displayName": "Sportsnet",
+    "espnNames": [
+      "Sportsnet",
+      "SN"
+    ],
+    "channelNames": [
+      "sportsnet",
+      "sn"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "sportsnetone",
+    "displayName": "Sportsnet One",
+    "espnNames": [
+      "Sportsnet One",
+      "SN1"
+    ],
+    "channelNames": [
+      "sportsnet one",
+      "sn1"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "sportsneteast",
+    "displayName": "Sportsnet East",
+    "espnNames": [
+      "Sportsnet East"
+    ],
+    "channelNames": [
+      "sportsnet east"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "sportsnetwest",
+    "displayName": "Sportsnet West",
+    "espnNames": [
+      "Sportsnet West"
+    ],
+    "channelNames": [
+      "sportsnet west"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "sportsnetontario",
+    "displayName": "Sportsnet Ontario",
+    "espnNames": [
+      "Sportsnet Ontario"
+    ],
+    "channelNames": [
+      "sportsnet ontario"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "sportsnetpacific",
+    "displayName": "Sportsnet Pacific",
+    "espnNames": [
+      "Sportsnet Pacific"
+    ],
+    "channelNames": [
+      "sportsnet pacific"
+    ],
+    "affiliatePrefix": false,
+    "matchable": true
+  },
+  {
+    "key": "espnplus",
+    "displayName": "ESPN+",
+    "espnNames": [
+      "ESPN+",
+      "ESPN Plus"
+    ],
+    "channelNames": [],
+    "affiliatePrefix": false,
+    "matchable": false
+  },
+  {
+    "key": "espn3",
+    "displayName": "ESPN3",
+    "espnNames": [
+      "ESPN3"
+    ],
+    "channelNames": [],
+    "affiliatePrefix": false,
+    "matchable": false
+  },
+  {
+    "key": "espnapp",
+    "displayName": "ESPN App",
+    "espnNames": [
+      "ESPN App"
+    ],
+    "channelNames": [],
+    "affiliatePrefix": false,
+    "matchable": false
+  },
+  {
+    "key": "secnplus",
+    "displayName": "SECN+",
+    "espnNames": [
+      "SECN+"
+    ],
+    "channelNames": [],
+    "affiliatePrefix": false,
+    "matchable": false
+  },
+  {
+    "key": "accnx",
+    "displayName": "ACCNX",
+    "espnNames": [
+      "ACCNX",
+      "ACC Network Extra"
+    ],
+    "channelNames": [],
+    "affiliatePrefix": false,
+    "matchable": false
+  },
+  {
+    "key": "b1gplus",
+    "displayName": "B1G+",
+    "espnNames": [
+      "B1G+"
+    ],
+    "channelNames": [],
+    "affiliatePrefix": false,
+    "matchable": false
+  },
+  {
+    "key": "mwn",
+    "displayName": "Mountain West Network",
+    "espnNames": [
+      "MWN",
+      "Mountain West Network"
+    ],
+    "channelNames": [],
+    "affiliatePrefix": false,
+    "matchable": false
+  },
+  {
+    "key": "peacock",
+    "displayName": "Peacock",
+    "espnNames": [
+      "Peacock",
+      "Peacock Premium"
+    ],
+    "channelNames": [],
+    "affiliatePrefix": false,
+    "matchable": false
+  },
+  {
+    "key": "primevideo",
+    "displayName": "Prime Video",
+    "espnNames": [
+      "Prime Video",
+      "Amazon Prime Video"
+    ],
+    "channelNames": [],
+    "affiliatePrefix": false,
+    "matchable": false
+  },
+  {
+    "key": "netflix",
+    "displayName": "Netflix",
+    "espnNames": [
+      "Netflix"
+    ],
+    "channelNames": [],
+    "affiliatePrefix": false,
+    "matchable": false
+  },
+  {
+    "key": "paramountplus",
+    "displayName": "Paramount+",
+    "espnNames": [
+      "Paramount+"
+    ],
+    "channelNames": [],
+    "affiliatePrefix": false,
+    "matchable": false
+  },
+  {
+    "key": "appletv",
+    "displayName": "Apple TV",
+    "espnNames": [
+      "Apple TV",
+      "Apple TV+"
+    ],
+    "channelNames": [],
+    "affiliatePrefix": false,
+    "matchable": false
+  },
+  {
+    "key": "max",
+    "displayName": "Max",
+    "espnNames": [
+      "Max",
+      "HBO Max"
+    ],
+    "channelNames": [],
+    "affiliatePrefix": false,
+    "matchable": false
+  },
+  {
+    "key": "disneyplus",
+    "displayName": "Disney+",
+    "espnNames": [
+      "Disney+"
+    ],
+    "channelNames": [],
+    "affiliatePrefix": false,
+    "matchable": false
+  },
+  {
+    "key": "hulu",
+    "displayName": "Hulu",
+    "espnNames": [
+      "Hulu"
+    ],
+    "channelNames": [],
+    "affiliatePrefix": false,
+    "matchable": false
+  },
+  {
+    "key": "dazn",
+    "displayName": "DAZN",
+    "espnNames": [
+      "DAZN"
+    ],
+    "channelNames": [],
+    "affiliatePrefix": false,
+    "matchable": false,
+    "espnPrefixes": [
+      "dazn"
+    ]
+  },
+  {
+    "key": "flosports",
+    "displayName": "FloSports",
+    "espnNames": [
+      "FloSports",
+      "Flo Sports"
+    ],
+    "channelNames": [],
+    "affiliatePrefix": false,
+    "matchable": false
+  },
+  {
+    "key": "youtube",
+    "displayName": "YouTube",
+    "espnNames": [
+      "YouTube"
+    ],
+    "channelNames": [],
+    "affiliatePrefix": false,
+    "matchable": false
+  },
+  {
+    "key": "nflplus",
+    "displayName": "NFL+",
+    "espnNames": [
+      "NFL+"
+    ],
+    "channelNames": [],
+    "affiliatePrefix": false,
+    "matchable": false
+  },
+  {
+    "key": "nbaleaguepass",
+    "displayName": "NBA League Pass",
+    "espnNames": [
+      "NBA League Pass"
+    ],
+    "channelNames": [],
+    "affiliatePrefix": false,
+    "matchable": false
+  },
+  {
+    "key": "mlbtv",
+    "displayName": "MLB.TV",
+    "espnNames": [
+      "MLB.TV"
+    ],
+    "channelNames": [],
+    "affiliatePrefix": false,
+    "matchable": false
+  },
+  {
+    "key": "mlsseasonpass",
+    "displayName": "MLS Season Pass",
+    "espnNames": [
+      "MLS Season Pass"
+    ],
+    "channelNames": [],
+    "affiliatePrefix": false,
+    "matchable": false
+  },
+  {
+    "key": "nhlpowerplay",
+    "displayName": "NHL Power Play",
+    "espnNames": [
+      "NHL Power Play"
+    ],
+    "channelNames": [],
+    "affiliatePrefix": false,
+    "matchable": false
+  },
+  {
+    "key": "fubo",
+    "displayName": "Fubo",
+    "espnNames": [
+      "Fubo",
+      "fuboTV"
+    ],
+    "channelNames": [],
+    "affiliatePrefix": false,
+    "matchable": false
+  },
+  {
+    "key": "clippervision",
+    "displayName": "ClipperVision",
+    "espnNames": [
+      "ClipperVision"
+    ],
+    "channelNames": [],
+    "affiliatePrefix": false,
+    "matchable": false
+  },
+  {
+    "key": "jazzplus",
+    "displayName": "Jazz+",
+    "espnNames": [
+      "Jazz+"
+    ],
+    "channelNames": [],
+    "affiliatePrefix": false,
+    "matchable": false
+  },
+  {
+    "key": "spectrumsportsnetplus",
+    "displayName": "Spectrum Sports Net +",
+    "espnNames": [
+      "Spectrum Sports Net +",
+      "Spectrum SportsNet+"
+    ],
+    "channelNames": [],
+    "affiliatePrefix": false,
+    "matchable": false
+  }
+]

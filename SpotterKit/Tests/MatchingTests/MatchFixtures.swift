@@ -45,12 +45,21 @@ func game(
 
 func channel(
     _ name: String, key: String? = nil, source: SourceID = Fixture.sourceID, group: String? = nil,
-    quality: StreamQuality = .unknown, guideChannelID: String? = nil
+    quality: StreamQuality = .unknown, guideChannelID: String? = nil, tvgName: String? = nil
 ) -> Channel {
     Channel(
         id: ChannelID(sourceID: source, key: key ?? name), sourceID: source, name: name,
-        normalizedName: name.lowercased(), group: group, quality: quality,
+        normalizedName: name.lowercased(), tvgName: tvgName, group: group, quality: quality,
         streamURL: URL(string: "http://example.invalid/\(key ?? name)")!, guideChannelID: guideChannelID)
+}
+
+func broadcast(
+    _ name: String, short: String? = nil, call: String? = nil, slug: String? = nil, medium: BroadcastMedium = .tv,
+    national: Bool = true, priority: Int = 1
+) -> Broadcast {
+    Broadcast(
+        name: name, shortName: short ?? name, callLetters: call, slug: slug, medium: medium, isNational: national,
+        priority: priority)
 }
 
 func programme(
