@@ -283,6 +283,43 @@ final class PlaybackCoordinator {
         syncEngines()
     }
 
+    /// User Play/Pause for the full-screen player. A stale ID is ignored. Play records intent first (which makes the
+    /// player pending demand), then audio is activated before any audible start; tokens are rechecked after the wait.
+    func setPlaying(singleID: UUID, playing: Bool) async {
+        guard let single = singlePlayer, single.id == singleID else { return }
+        guard playing else {
+            single.pause()
+            syncEngines()
+            return
+        }
+        single.play()
+        syncEngines()
+        await finishUserStart(of: single)
+    }
+
+    /// Fresh load of the current stream with new play intent (explicit Retry).
+    func retry(singleID: UUID) async {
+        guard let single = singlePlayer, single.id == singleID, isForegroundEligible else { return }
+        single.retry()
+        syncEngines()
+        await finishUserStart(of: single)
+    }
+
+    /// Advances to the next ranked channel (never wraps) and loads it.
+    func tryNext(singleID: UUID) async {
+        guard let single = singlePlayer, single.id == singleID, isForegroundEligible else { return }
+        guard single.tryNextStream() else { return }
+        syncEngines()
+        await finishUserStart(of: single)
+    }
+
+    /// Waits for audio activation (demand is already published), then lets the engine load if the same controller
+    /// is still the presented player and still wants to play.
+    private func finishUserStart(of single: PlaybackController) async {
+        guard await waitForAudio(), singlePlayer === single, single.wantsToPlay, isForegroundEligible else { return }
+        syncEngines()
+    }
+
     private func admits(_ request: PlaybackRequest) -> Bool {
         enabledSources?.contains(request.queue.current.channel.sourceID) ?? true
     }

@@ -7,7 +7,7 @@ struct StreamListSection: View {
     let gameID: String
     let networks: [NetworkRef]
     let onPlay: (StreamMatch) -> Void
-    let onAddToMultiview: () -> Void
+    let onAddToMultiview: (StreamMatch) -> Void
 
     var body: some View {
         if !matches.isEmpty {
@@ -21,7 +21,7 @@ struct StreamListSection: View {
                     if match.id != matches.first?.id { Divider() }
                     StreamRow(
                         match: match, gameID: gameID, networks: networks,
-                        onPlay: { onPlay(match) }, onAddToMultiview: onAddToMultiview)
+                        onPlay: { onPlay(match) }, onAddToMultiview: { onAddToMultiview(match) })
                 }
             }
         }

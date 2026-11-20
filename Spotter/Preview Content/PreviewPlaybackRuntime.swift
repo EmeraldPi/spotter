@@ -14,9 +14,16 @@ final class PreviewPlaybackRuntime: PlaybackRuntimeManaging {
 
 extension PlaybackCoordinator {
     /// A coordinator that uses fake engines and a no-op runtime and never constructs production services.
-    static func preview() -> PlaybackCoordinator {
+    static func preview(scenario: PlaybackDemoScenario? = nil) -> PlaybackCoordinator {
+        let behavior: PreviewPlaybackEngine.Behavior
+        switch scenario {
+        case .reconnecting: behavior = .reconnects
+        case .error: behavior = .fails(.refused)
+        case .connectionLimit: behavior = .fails(.connectionLimit)
+        case .single, .replacement, nil: behavior = .plays
+        }
         let factory: @MainActor (PlaybackRequest) -> PlaybackController = {
-            PlaybackController(request: $0, engineFactory: { _ in PreviewPlaybackEngine() })
+            PlaybackController(request: $0, engineFactory: { _ in PreviewPlaybackEngine(behavior: behavior) })
         }
         return PlaybackCoordinator(
             runtime: PreviewPlaybackRuntime(), multiview: MultiviewSession(controllerFactory: factory),

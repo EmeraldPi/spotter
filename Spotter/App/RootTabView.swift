@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import UIKit
+import Playback
 
 struct RootTabView: View {
     @State private var selection: AppTab = InitialTabArgument.value ?? .games
@@ -44,12 +45,17 @@ struct RootTabView: View {
             coordinator.acknowledgeMultiviewNavigation(id: id)
             applyPlaybackContext()
         }
+        .fullScreenCover(item: presentedPlayer) { controller in
+            // `.id` keeps a replacing player (B) from reusing A's view state.
+            PlayerView(controller: controller).id(controller.id)
+        }
         .environment(\.openTab, OpenTabAction { selection = $0 })
         .environment(\.openSearch, OpenSearchAction { query in
             searchQuery = query
             selection = .search
         })
         #if DEBUG
+        .task { await runPlaybackDemo() }
         .overlay {
             // `-SpotterProgressDemo` shows the load-progress states over the app.
             if ProcessInfo.processInfo.arguments.contains("-SpotterProgressDemo") {
@@ -58,6 +64,28 @@ struct RootTabView: View {
         }
         #endif
     }
+
+    /// The coordinator owns the player; interactive dismissal is a token-checked close of the presented ID.
+    private var presentedPlayer: Binding<PlaybackController?> {
+        Binding(
+            get: { coordinator.singlePlayer },
+            set: { newValue in
+                guard newValue == nil, let current = coordinator.singlePlayer else { return }
+                coordinator.closeSingle(id: current.id)
+            })
+    }
+
+    #if DEBUG
+    /// `-SpotterPlaybackDemo`: presents fake media through the real coordinator and UI.
+    private func runPlaybackDemo() async {
+        guard let scenario = InitialPlaybackArgument.value else { return }
+        applyPlaybackContext()
+        await coordinator.play(PlaybackPreviewData.request(scenario))
+        guard scenario == .replacement else { return }
+        do { try await Task.sleep(for: .seconds(2)) } catch { return }
+        await coordinator.play(PlaybackPreviewData.replacementRequest)
+    }
+    #endif
 
     private func applyPlaybackContext() {
         coordinator.applyContext(

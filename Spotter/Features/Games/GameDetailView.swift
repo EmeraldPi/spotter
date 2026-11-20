@@ -5,7 +5,7 @@ struct GameDetailView: View {
     let gameID: String
     @Environment(ScheduleStore.self) private var scheduleStore
     @State private var chosen: MatchKind? = InitialStreamKindArgument.value
-    @State private var alert: ComingSoonAlert?
+    @Environment(\.openTab) private var openTab
 
     var body: some View {
         let game = scheduleStore.game(id: gameID)
@@ -16,14 +16,14 @@ struct GameDetailView: View {
                 ScrollView {
                     VStack(spacing: 20) {
                         GameHeaderView(game: game)
-                        GameStreamsSection(game: game, chosen: $chosen, alert: $alert)
+                        GameStreamsSection(game: game, chosen: $chosen)
                     }
                     .padding()
                 }
                 .navigationTitle(game.shortName)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("Multiview", systemImage: "rectangle.split.2x2") { alert = .multiview }
+                        Button("Multiview", systemImage: "rectangle.split.2x2") { openTab(.multiview) }
                     }
                 }
             } else {
@@ -31,7 +31,6 @@ struct GameDetailView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
-        .comingSoonAlert($alert)
         .task(id: isLive) {
             do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
             scheduleStore.setLiveContentVisible(isLive)

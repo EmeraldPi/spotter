@@ -1,13 +1,14 @@
 import SwiftUI
 import Matching
+import Playback
 import SpotterModels
 
 struct GameStreamsSection: View {
     let game: Game
     @Binding var chosen: MatchKind?
-    @Binding var alert: ComingSoonAlert?
     @Environment(MatchStore.self) private var matchStore
     @Environment(SourcesStore.self) private var sourcesStore
+    @Environment(PlaybackCoordinator.self) private var coordinator
 
     var body: some View {
         let matches = matchStore.matches(for: game.id)
@@ -22,21 +23,25 @@ struct GameStreamsSection: View {
                 let kind = StreamKindSelection.displayed(chosen: chosen, matches: matches)
                 let networks = NetworkResolver().networks(for: game)
                 if let best = matches.best {
-                    WatchButton(match: best) { alert = .playback(best.channel.name) }
+                    WatchButton(match: best) {
+                        if let request = PlaybackRequest.watch(game: game, matches: matches) {
+                            Task { await coordinator.play(request) }
+                        }
+                    }
                 }
                 StreamKindPicker(selection: Binding(get: { kind }, set: { chosen = $0 }), matches: matches)
                 VStack(alignment: .leading, spacing: 16) {
                     if kind == .broadcast {
                         StreamListSection(
                             title: "National", matches: matches.national, gameID: game.id, networks: networks,
-                            onPlay: { alert = .playback($0.channel.name) }, onAddToMultiview: { alert = .multiview })
+                            onPlay: { play($0, in: matches) }, onAddToMultiview: { add($0, in: matches) })
                         StreamListSection(
                             title: "Local", matches: matches.local, gameID: game.id, networks: networks,
-                            onPlay: { alert = .playback($0.channel.name) }, onAddToMultiview: { alert = .multiview })
+                            onPlay: { play($0, in: matches) }, onAddToMultiview: { add($0, in: matches) })
                     } else {
                         StreamListSection(
                             title: nil, matches: matches.list(kind), gameID: game.id, networks: networks,
-                            onPlay: { alert = .playback($0.channel.name) }, onAddToMultiview: { alert = .multiview })
+                            onPlay: { play($0, in: matches) }, onAddToMultiview: { add($0, in: matches) })
                     }
                     if matches.list(kind).isEmpty {
                         Text(StreamKindSelection.emptyMessage(for: kind))
@@ -49,5 +54,15 @@ struct GameStreamsSection: View {
                 StreamsStatusView(status: status, game: game)
             }
         }
+    }
+
+    private func play(_ match: StreamMatch, in matches: GameMatches) {
+        let request = PlaybackRequest.selected(game: game, match: match, matches: matches)
+        Task { await coordinator.play(request) }
+    }
+
+    private func add(_ match: StreamMatch, in matches: GameMatches) {
+        let request = PlaybackRequest.selected(game: game, match: match, matches: matches)
+        Task { await coordinator.addToMultiview(request) }
     }
 }

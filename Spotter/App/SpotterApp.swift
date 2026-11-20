@@ -22,7 +22,7 @@ struct SpotterApp: App {
             _matchStore = State(initialValue: PreviewData.matchStore())
             _sourcesStore = State(initialValue: PreviewData.demoSourcesStore())
             // Demo: fake engines and a no-op runtime; no production engine or audio session is ever created.
-            _playbackCoordinator = State(initialValue: PlaybackCoordinator.preview())
+            _playbackCoordinator = State(initialValue: PlaybackCoordinator.preview(scenario: InitialPlaybackArgument.value))
             return
         }
         #endif

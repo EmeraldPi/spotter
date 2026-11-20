@@ -14,6 +14,7 @@ struct GamePagePreview: View {
         .environment(PreviewData.scheduleStore())
         .environment(matchStore)
         .environment(sourcesStore)
+        .environment(PlaybackCoordinator.preview())
         .preferredColorScheme(.dark)
     }
 }
