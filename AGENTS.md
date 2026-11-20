@@ -16,16 +16,11 @@ A free, open-source iPhone/iPad app (tvOS later) that lists sports games on **to
 |---|---|---|
 | 1 Foundation + Schedule | `docs/superpowers/plans/2026-11-17-phase-1-foundation-schedule.md` | Done |
 | 2 IPTV Sources | `docs/superpowers/plans/2026-11-18-phase-2-iptv-sources.md` | Done |
-| 3 Matching + Game page | `docs/superpowers/plans/2026-11-19-phase-3-matching-game-page.md` | In progress |
-| 4 Playback + Multiview | to be written at start of phase | — |
+| 3 Matching + Game page | `docs/superpowers/plans/2026-11-19-phase-3-matching-game-page.md` | Done (pending phase review) |
+| 4 Playback + Multiview | to be written at start of phase | Next |
 | 5 Search, Settings, About | to be written at start of phase | — |
 | 6 Hardening + release readiness | to be written at start of phase | — |
 | 7 tvOS | needs its own design pass | — |
-
-**Carry-over into Phase 3's plan (from the Phase 2 review):**
-- `HTTPByteStream` doesn't validate `batchSize` (zero ends the stream, negative traps); production always uses 64 KB — add a precondition or clamp.
-- `SourcesStoreTests.failedSaveDoesNotClobberNewerMove` can't force the failed-save/newer-move interleaving deterministically; needs a write seam for `sources.json` in `SourceLibrary`.
-- Phase 3 matching must treat a `Channel.guideChannelID` with no matching `GuideChannel` as unlinked (guide is saved before relinked channels).
 
 Update this table (and the plan checkboxes) as tasks land. Record notable decisions and gotchas in **Decision log** / **Gotchas** below in the same commit that introduces them.
 
@@ -105,6 +100,9 @@ Relevant skills for this project: `swiftui-patterns`, `swiftui-liquid-glass`, `s
 - 2026-11-19 — Source order = priority (owner choice).
 - 2026-11-19 — Phase 3 matching (owner choices): an undated event channel ("PPV 3: Lakers @ Celtics") goes only to the earliest non-final game of that team pair; local affiliates of ABC/CBS/NBC/FOX/CW match with a number or a place after the network name ("ABC New York", "ABC 7 New York"), never sub-brands ("FOX News", "CBS Sports").
 - 2026-11-19 — Plain HTTP is allowed app-wide via a partial `Spotter/Info.plist` (ATS exception); TLS is never weakened and self-signed HTTPS is unsupported. gzip uses system zlib.
+- 2026-11-20 — Phase 3 matching keys: a network key is an alias key from `SpotterKit/Sources/Matching/Resources/network-aliases.json`, else `name:<normalized broadcast name>`. Regional networks are deliberately not in the table. Guide programmes are keyed per source `(sourceID, guideChannelID)`; a dangling guide ID is treated as unlinked (GuideIndex).
+- 2026-11-20 — Phase 3 scoring: broadcast 100/90/80/70. Guide/name base 100, −20 abbreviation-only, +15 supporting league/sport word, guide +10 live, −60 replay words, time penalty −min(30, Δmin/8) (MMA/tennis Δ measured outside [start, start+3h]). College teams are never matched by bare mascot; soccer never by mascot.
+- 2026-11-20 — Phase 3 lifecycle: exclusions are pruned after 7 days; rematch on games/content/override change and every 5 minutes; a populated stream list stays visible during a rematch. Demo mode loads ESPN logos but makes no schedule/IPTV requests.
 
 ## Gotchas
 
@@ -130,3 +128,8 @@ Relevant skills for this project: `swiftui-patterns`, `swiftui-liquid-glass`, `s
 - **Hosted `SpotterTests`** must not link package products (duplicate static types); it resolves package imports through the host app.
 - **Xcode MCP `RenderPreview`** needs the owner to approve access in the Xcode MCP menu-bar item.
 - **Two simulators may be booted** — target by UDID.
+- **`ChannelNameNormalizer` drops `+`** (ESPN+, Paramount+) — use `NetworkNormalizer` for networks. The Name matcher uses RAW channel names (brackets carry team names).
+- **ESPN team fields differ:** pro header `shortName` = nickname; college header `shortName` = school (mascot only in `displayName`); CFB site/v2 scoreboard `shortName` = mascot.
+- **`@Observable` notifies on equal assignments** — guard no-op writes to state read by many views.
+- **`-only-testing:` with a single Swift Testing test name can match nothing and falsely pass** — use suite-level filters and check the test count.
+- **DEBUG launch args:** `-SpotterDemoContent`, `-SpotterOpenGame <id>`, `-SpotterInitialStreamKind <broadcast|guide|name>`.

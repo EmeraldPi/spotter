@@ -83,7 +83,7 @@ public struct FileSourcesStore: SourcesFileStoring { public init(fileURL: URL) }
 ```
 `SourceLibrary` keeps encoding and decoding the JSON itself (same format, same ISO8601 dates as `JSONFileStore`), so existing files still load. `quarantineSourcesFile()` keeps working for the file-backed store; with a custom store and `quarantineURL == nil` it throws `.storage`.
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - `batchSizeMustBePositive`: `#expect(processExitsWith: .failure) { _ = HTTPByteStream(batching: AsyncStream<UInt8> { $0.finish() }, batchSize: 0) }`. If exit tests don't build here, drop this test and say so in the report.
   - `libraryRoundTripsThroughCustomStore`: an in-memory `SourcesFileStoring` stub round-trips `save`/`load`.
   - Rewrite `failedSaveDoesNotClobberNewerMove` to be deterministic. Use a gated stub store whose first `saveData` suspends until released and then throws, while later saves succeed. The test:
@@ -94,10 +94,10 @@ public struct FileSourcesStore: SourcesFileStoring { public init(fileURL: URL) }
     5. Expects the final order to be move 2's result, and `libraryProblem == .storage` after move 1 fails.
 
     It must fail against a `move` with the newer-move guard removed. Show that RED, then restore the guard.
-- [ ] **Step 2: Run** `swift test --package-path SpotterKit` and `scripts/test.sh`, and paste the FAILING tails.
-- [ ] **Step 3: Implement** the precondition, `SourcesFileStoring`, `FileSourcesStore` and the new `SourceLibrary` init.
-- [ ] **Step 4: Run** both commands; paste the PASSING tails (every test target's result line; 0 `warning:` from `Spotter/`, `SpotterTests/`, `SpotterKit/`).
-- [ ] **Step 5: Commit** `fix: phase 2 carry-overs (byte-stream batch size, deterministic move test)`
+- [x] **Step 2: Run** `swift test --package-path SpotterKit` and `scripts/test.sh`, and paste the FAILING tails.
+- [x] **Step 3: Implement** the precondition, `SourcesFileStoring`, `FileSourcesStore` and the new `SourceLibrary` init.
+- [x] **Step 4: Run** both commands; paste the PASSING tails (every test target's result line; 0 `warning:` from `Spotter/`, `SpotterTests/`, `SpotterKit/`).
+- [x] **Step 5: Commit** `fix: phase 2 carry-overs (byte-stream batch size, deterministic move test)`
 
 ---
 
@@ -210,7 +210,7 @@ public enum TeamPhraseMatcher {
   mt mst live game match sport sports net network ch channel ppv`.
 - A match that relies on an abbreviation for either team is `.abbreviationOnly`.
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - Models:
     - `GameMatches.best` prefers national over local over guide over name.
     - `firstNonEmptyKind` returns `nil` when everything is empty.
@@ -245,10 +245,10 @@ public enum TeamPhraseMatcher {
     - "MLB Baseball" for an NFL game → `.conflicting`.
     - "NFL Football" → `.supporting`.
     - "Premier League Football" for soccer → `.supporting`.
-- [ ] **Step 2: Run** `swift test --package-path SpotterKit --filter "MatchModels|MatchText|TeamPhrase"` → FAIL (types missing). Paste the tail.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** the full package suite → PASS. Paste the tail and the warning count.
-- [ ] **Step 5: Commit** `feat(matching): match models, text tokens and team-phrase rules`
+- [x] **Step 2: Run** `swift test --package-path SpotterKit --filter "MatchModels|MatchText|TeamPhrase"` → FAIL (types missing). Paste the tail.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** the full package suite → PASS. Paste the tail and the warning count.
+- [x] **Step 5: Commit** `feat(matching): match models, text tokens and team-phrase rules`
 
 ---
 
@@ -366,7 +366,7 @@ public struct BroadcastMatcher: Sendable {
 
   Non-matchable (`matchable: false`): ESPN+, ESPN3, ESPN App, SECN+, ACCNX, B1G+, MWN / Mountain West Network, Peacock, Prime Video, Netflix, Paramount+, Apple TV, Max, Disney+, Hulu, DAZN (incl. "DAZN <team>"), FloSports, YouTube, NFL+, NBA League Pass, MLB.TV, MLS Season Pass, NHL Power Play, Fubo, ClipperVision, Jazz+, Spectrum Sports Net +. (The site/v2 scoreboard reports every broadcast with medium `.unknown`, so streaming services must be listed here to be skipped.)
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - Review Focus 1 in full (each positive and negative channel name listed there).
   - `FOX` vs `FOX 5 DC` and `FOX Philadelphia` (match, affiliate, score 80) vs `FOX Sports 1` / `FOX News` /
     `FOX Business` / `FOX Deportes` (no affiliate match for FOX). `CBS Chicago` matches CBS; `CBS Sports Network HD`
@@ -386,10 +386,10 @@ public struct BroadcastMatcher: Sendable {
     broadcast to the same network yield one candidate with `isNational == true`.
   - `networks(for:)` deduplicates a game that lists ESPN twice.
   - `NetworkAliasTable.standard` loads, and every alias key is unique.
-- [ ] **Step 2: Run** `swift test --package-path SpotterKit --filter "NetworkAlias|BroadcastMatcher"` → FAIL. Paste the tail.
-- [ ] **Step 3: Implement** with a dictionary `[normalizedName: [channelIndex]]` built once in `init`. Affiliate and call-letter lookups use a `[firstToken: [channelIndex]]` dictionary.
-- [ ] **Step 4: Run** → PASS. Paste the tail.
-- [ ] **Step 5: Commit** `feat(matching): network alias table and broadcast matcher`
+- [x] **Step 2: Run** `swift test --package-path SpotterKit --filter "NetworkAlias|BroadcastMatcher"` → FAIL. Paste the tail.
+- [x] **Step 3: Implement** with a dictionary `[normalizedName: [channelIndex]]` built once in `init`. Affiliate and call-letter lookups use a `[firstToken: [channelIndex]]` dictionary.
+- [x] **Step 4: Run** → PASS. Paste the tail.
+- [x] **Step 5: Commit** `feat(matching): network alias table and broadcast matcher`
 
 ---
 
@@ -438,7 +438,7 @@ public enum GuideMatcher {
     `game.start + 3 h` counts as 0).
 - Candidates come from the intersection of the postings for the away team's phrase first-tokens and the home team's (plus abbreviation tokens). Verification happens after that.
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - Review Focus 2 (Cardinals/Giants NFL vs MLB, with and without league words).
   - Review Focus 3 (live airing beats a 23:00 replay; ended, +5 h and one-team listings are excluded).
   - Review Focus 4 (dangling `guideChannelID` gets no match; colliding `espn.us` ids in two sources stay separate; three variants linked to one guide channel all appear).
@@ -448,10 +448,10 @@ public enum GuideMatcher {
   - The real `header-mma-discovery.json` card (start = earliest prelim 15:00Z, main event Procházka vs Stirling):
     a "UFC Fight Night: Procházka vs. Stirling" listing at 20:00Z matches.
   - "Lakers vs. Celtics. Replay of the 2008 Finals." in the summary does not get the −60 (second sentence).
-- [ ] **Step 2: Run** `swift test --package-path SpotterKit --filter GuideMatcher` → FAIL. Paste the tail.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** → PASS. Paste the tail.
-- [ ] **Step 5: Commit** `feat(matching): guide index and guide matcher`
+- [x] **Step 2: Run** `swift test --package-path SpotterKit --filter GuideMatcher` → FAIL. Paste the tail.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** → PASS. Paste the tail.
+- [x] **Step 5: Commit** `feat(matching): guide index and guide matcher`
 
 ---
 
@@ -479,17 +479,17 @@ public enum NameMatcher {
   - −20 if the match is `.abbreviationOnly`;
   - +15 if the hint is `.supporting`.
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - `NBA LEAGUE PASS 07 | LAL vs BOS` matches Lakers–Celtics (abbreviation-only, score 80; +15 because "nba" supports it → 95).
   - `PPV 3: Lakers @ Celtics` matches.
   - `ESPN+ 05 (Lakers vs Celtics)` matches, because brackets are kept.
   - `Lakers TV 24/7` doesn't match (one team only).
   - Review Focus 2 for names: `Cardinals vs Giants` in group "NFL Game Pass" matches only the NFL game.
   - A plain `ESPN` channel doesn't match.
-- [ ] **Step 2: Run** `swift test --package-path SpotterKit --filter NameMatcher` → FAIL. Paste the tail.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** → PASS. Paste the tail.
-- [ ] **Step 5: Commit** `feat(matching): channel-name matcher`
+- [x] **Step 2: Run** `swift test --package-path SpotterKit --filter NameMatcher` → FAIL. Paste the tail.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** → PASS. Paste the tail.
+- [x] **Step 5: Commit** `feat(matching): channel-name matcher`
 
 ---
 
@@ -539,7 +539,7 @@ public enum MatchSignature {
   8. Sorts with `MatchRanking.ranksAhead`.
 - Every game in the input gets an entry; games with no matches get `GameMatches.empty`.
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - Engine:
     - A channel found by both broadcast and guide carries `alsoIn == [.guide]` in the broadcast list and `[.broadcast]` in the guide list.
     - An exclusion removes the channel from all three lists for that game only.
@@ -554,10 +554,10 @@ public enum MatchSignature {
     - The test builds the index and matches all games, recording both times with `ContinuousClock` in the report.
     - The test asserts the total is under 20 s in debug and that the planted matches are found.
     - Add `.timeLimit(.minutes(2))`.
-- [ ] **Step 2: Run** `swift test --package-path SpotterKit --filter "MatchEngine|MatchScale"` → FAIL. Paste the tail.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** the full package suite → PASS. Paste the tail and the timings.
-- [ ] **Step 5: Commit** `feat(matching): match engine with overrides, ranking and also-in tags`
+- [x] **Step 2: Run** `swift test --package-path SpotterKit --filter "MatchEngine|MatchScale"` → FAIL. Paste the tail.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** the full package suite → PASS. Paste the tail and the timings.
+- [x] **Step 5: Commit** `feat(matching): match engine with overrides, ranking and also-in tags`
 
 ---
 
@@ -618,7 +618,7 @@ public static var matchOverridesFile: URL       // Application Support/Spotter/o
 ```
 `SpotterApp` creates one `MatchStore`, injects it with `.environment`, and calls `await matchStore.load()` alongside `preferencesStore.load()`.
 
-- [ ] **Step 1: Failing app tests.**
+- [x] **Step 1: Failing app tests.**
   - `SourcesStoreTests.matchContentFollowsPriorityAndSkipsDisabled`: two sources, the second disabled → one `SourceContent`, `order == 0`, with that source's `guideChannelIDs`.
   - `MatchStoreTests`:
     - `updateProducesResults` (fixture games and content).
@@ -632,10 +632,10 @@ public static var matchOverridesFile: URL       // Application Support/Spotter/o
     - `pinPersistsAndReloads`, `wrongGamePersistsAndReloads` (new store over the same file).
     - `oldExclusionsPrunedOnLoad` (8-day-old dropped, 1-day-old kept).
     - `overridesRevisionIncrementsOnEachMutation`.
-- [ ] **Step 2: Run** `scripts/test.sh` → FAIL. Paste the tail.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** `scripts/test.sh` → PASS (BUILD/TEST SUCCEEDED, 0 `warning:` from `Spotter/`, `SpotterTests/`, `SpotterKit/`). Paste the tail.
-- [ ] **Step 5: Commit** `feat(app): match store with persisted overrides and off-main matching`
+- [x] **Step 2: Run** `scripts/test.sh` → FAIL. Paste the tail.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** `scripts/test.sh` → PASS (BUILD/TEST SUCCEEDED, 0 `warning:` from `Spotter/`, `SpotterTests/`, `SpotterKit/`). Paste the tail.
+- [x] **Step 5: Commit** `feat(app): match store with persisted overrides and off-main matching`
 
 ---
 
@@ -708,22 +708,22 @@ Load the `swiftui-layout-components`, `swiftui-liquid-glass`, `ios-accessibility
   `LeagueRowView` or a card injects `PreviewData.matchStore()` (grep `#Preview` in `Spotter/Features/Games` and fix each).
 - **Accessibility:** each row is one element labeled "<channel>, <source>[, <programme>][, also in …][, pinned]". The ＋ button stays a separate element. The picker segments read their counts.
 
-- [ ] **Step 1: Failing app tests** (logic only; views are checked by screenshot).
+- [x] **Step 1: Failing app tests** (logic only; views are checked by screenshot).
   - `StreamKindSelectionTests` covers the picker's choice: `chosen == nil` and empty results → `.broadcast`; empty broadcast with a non-empty guide → `.guide`; a user choice sticks.
   - Put the rule in a tiny pure helper `StreamKindSelection.displayed(chosen:matches:) -> MatchKind` (own file in `Spotter/Features/Streams/`).
   - `ComingSoonAlert` copy pinned for both cases.
   - `StreamRowMenuItems.items(for:network:networks:overrides:)` (pure helper, own file) returns
     `[(NetworkRef, isPinned: Bool)]`: a Guide row for a channel already pinned to ESPN yields ESPN with
     `isPinned == true`; a game listing ESPN twice yields one ESPN item.
-- [ ] **Step 2: Run** `scripts/test.sh` → FAIL. Paste the tail.
-- [ ] **Step 3: Implement** the views, previews ("Game page – matches", "– only guide", "– no streams", "– no sources", "– finding streams") and the DEBUG arguments.
-- [ ] **Step 4: Run** `scripts/test.sh` → PASS. Then take clean-install screenshots per AGENTS.md Gotchas (iPhone 18 Pro by UDID, fresh derived data, uninstall/install, wait ≥ 5 s), with `-SpotterDemoContent -SpotterOpenGame <live demo game id>`:
+- [x] **Step 2: Run** `scripts/test.sh` → FAIL. Paste the tail.
+- [x] **Step 3: Implement** the views, previews ("Game page – matches", "– only guide", "– no streams", "– no sources", "– finding streams") and the DEBUG arguments.
+- [x] **Step 4: Run** `scripts/test.sh` → PASS. Then take clean-install screenshots per AGENTS.md Gotchas (iPhone 18 Pro by UDID, fresh derived data, uninstall/install, wait ≥ 5 s), with `-SpotterDemoContent -SpotterOpenGame <live demo game id>`:
   - `docs/screenshots/phase-3/game-page.png`;
   - `game-page-guide.png`, adding `-SpotterInitialStreamKind guide`, a DEBUG argument read by `StreamKindSelection`;
   - `game-page-no-streams.png`, using a demo game with no matches.
 
   Read each PNG and describe it in the report. Also render the previews via the Xcode MCP `RenderPreview` if it's reachable.
-- [ ] **Step 5: Commit** `feat(games): game page with stream lists, watch button and overrides`
+- [x] **Step 5: Commit** `feat(games): game page with stream lists, watch button and overrides`
 
 ---
 
@@ -737,22 +737,22 @@ Load the `swiftui-layout-components`, `swiftui-liquid-glass`, `ios-accessibility
 - **When counts are hidden:** with no sources, while `isPending` for the game, for `.final` games, and when n == 0.
 - **Accessibility:** the card's label gains ", N streams".
 
-- [ ] **Step 1: Failing app test.** `StreamCountLabel.text(count:)`: 1 → "1 stream", 3 → "3 streams", 0 → nil.
-- [ ] **Step 2: Run** → FAIL. Paste the tail.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** `scripts/test.sh` → PASS. Take the clean-install screenshot `docs/screenshots/phase-3/games-with-counts.png` (`-SpotterDemoContent`); read and describe it.
-- [ ] **Step 5: Commit** `feat(games): stream counts on game cards`
+- [x] **Step 1: Failing app test.** `StreamCountLabel.text(count:)`: 1 → "1 stream", 3 → "3 streams", 0 → nil.
+- [x] **Step 2: Run** → FAIL. Paste the tail.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** `scripts/test.sh` → PASS. Take the clean-install screenshot `docs/screenshots/phase-3/games-with-counts.png` (`-SpotterDemoContent`); read and describe it.
+- [x] **Step 5: Commit** `feat(games): stream counts on game cards`
 
 ---
 
 ### Task 10: Phase wrap-up
 
-- [ ] **Step 1:** `scripts/test.sh` exits 0. Paste every test target's result line plus BUILD/TEST SUCCEEDED.
-- [ ] **Step 2:** Grep `SpotterKit/Sources` for `import UIKit`. Grep `Spotter` and `SpotterKit/Sources` for `print(`, `DateFormatter`, `ISO8601DateFormatter`, `streamURL` used in any `Text(`, and `os_log`/`Logger(` with channel data. Expect none.
-- [ ] **Step 3: Update `AGENTS.md`:**
+- [x] **Step 1:** `scripts/test.sh` exits 0. Paste every test target's result line plus BUILD/TEST SUCCEEDED.
+- [x] **Step 2:** Grep `SpotterKit/Sources` for `import UIKit`. Grep `Spotter` and `SpotterKit/Sources` for `print(`, `DateFormatter`, `ISO8601DateFormatter`, `streamURL` used in any `Text(`, and `os_log`/`Logger(` with channel data. Expect none.
+- [x] **Step 3: Update `AGENTS.md`:**
   - **Status:** Phase 3 → "Done (pending phase review)", Phase 4 → "Next"; remove the Phase 3 carry-over block.
   - **Decision log:** dated entries for the network-key scheme (alias keys plus `name:<normalized>`), the per-source guide keying, scoring constants, the 7-day exclusion pruning and the 5-minute rematch tick.
   - **Gotchas:** `ChannelNameNormalizer` drops `+` (use `NetworkNormalizer` for networks); the Name matcher uses raw names (brackets carry teams); the `-SpotterDemoContent` / `-SpotterOpenGame` / `-SpotterInitialStreamKind` arguments.
   - **Plan:** tick the plan's checkboxes, leaving Step 4 here unticked.
 - [ ] **Step 4:** Whole-phase review (controller).
-- [ ] **Step 5: Commit** `docs: mark phase 3 complete`
+- [x] **Step 5: Commit** `docs: mark phase 3 complete`
