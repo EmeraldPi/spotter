@@ -186,6 +186,16 @@ import Testing
             away: competitor("Los Angeles Lakers", abbreviation: "LAL", location: "Los Angeles"),
             home: competitor("Boston Celtics", abbreviation: "BOS", location: "Boston"), broadcasts: g.broadcasts)
         #expect(MatchSignature.of([g]) == MatchSignature.of([scored]))
+        func withScores(_ c: Competitor, _ score: String) -> Competitor {
+            Competitor(
+                key: c.key, displayName: c.displayName, shortName: c.shortName, abbreviation: c.abbreviation,
+                location: c.location, colorHex: c.colorHex, alternateColorHex: c.alternateColorHex,
+                logoURL: c.logoURL, logoDarkURL: c.logoDarkURL, score: score, isHome: c.isHome)
+        }
+        let scoreOnly = Game(
+            id: g.id, league: g.league, startDate: g.startDate, name: g.name, shortName: g.shortName, status: g.status,
+            away: withScores(g.away, "101"), home: withScores(g.home, "99"), broadcasts: g.broadcasts)
+        #expect(MatchSignature.of([g]) == MatchSignature.of([scoreOnly]))
         let more = lakers(broadcasts: [broadcast("ESPN"), broadcast("TNT")])
         #expect(MatchSignature.of([g]) != MatchSignature.of([more]))
     }
