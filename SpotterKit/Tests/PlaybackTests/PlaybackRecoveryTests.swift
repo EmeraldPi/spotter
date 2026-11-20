@@ -243,6 +243,25 @@ struct PlaybackRecoveryTests {
         #expect(!rig.controller.hasSpentRetainedRetry)
     }
 
+    @Test func pauseAfterRecoveryBeforeThirtySecondsDoesNotRearm() async {
+        let rig = makeRig()
+        await startPlaying(rig)
+        rig.factory.engines[0].emit(.liveSourceReset)
+        await rig.clock.advance(by: 1)
+        let second = rig.factory.engines[1]
+        second.emit(.status(.playing))
+        await settle()
+        #expect(rig.controller.recoveryAttemptsSpent == 1)
+        await rig.clock.advance(by: 29)
+        rig.controller.pause()  // the engine's `.paused` event never arrives
+        await settle()
+        #expect(rig.clock.pendingSleeps == 0)
+        await rig.clock.advance(by: 5)
+        #expect(rig.controller.recoveryAttemptsSpent == 1)
+        // Even an expiry that slips past cancellation is guarded by play intent.
+        #expect(!rig.controller.wantsToPlay)
+    }
+
     // MARK: Intent and cancellation
 
     @Test func pauseCloseSuspendAndSwitchCancelRecovery() async {

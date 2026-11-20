@@ -111,9 +111,9 @@ public final class PlaybackController: Identifiable {
 
     public func pause() {
         wantsToPlay = false
+        cancelHealthy()
         if isRecovering {
             cancelRecovery()
-            cancelHealthy()
             releaseEngine()
             sessionInvalidated = true
             status = .paused
@@ -498,7 +498,7 @@ public final class PlaybackController: Identifiable {
     }
 
     private func healthyElapsed(_ generation: Int) {
-        guard generation == healthyGeneration, status == .playing,
+        guard generation == healthyGeneration, wantsToPlay, status == .playing,
             timing.now() - healthySince >= PlaybackRecoveryPolicy.healthyRearm
         else { return }
         healthyTask = nil
