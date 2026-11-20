@@ -1,6 +1,6 @@
 # Playlist loading progress — Design
 
-Date: 2026-11-20 · Status: draft for owner approval · Extends spec §6.2 / §7.5
+Date: 2026-11-20 · Status: Approved 2026-11-20 · Extends spec §6.2 / §7.5
 
 ## Why
 
@@ -36,9 +36,11 @@ Scope picked: the add/edit sheet's Checking row **and** the source's row in the 
 - **Copy:** "Connecting…", "Downloading channels… N" (N formatted with grouping), "N of about M", "Saving N channels…". Accessibility: the progress row reads the same text; updates are not announced more than every few seconds.
 - **Cancel** keeps working as today (cancels the stream).
 
-## Also found (separate, owner to decide)
+## Throttle retry (owner: include)
 
-- Back-to-back requests to this panel sometimes got a tiny (483-byte) reply instead of the data — likely throttling. The app sends `get_live_categories` then `get_live_streams` immediately; if the second is throttled the add fails. A short pause and one retry on an implausibly small reply would harden it.
+Back-to-back requests to this panel sometimes got a tiny (483-byte) reply instead of the data — likely throttling. The app sends `get_live_categories` then `get_live_streams` immediately. Rule: when an Xtream list call (`get_live_categories`, `get_live_streams`) returns a 2xx reply that isn't the expected JSON array, wait 2 s and retry once; a second bad reply keeps today's error mapping. The auth call isn't retried. Cancellation still stops everything.
+
+## Also found
 - The panel's M3U export needs the browser-style URL the owner supplied (the `type=m3u_plus&output=ts` request from a script was refused with non-standard status codes). Tests use synthetic chunked streams; the owner's URL is only for manual measurement.
 
 ## Left to the builder
