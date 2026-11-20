@@ -37,6 +37,8 @@ final class FakePlaybackEngine: PlaybackEngineDriving {
     }
 
     func load(_ candidate: PlaybackCandidate, role: PlaybackOutputRole, autoplay: Bool, attemptID: UUID) async throws {
+        // Mirrors the adapter contract: a load cancelled before it starts does nothing.
+        try Task.checkCancellation()
         handlerInstalledOnLoadEntry = onEvent != nil
         log.append("load-enter")
         loadCount += 1

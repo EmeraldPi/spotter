@@ -40,6 +40,18 @@ struct PlaybackControllerTests {
         #expect(controller.wantsToPlay)
     }
 
+    @Test func startThenImmediateStopNeverLoads() async {
+        let factory = FakeEngineFactory()
+        let controller = makeController(factory)
+        controller.start(role: .primary)
+        controller.stop()
+        await settle()
+        #expect(factory.engines.count == 1)
+        #expect(factory.engines[0].loadCount == 0)
+        #expect(factory.engines[0].stopCount == 1)
+        #expect(controller.status == .idle)
+    }
+
     @Test func subscribesBeforeLoad() async {
         let factory = FakeEngineFactory()
         let controller = makeController(factory)

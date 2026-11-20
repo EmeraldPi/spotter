@@ -53,6 +53,8 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
     isolated deinit { retireCurrent() }
 
     func load(_ candidate: PlaybackCandidate, role: PlaybackOutputRole, autoplay: Bool, attemptID: UUID) async throws {
+        // A load cancelled before it starts (start-then-stop) must not create or load an engine.
+        try Task.checkCancellation()
         retireCurrent()
         let url = candidate.channel.streamURL
         // Register the URL's secrets with log redaction before anything can use it.
@@ -68,22 +70,33 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
         subscribe(lifetime, epoch: epoch)
         self.lifetime = lifetime
         surfaceEngine = engine
-
         lifetime.activeLoads += 1
         defer {
             lifetime.activeLoads -= 1
             lifetime.releaseProtectionIfUnused()
         }
+        if Task.isCancelled {
+            retireCurrentIfOwned(lifetime)
+            throw CancellationError()
+        }
+
         do {
             _ = try await engine.load(url: url, options: PlaybackLoadOptions.live(role: role, autoplay: autoplay))
         } catch is CancellationError {
+            retireCurrentIfOwned(lifetime)
             throw CancellationError()
         } catch {
             // A superseded or stopped load is never a media failure.
-            guard bridge.isCurrent(epoch), !Task.isCancelled else { throw CancellationError() }
+            guard bridge.isCurrent(epoch), !Task.isCancelled else {
+                retireCurrentIfOwned(lifetime)
+                throw CancellationError()
+            }
             throw Self.problem(from: engine)
         }
-        guard bridge.isCurrent(epoch), !Task.isCancelled else { throw CancellationError() }
+        guard bridge.isCurrent(epoch), !Task.isCancelled else {
+            retireCurrentIfOwned(lifetime)
+            throw CancellationError()
+        }
     }
 
     func retryLiveSourceRecovery() -> Bool { lifetime?.engine.retryLiveSourceRecovery() ?? false }
@@ -131,6 +144,11 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
                 MainActor.assumeIsolated { self?.bridge.handle(engineEvent: .liveResumeClamped, epoch: epoch) }
             }
             .store(in: &lifetime.cancellables)
+    }
+
+    /// A cancelled load retires its own lifetime, but never a successor's.
+    private func retireCurrentIfOwned(_ owner: Lifetime) {
+        if lifetime === owner { retireCurrent() }
     }
 
     private func retireCurrent() {

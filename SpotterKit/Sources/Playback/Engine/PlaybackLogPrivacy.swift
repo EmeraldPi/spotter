@@ -5,9 +5,13 @@ import Foundation
 ///
 /// Registered: the whole URL, decoded userinfo, query names/values and path segments (so arbitrary provider path
 /// tokens are covered), including URLs nested inside encoded query values. Values under four bytes cannot be
-/// registered; the engine's built-in redaction covers those only for standard shapes (userinfo, credential-named
-/// query parameters, the Xtream `/live/<user>/<pass>/` layout). A short path segment outside those shapes cannot be
-/// protected, so the URL is refused before any load and flagged for owner review rather than guessed at.
+/// registered, so the engine's built-in redaction is the only protection. Probed against 7.70.0, it covers only:
+/// the whole userinfo when there is no password, the *password* of `user:pass@`, the password slot of the Xtream
+/// `/live|movie|series|timeshift/<user>/<pass>/` layout, and query parameters named exactly `password`, `pwd`,
+/// `passwd`, `token`, `apikey`, `api_key`, `secret`, `signature`, `access_token`. It does NOT redact a short
+/// `user` in `user:pass@`, a short Xtream username, or short values of other names (`username`, `user`, `key`...).
+/// Any short value outside the covered shapes cannot be protected, so the URL is refused before any load and
+/// flagged for owner review rather than guessed at.
 enum PlaybackLogPrivacy {
     enum Outcome {
         case protected(Protection)
@@ -34,6 +38,10 @@ enum PlaybackLogPrivacy {
 
     private static let minimumRegistrableBytes = 4
     private static let xtreamPrefixes: Set<String> = ["live", "movie", "series", "timeshift"]
+    /// Query parameter names whose short values the engine's built-in redaction was verified (by probing) to hide.
+    static let verifiedShortQueryNames: Set<String> = [
+        "password", "pwd", "passwd", "token", "apikey", "api_key", "secret", "signature", "access_token",
+    ]
     private static let structuralShortSegments: Set<String> = ["hls", "ts", "tv", "hd", "sd", "uhd", "fhd", "v1", "v2"]
 
     @MainActor
@@ -52,13 +60,20 @@ enum PlaybackLogPrivacy {
     private static func collect(_ url: URL, into values: inout Set<String>, unprotectable: inout Bool, depth: Int) {
         values.insert(url.absoluteString)
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return }
-        if let user = components.user, !user.isEmpty { values.insert(components.percentEncodedUser?.removingPercentEncoding ?? user) }
-        if let password = components.password, !password.isEmpty {
-            values.insert(components.percentEncodedPassword?.removingPercentEncoding ?? password)
+        let user = components.percentEncodedUser.map { $0.removingPercentEncoding ?? $0 }
+        let password = components.percentEncodedPassword.map { $0.removingPercentEncoding ?? $0 }
+        if let user, !user.isEmpty { values.insert(user) }
+        if let password, !password.isEmpty { values.insert(password) }
+        // The engine hides a short password and a lone userinfo, but not a short user that has a password.
+        if let user, !user.isEmpty, user.utf8.count < minimumRegistrableBytes, password?.isEmpty == false {
+            unprotectable = true
         }
         for item in components.queryItems ?? [] {
             if let value = item.value, !value.isEmpty {
                 values.insert(value)
+                if value.utf8.count < minimumRegistrableBytes, !verifiedShortQueryNames.contains(item.name) {
+                    unprotectable = true
+                }
                 if depth < 3, let nested = URL(string: value), nested.scheme?.hasPrefix("http") == true, nested.host != nil {
                     collect(nested, into: &values, unprotectable: &unprotectable, depth: depth + 1)
                 }
@@ -71,7 +86,8 @@ enum PlaybackLogPrivacy {
         for (index, segment) in segments.enumerated() {
             values.insert(segment)
             guard segment.utf8.count < minimumRegistrableBytes else { continue }
-            let xtreamCredential = isXtream && (1...2).contains(index)
+            // Only the Xtream password slot is hidden by the engine; a short username slot is not.
+            let xtreamCredential = isXtream && index == 2
             if xtreamCredential || isBenignShortSegment(segment) { continue }
             unprotectable = true
         }

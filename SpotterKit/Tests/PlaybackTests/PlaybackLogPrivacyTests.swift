@@ -18,7 +18,7 @@ struct PlaybackLogPrivacyTests {
 
     @Test func queryValueIsRedactedUntilReleased() throws {
         let secret = "q9Zk-uniq-7f3a1"
-        let protection = try protect("https://h1.example.invalid/live.ts?token=\(secret)&hd=1")
+        let protection = try protect("https://h1.example.invalid/live.ts?token=\(secret)&hd=1000")
         #expect(!EngineLog.redacted("fetching ?x=\(secret)").contains(secret))
         protection.release()
         #expect(EngineLog.redacted("fetching ?x=\(secret)").contains(secret))
@@ -75,16 +75,53 @@ struct PlaybackLogPrivacyTests {
         #expect(EngineLog.redacted("v \(token)").contains(token))
     }
 
-    @Test func shortStandardCredentialsRelyOnBuiltInRedaction() throws {
-        // <4-byte values cannot be registered; the engine's built-in redaction covers standard shapes.
-        let protection = try protect("https://ab:cd@h10.example.invalid/c.ts?username=ab&password=xy9")
-        let line = EngineLog.redacted("GET https://ab:cd@h10.example.invalid/c.ts?username=ab&password=xy9")
-        #expect(!line.contains("cd@"))
-        #expect(!line.contains("password=xy9"))
+    @Test func shortUserinfoPasswordAndLoneUserinfoRelyOnBuiltInRedaction() throws {
+        let withPassword = try protect("https://abcd:cd@h10.example.invalid/c.ts")
+        let line = EngineLog.redacted("GET https://abcd:cd@h10.example.invalid/c.ts")
+        #expect(!line.contains(":cd@"))
+        withPassword.release()
+        let lone = try protect("https://ab@h10.example.invalid/c.ts")
+        #expect(!EngineLog.redacted("GET https://ab@h10.example.invalid/c.ts").contains("ab@"))
+        lone.release()
+    }
+
+    @Test func shortUserWithPasswordIsRefused() {
+        guard case .unsupported = PlaybackLogPrivacy.protect(url("https://ab:cd@h10.example.invalid/c.ts")) else {
+            Issue.record("a short user beside a password leaks past built-in redaction and must be refused")
+            return
+        }
+    }
+
+    @Test(arguments: Array(PlaybackLogPrivacy.verifiedShortQueryNames.sorted()))
+    func verifiedShortQueryNamesAreRedactedByTheEngine(name: String) throws {
+        let protection = try protect("https://h14.example.invalid/c.ts?\(name)=zq9")
+        #expect(!EngineLog.redacted("GET https://h14.example.invalid/c.ts?\(name)=zq9").contains("\(name)=zq9"))
         protection.release()
-        let xtream = try protect("http://h11.example.invalid/live/ab/cd/7.ts")
-        #expect(!EngineLog.redacted("GET http://h11.example.invalid/live/ab/cd/7.ts").contains("/ab/cd/"))
-        xtream.release()
+    }
+
+    @Test(arguments: ["username", "user", "pass", "key", "auth", "u", "p", "sid", "session"])
+    func shortQueryValuesOfUnverifiedNamesAreRefused(name: String) {
+        guard case .unsupported = PlaybackLogPrivacy.protect(url("https://h15.example.invalid/c.ts?\(name)=zq9")) else {
+            Issue.record("short \(name)= value cannot be protected and must be refused")
+            return
+        }
+    }
+
+    @Test func longQueryValuesOfAnyNameAreRegistered() throws {
+        let secret = "uname-uniq-6c1d"
+        let protection = try protect("https://h16.example.invalid/c.ts?username=\(secret)")
+        #expect(!EngineLog.redacted("v \(secret)").contains(secret))
+        protection.release()
+    }
+
+    @Test func shortXtreamPasswordIsAcceptedButShortUsernameRefused() throws {
+        let ok = try protect("http://h11.example.invalid/live/abcd/cd/7.ts")
+        #expect(!EngineLog.redacted("GET http://h11.example.invalid/live/abcd/cd/7.ts").contains("/abcd/cd/"))
+        ok.release()
+        guard case .unsupported = PlaybackLogPrivacy.protect(url("http://h11.example.invalid/live/ab/cdef/7.ts")) else {
+            Issue.record("a short Xtream username leaks past built-in redaction and must be refused")
+            return
+        }
     }
 
     @Test func shortArbitraryPathTokenIsRefusedBeforeLoad() throws {
