@@ -158,6 +158,47 @@ struct SourcesStoreTests {
         #expect(content.first?.programmes.count == 2)
     }
 
+    @Test func renameInvalidatesMatchContent() async throws {
+        let env = makeEnv()
+        let id = try await addAndSettle(env)
+        #expect(await env.store.matchContent().first?.sourceName == "Home")
+        var draft = try #require(await env.store.draft(for: id))
+        draft.name = "Renamed"
+        try await env.store.update(id, with: draft)
+        await env.store.waitForRefresh(id)
+        #expect(await env.store.matchContent().first?.sourceName == "Renamed")
+    }
+
+    @Test func failedSetEnabledSaveInvalidatesTentativeContent() async throws {
+        let fileStore = GatedSourcesFileStore()
+        let env = makeEnv(sourcesFileStore: fileStore)
+        let id = try await addAndSettle(env)
+        await fileStore.arm()
+        let toggle = Task { await env.store.setEnabled(false, id: id) }
+        while await fileStore.savesInFlight == 0 { await Task.yield() }
+        #expect(await env.store.matchContent().isEmpty)   // sees (and caches) the tentative state
+        let revision = env.store.contentRevision
+        await fileStore.release()
+        await toggle.value
+        #expect(env.store.sources.first?.isEnabled == true)
+        #expect(env.store.contentRevision > revision)
+        #expect(await env.store.matchContent().map(\.sourceID) == [id])
+    }
+
+    @Test func failedMoveSaveInvalidatesTentativeContent() async throws {
+        let fileStore = GatedSourcesFileStore()
+        let env = makeEnv(sourcesFileStore: fileStore)
+        let a = try await addAndSettle(env)
+        let b = try await addAndSettle(env, SourceDraft(name: "B", kind: .m3u, m3uURL: "http://example.com/b.m3u"))
+        await fileStore.arm()
+        let move = Task { await env.store.move(fromOffsets: IndexSet(integer: 1), toOffset: 0) }
+        while await fileStore.savesInFlight == 0 { await Task.yield() }
+        #expect(await env.store.matchContent().map(\.sourceID) == [b, a])
+        await fileStore.release()
+        await move.value
+        #expect(await env.store.matchContent().map(\.sourceID) == [a, b])
+    }
+
     @Test func hasLoadedAfterStart() async {
         let env = makeEnv()
         #expect(!env.store.hasLoaded)
@@ -564,7 +605,7 @@ struct SourcesStoreTests {
         #expect(env.store.libraryProblem == .storage)
         await env.store.move(fromOffsets: IndexSet(integer: 1), toOffset: 0)
         #expect(env.store.sources.map(\.id) == [first, second])
-        #expect(env.store.contentRevision == revision)
+        #expect(env.store.contentRevision == revision + 2)   // each rolled-back save invalidates the content cache
 
         try setPermissions(0o755, env.root)
         await env.store.move(fromOffsets: IndexSet(integer: 1), toOffset: 0)

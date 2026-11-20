@@ -20,6 +20,8 @@ final class MatchStore {
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
+    /// Test hook: callers currently awaiting the in-flight index build.
+    @ObservationIgnored private(set) var buildWaiterCount = 0
     @ObservationIgnored private var index: MatchIndex?
     @ObservationIgnored private var build: (revision: Int, task: Task<MatchIndex, Never>)?
 
@@ -64,7 +66,10 @@ final class MatchStore {
         return isMatching && entry.streamCount == 0
     }
 
-    func update(games: [Game], contentRevision: Int, loadContent: () async -> [SourceContent]) async {
+    func update(
+        games: [Game], contentRevision: Int,
+        loadContent: @escaping @MainActor @Sendable () async -> [SourceContent]
+    ) async {
         generation += 1
         let pass = generation
         isMatching = true
@@ -81,23 +86,24 @@ final class MatchStore {
         isMatching = false
     }
 
-    private func resolveIndex(revision: Int, loadContent: () async -> [SourceContent]) async -> MatchIndex {
+    private func resolveIndex(
+        revision: Int, loadContent: @escaping @MainActor @Sendable () async -> [SourceContent]
+    ) async -> MatchIndex {
         if let index, index.revision == revision { return index }
+        buildWaiterCount += 1
+        defer { buildWaiterCount -= 1 }
         if let build, build.revision == revision { return await build.task.value }
-        // The build task is always awaited below (by this call), so the closure never outlives it.
-        return await withoutActuallyEscaping(loadContent) { load in
-            let task = Task { () -> MatchIndex in
-                let content = await load()
-                let built = await MatchEngine.buildIndexOffMain(content, revision: revision)
-                if self.build?.revision == revision {
-                    self.build = nil
-                    if self.index.map({ $0.revision <= revision }) ?? true { self.index = built }
-                }
-                return built
+        let task = Task { () -> MatchIndex in
+            let content = await loadContent()
+            let built = await MatchEngine.buildIndexOffMain(content, revision: revision)
+            if self.build?.revision == revision {
+                self.build = nil
+                if self.index.map({ $0.revision <= revision }) ?? true { self.index = built }
             }
-            build = (revision, task)
-            return await task.value
+            return built
         }
+        build = (revision, task)
+        return await task.value
     }
 
     func pin(_ match: StreamMatch, to network: NetworkRef) {

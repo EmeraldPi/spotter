@@ -6,6 +6,12 @@ import Testing
 @testable import Spotter
 
 @MainActor
+private final class CallCounter {
+    var value = 0
+    func bump() { value += 1 }
+}
+
+@MainActor
 struct MatchStoreTests {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
     private let sourceID = SourceID.new()
@@ -57,12 +63,12 @@ struct MatchStoreTests {
     @Test func indexRebuiltOnlyWhenContentRevisionChanges() async {
         let (store, _) = makeStore()
         let content = content()
-        var calls = 0
-        await store.update(games: games, contentRevision: 1, loadContent: { calls += 1; return content })
-        await store.update(games: games, contentRevision: 1, loadContent: { calls += 1; return content })
-        #expect(calls == 1)
-        await store.update(games: games, contentRevision: 2, loadContent: { calls += 1; return content })
-        #expect(calls == 2)
+        let calls = CallCounter()
+        await store.update(games: games, contentRevision: 1, loadContent: { calls.bump(); return content })
+        await store.update(games: games, contentRevision: 1, loadContent: { calls.bump(); return content })
+        #expect(calls.value == 1)
+        await store.update(games: games, contentRevision: 2, loadContent: { calls.bump(); return content })
+        #expect(calls.value == 2)
     }
 
     @Test func newerUpdateWins() async {
@@ -86,19 +92,21 @@ struct MatchStoreTests {
         let (store, _) = makeStore()
         let gate = Gate()
         let content = content()
-        var calls = 0
+        let calls = CallCounter()
         let first = Task {
-            await store.update(games: games, contentRevision: 1, loadContent: { calls += 1; await gate.pass(); return content })
+            await store.update(games: games, contentRevision: 1, loadContent: { calls.bump(); await gate.pass(); return content })
         }
         while await gate.entered == 0 { await Task.yield() }
         let second = Task {
-            await store.update(games: games, contentRevision: 1, loadContent: { calls += 1; await gate.pass(); return content })
+            await store.update(games: games, contentRevision: 1, loadContent: { calls.bump(); await gate.pass(); return content })
         }
-        for _ in 0..<5 { await Task.yield() }
+        var spins = 0
+        while store.buildWaiterCount < 2 && spins < 10_000 { await Task.yield(); spins += 1 }
+        #expect(store.buildWaiterCount == 2)
         await gate.open()
         await first.value
         await second.value
-        #expect(calls == 1)
+        #expect(calls.value == 1)
         #expect(Set(store.results.keys) == Set(games.map(\.id)))
     }
 

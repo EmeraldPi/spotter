@@ -173,6 +173,7 @@ final class SourcesStore {
         do {
             try await library.setSecrets(secrets, for: id)
             guard let index = sources.firstIndex(where: { $0.id == id }) else { return false }
+            if sources[index].name != parsed.name { bumpIfEnabled(id) }
             sources[index].name = parsed.name
             sources[index].kind = parsed.kind
             sources[index].xtreamServer = parsed.server
@@ -227,6 +228,8 @@ final class SourcesStore {
         sources[index].isEnabled = enabled
         guard await persist() else {
             if let current = sources.firstIndex(where: { $0.id == id }) { sources[current].isEnabled = !enabled }
+            // A reader during the save may have cached the tentative state.
+            contentRevision += 1
             return
         }
         if !enabled { cancelRefresh(id) }
@@ -280,6 +283,8 @@ final class SourcesStore {
         sources.move(fromOffsets: fromOffsets, toOffset: toOffset)
         let producedOrder = sources.map(\.id)
         guard await persist() else {
+            // A reader during the save may have cached the tentative order.
+            contentRevision += 1
             // A newer move may have reordered the list while this save was in flight: leave that alone.
             guard sources.map(\.id) == producedOrder else { return }
             let position = Dictionary(uniqueKeysWithValues: previousOrder.enumerated().map { ($1, $0) })
