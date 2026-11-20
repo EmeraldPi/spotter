@@ -27,7 +27,7 @@ let package = Package(
         .testTarget(name: "SpotterFeedTests", dependencies: ["SpotterFeed", "SpotterModels"]),
         .testTarget(name: "StorageTests", dependencies: ["Storage", "SpotterModels"]),
         .testTarget(name: "IPTVKitTests", dependencies: ["IPTVKit", "SpotterModels"], resources: [.copy("Fixtures")]),
-        .testTarget(name: "MatchingTests", dependencies: ["Matching", "SpotterModels"]),
+        .testTarget(name: "MatchingTests", dependencies: ["Matching", "SpotterModels", "ESPNClient"]),
     ],
     swiftLanguageModes: [.v6]
 )
