@@ -5,13 +5,19 @@ struct HeroGameCard: View {
     let game: Game
     let isFavorite: Bool
 
+    @Environment(MatchStore.self) private var matchStore
+    @Environment(SourcesStore.self) private var sourcesStore
+
     var body: some View {
         NavigationLink(value: GameRoute.game(id: game.id)) {
             VStack(spacing: 14) {
                 HStack {
-                    Text(metaText)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.85))
+                    HStack(spacing: 4) {
+                        Text(metaText)
+                        StreamCountLabel(game: game, style: .hero)
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.85))
                     if isFavorite {
                         Image(systemName: "star.fill")
                             .font(.caption)
@@ -43,7 +49,12 @@ struct HeroGameCard: View {
         .buttonStyle(.plain)
         .gameContextMenu(for: game)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(game.accessibilitySummary + (isFavorite ? ", favorite team" : ""))
+        .accessibilityLabel(game.accessibilitySummary + (isFavorite ? ", favorite team" : "") + streamsSuffix)
+    }
+
+    private var streamsSuffix: String {
+        StreamCountLabel.visibleCount(for: game, matchStore: matchStore, sourcesStore: sourcesStore)
+            .flatMap { StreamCountLabel.text(count: $0) }.map { ", \($0)" } ?? ""
     }
 
     private var metaText: String {

@@ -4,6 +4,9 @@ import SpotterModels
 struct CompactGameCard: View {
     let game: Game
 
+    @Environment(MatchStore.self) private var matchStore
+    @Environment(SourcesStore.self) private var sourcesStore
+
     var body: some View {
         NavigationLink(value: GameRoute.game(id: game.id)) {
             VStack(alignment: .leading, spacing: 8) {
@@ -13,6 +16,9 @@ struct CompactGameCard: View {
                     Text(footerText)
                         .foregroundStyle(game.isLive ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
                     Spacer(minLength: 4)
+                    StreamCountLabel(game: game, style: .compact)
+                        .foregroundStyle(.secondary)
+                        .labelStyle(.titleAndIcon)
                     if let broadcast = game.primaryBroadcastName {
                         Text(broadcast).foregroundStyle(.secondary)
                     }
@@ -27,7 +33,12 @@ struct CompactGameCard: View {
         .buttonStyle(.plain)
         .gameContextMenu(for: game)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(game.accessibilitySummary)
+        .accessibilityLabel(game.accessibilitySummary + streamsSuffix)
+    }
+
+    private var streamsSuffix: String {
+        StreamCountLabel.visibleCount(for: game, matchStore: matchStore, sourcesStore: sourcesStore)
+            .flatMap { StreamCountLabel.text(count: $0) }.map { ", \($0)" } ?? ""
     }
 
     private var footerText: String {
