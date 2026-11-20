@@ -132,6 +132,7 @@ struct ChannelLogoCacheTests {
     }
 }
 
+@MainActor
 struct ChannelLogoViewTests {
     private let a = URL(string: "https://example.com/a.png")!
     private let b = URL(string: "https://example.com/b.png")!
