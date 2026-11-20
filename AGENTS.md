@@ -16,11 +16,13 @@ A free, open-source iPhone/iPad app (tvOS later) that lists sports games on **to
 |---|---|---|
 | 1 Foundation + Schedule | `docs/superpowers/plans/2026-11-17-phase-1-foundation-schedule.md` | Done |
 | 2 IPTV Sources | `docs/superpowers/plans/2026-11-18-phase-2-iptv-sources.md` | Done |
-| 3 Matching + Game page | `docs/superpowers/plans/2026-11-19-phase-3-matching-game-page.md` | Done (pending phase review) |
+| 3 Matching + Game page | `docs/superpowers/plans/2026-11-19-phase-3-matching-game-page.md` | Done |
 | 4 Playback + Multiview | to be written at start of phase | Next |
 | 5 Search, Settings, About | to be written at start of phase | — |
 | 6 Hardening + release readiness | to be written at start of phase | — |
 | 7 tvOS | needs its own design pass | — |
+
+**Next up (before Phase 4):** playlist loading progress — approved design `docs/superpowers/specs/2026-11-20-playlist-progress-design.md` (own worktree and plan). Carry into its plan: `SpotterNetworkingTests/HangingProtocol.stopped` is read/written without synchronization (test-only race).
 
 Update this table (and the plan checkboxes) as tasks land. Record notable decisions and gotchas in **Decision log** / **Gotchas** below in the same commit that introduces them.
 

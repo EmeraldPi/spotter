@@ -754,5 +754,5 @@ Load the `swiftui-layout-components`, `swiftui-liquid-glass`, `ios-accessibility
   - **Decision log:** dated entries for the network-key scheme (alias keys plus `name:<normalized>`), the per-source guide keying, scoring constants, the 7-day exclusion pruning and the 5-minute rematch tick.
   - **Gotchas:** `ChannelNameNormalizer` drops `+` (use `NetworkNormalizer` for networks); the Name matcher uses raw names (brackets carry teams); the `-SpotterDemoContent` / `-SpotterOpenGame` / `-SpotterInitialStreamKind` arguments.
   - **Plan:** tick the plan's checkboxes, leaving Step 4 here unticked.
-- [ ] **Step 4:** Whole-phase review (controller).
+- [x] **Step 4:** Whole-phase review (controller).
 - [x] **Step 5: Commit** `docs: mark phase 3 complete`
