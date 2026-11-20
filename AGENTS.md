@@ -16,7 +16,7 @@ A free, open-source iPhone/iPad app (tvOS later) that lists sports games on **to
 |---|---|---|
 | 1 Foundation + Schedule | `docs/superpowers/plans/2026-11-17-phase-1-foundation-schedule.md` | Done |
 | 2 IPTV Sources | `docs/superpowers/plans/2026-11-18-phase-2-iptv-sources.md` | Done |
-| 3 Matching + Game page | to be written at start of phase | Next |
+| 3 Matching + Game page | `docs/superpowers/plans/2026-11-19-phase-3-matching-game-page.md` | Planned (awaiting owner approval) |
 | 4 Playback + Multiview | to be written at start of phase | — |
 | 5 Search, Settings, About | to be written at start of phase | — |
 | 6 Hardening + release readiness | to be written at start of phase | — |
@@ -103,6 +103,7 @@ Relevant skills for this project: `swiftui-patterns`, `swiftui-liquid-glass`, `s
 - 2026-11-19 — M3U playlists are streamed (`HTTPDataLoading.bytes(for:)` → `M3UParser.parse(bytes:)`) and never touch disk; only guides (no credentials) use the work directory, which `SourceLoader.init` sweeps. The guide cache is encrypted (`guide.bin`; a legacy plaintext `guide.json` is deleted). Deleting a source records it in `sources.json` `pendingDeletions` until secrets/cache cleanup succeeds; `start()` retries. `ChannelLoad.guideURLs` holds only provider-discovered guide URLs; the user's override is applied at fetch time. VOD groups skipped (normalized group equals/starts with: vod, movie(s), film(s), series, tv series, tv shows, box set(s)).
 - 2026-11-19 — Guide window is [now−6h, start of the day after tomorrow). Refresh policy: channels 24 h, guides 4 h.
 - 2026-11-19 — Source order = priority (owner choice).
+- 2026-11-19 — Phase 3 matching (owner choices): an undated event channel ("PPV 3: Lakers @ Celtics") goes only to the earliest non-final game of that team pair; local affiliates of ABC/CBS/NBC/FOX/CW match with a number or a place after the network name ("ABC New York", "ABC 7 New York"), never sub-brands ("FOX News", "CBS Sports").
 - 2026-11-19 — Plain HTTP is allowed app-wide via a partial `Spotter/Info.plist` (ATS exception); TLS is never weakened and self-signed HTTPS is unsupported. gzip uses system zlib.
 
 ## Gotchas
