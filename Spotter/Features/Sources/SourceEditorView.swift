@@ -18,7 +18,6 @@ struct SourceEditorView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Name", text: $model.draft.name, prompt: Text(model.defaultName))
                     if !model.isEditing {
                         SourceKindPicker(kind: $model.draft.kind)
                     }
@@ -31,6 +30,11 @@ struct SourceEditorView: View {
                             username: $model.draft.xtreamUsername,
                             password: $model.draft.xtreamPassword,
                             isEditing: model.isEditing)
+                    }
+                    LabeledContent("Name") {
+                        TextField("Name", text: $model.draft.name, prompt: Text(model.defaultName))
+                            .multilineTextAlignment(.trailing)
+                            .accessibilityLabel("Name, optional")
                     }
                 } footer: {
                     VStack(alignment: .leading, spacing: 6) {
