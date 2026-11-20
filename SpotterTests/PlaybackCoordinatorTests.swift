@@ -478,4 +478,21 @@ import Testing
         #expect(env.runtime.calls.isEmpty)
         #expect(!env.coordinator.requestedChannelIDs.contains(F.id("m1")))
     }
+
+    @Test func omissionEvidenceSurvivesALaterNonCompleteSnapshot() async {
+        let env = PlaybackEnv(requiresValidation: true)
+        env.ready()
+        env.context(.multiview)
+        let add = Task { await env.coordinator.addToMultiview(F.request("m1")) }
+        await settle()
+        // Both snapshots land synchronously, before the waiter can run.
+        env.coordinator.reconcileChannels(F.lookup(["other"]), completeSources: [F.sourceA])
+        env.coordinator.reconcileChannels([:], completeSources: [])
+        await add.value
+        await settle()
+        #expect(env.coordinator.problem == .sourceUnavailable)
+        #expect(env.coordinator.multiview.tiles.isEmpty)
+        #expect(env.runtime.calls.isEmpty)
+        #expect(!env.coordinator.requestedChannelIDs.contains(F.id("m1")))
+    }
 }

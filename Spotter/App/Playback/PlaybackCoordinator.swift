@@ -59,8 +59,9 @@ final class PlaybackCoordinator {
     private var inFlight: [UUID: PlaybackRequest] = [:]
     /// Channels found in a validated snapshot. Nothing starts before its channel is in here (when required).
     @ObservationIgnored private var validated: [ChannelID: SourceID] = [:]
-    @ObservationIgnored private var snapshotCount = 0
-    @ObservationIgnored private var lastCompleteSources: Set<SourceID> = []
+    /// Transfers whose channel a complete snapshot definitively omitted. Decided at reconcile time, so a later
+    /// (e.g. non-complete) snapshot cannot erase the evidence before the waiter runs.
+    @ObservationIgnored private var rejectedTransfers: Set<UUID> = []
     @ObservationIgnored private let requiresValidation: Bool
     @ObservationIgnored private var validationWaiters: [CheckedContinuation<Void, Never>] = []
     /// A persistent audio failure rests here until a new trigger; no automatic re-attempt.
@@ -359,6 +360,7 @@ final class PlaybackCoordinator {
         defer {
             reservations -= 1
             inFlight[token] = nil
+            rejectedTransfers.remove(token)
             syncEngines()
         }
         func isCurrent() -> Bool {
@@ -367,14 +369,10 @@ final class PlaybackCoordinator {
         }
         // The incoming channel must be in a validated snapshot before audio activates or anything loads.
         let incoming = request.queue.current.channel
-        let startedAt = snapshotCount
         while requiresValidation, validated[incoming.id] == nil {
             await withCheckedContinuation { validationWaiters.append($0) }
             guard isCurrent() else { return false }
-            // Definitive absence from a snapshot that arrived while waiting rejects the request.
-            if snapshotCount > startedAt, validated[incoming.id] == nil, lastCompleteSources.contains(incoming.sourceID),
-                lastLookup[incoming.id] == nil
-            {
+            if rejectedTransfers.contains(token) {
                 problem = .sourceUnavailable
                 return false
             }
@@ -458,11 +456,16 @@ final class PlaybackCoordinator {
     /// nonempty snapshot; only they can prove removal.
     func reconcileChannels(_ channelsByID: [ChannelID: Channel], completeSources: Set<SourceID>) {
         lastLookup = channelsByID
-        snapshotCount += 1
-        lastCompleteSources = completeSources
         // A channel definitively absent from a complete snapshot loses its validated status.
         validated = validated.filter { channelsByID[$0.key] != nil || !completeSources.contains($0.value) }
         for (id, channel) in channelsByID { validated[id] = channel.sourceID }
+        // Definitive absence rejects each waiting transfer now, not when its waiter next runs.
+        for (token, request) in inFlight {
+            let channel = request.queue.current.channel
+            if channelsByID[channel.id] == nil, completeSources.contains(channel.sourceID) {
+                rejectedTransfers.insert(token)
+            }
+        }
         if requiresValidation { multiview.setValidatedChannels(Set(validated.keys)) }
         resumeValidationWaiters()
         let enabled = enabledSources ?? completeSources
