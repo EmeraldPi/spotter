@@ -15,6 +15,7 @@
 		5A000000000000000000002D /* IPTVKit in Frameworks */ = {isa = PBXBuildFile; productRef = 5A000000000000000000002B /* IPTVKit */; };
 		5A000000000000000000002E /* SpotterNetworking in Frameworks */ = {isa = PBXBuildFile; productRef = 5A000000000000000000002C /* SpotterNetworking */; };
 		5A000000000000000000002F /* Matching in Frameworks */ = {isa = PBXBuildFile; productRef = 5A0000000000000000000030 /* Matching */; };
+		5A0000000000000000000031 /* Playback in Frameworks */ = {isa = PBXBuildFile; productRef = 5A0000000000000000000032 /* Playback */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -79,6 +80,7 @@
 				5A000000000000000000002D /* IPTVKit in Frameworks */,
 				5A000000000000000000002E /* SpotterNetworking in Frameworks */,
 				5A000000000000000000002F /* Matching in Frameworks */,
+				5A0000000000000000000031 /* Playback in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -138,6 +140,7 @@
 				5A000000000000000000002B /* IPTVKit */,
 				5A000000000000000000002C /* SpotterNetworking */,
 				5A0000000000000000000030 /* Matching */,
+				5A0000000000000000000032 /* Playback */,
 			);
 			productName = Spotter;
 			productReference = 5A0000000000000000000003 /* Spotter.app */;
@@ -461,6 +464,10 @@
 		5A0000000000000000000030 /* Matching */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = Matching;
+		};
+		5A0000000000000000000032 /* Playback */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = Playback;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
