@@ -13,7 +13,7 @@ import SpotterModels
 
     @Test func collegeNeedsSchoolNotMascot() {
         let montana = competitor(
-            "Montana State Bobcats", shortName: "Montana St", abbreviation: "MTST", location: "Montana St",
+            "Montana State Bobcats", shortName: "Montana St", abbreviation: "MTST", location: "Montana State",
             league: Fixture.mcbb)
         let gonzaga = competitor(
             "Gonzaga Bulldogs", shortName: "Gonzaga", abbreviation: "GONZ", location: "Gonzaga", league: Fixture.mcbb)
@@ -64,6 +64,7 @@ import SpotterModels
         let city = competitor("Manchester City", shortName: "Man City", abbreviation: "MCI", location: "Manchester", league: Fixture.epl)
         let utd = competitor("Manchester United", shortName: "Man United", abbreviation: "MAN", location: "Manchester", league: Fixture.epl)
         #expect(run("Man City v Man United", away: city, home: utd, league: Fixture.epl) == .named)
+        #expect(run("City vs United", away: city, home: utd, league: Fixture.epl) == nil)
     }
 
     @Test func overlappingSpansDoNotCountTwice() {

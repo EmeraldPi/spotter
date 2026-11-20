@@ -3,21 +3,29 @@ import Foundation
 public enum MatchText {
     /// Folds diacritics and case, maps "&" → "and" and "+" → "plus", splits on anything that isn't a letter or digit.
     public static func tokens(_ text: String) -> [String] {
-        let folded = text
-            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
-            .replacing("&", with: " and ")
-            .replacing("+", with: " plus ")
+        let folded = text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
         var result: [String] = []
-        var current = ""
-        for character in folded {
-            if character.isLetter || character.isNumber {
-                current.append(character)
-            } else if !current.isEmpty {
-                result.append(current)
-                current = ""
+        var current = String.UnicodeScalarView()
+        func flush() {
+            if !current.isEmpty {
+                result.append(String(current))
+                current = String.UnicodeScalarView()
             }
         }
-        if !current.isEmpty { result.append(current) }
+        for scalar in folded.unicodeScalars {
+            if scalar.properties.isAlphabetic || scalar.properties.numericType != nil {
+                current.append(scalar)
+            } else if scalar == "&" {
+                flush()
+                result.append("and")
+            } else if scalar == "+" {
+                flush()
+                result.append("plus")
+            } else {
+                flush()
+            }
+        }
+        flush()
         return result
     }
 

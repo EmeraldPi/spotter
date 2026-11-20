@@ -33,11 +33,9 @@ public struct TeamPhrases: Sendable, Hashable {
                 runs.append(short)
             }
             let mascot = !location.isEmpty && display.starts(with: location) ? Array(display.dropFirst(location.count)) : []
-            if short != location {
-                let isMascotOnly = short == mascot || !display.starts(with: short)
-                if !(isCollege && isMascotOnly) { runs.append(short) }
-            }
-            if !isCollege { runs.append(mascot) }
+            let dropsMascot = isCollege || league.sport == .soccer
+            if short != location, !(dropsMascot && !mascot.isEmpty && short == mascot) { runs.append(short) }
+            if !dropsMascot { runs.append(mascot) }
         }
         var seen = Set<[String]>()
         phrases = runs.filter { !$0.isEmpty && seen.insert($0).inserted }
