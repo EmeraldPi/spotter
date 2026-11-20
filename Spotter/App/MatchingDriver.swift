@@ -6,10 +6,11 @@ struct MatchingDriver: ViewModifier {
     @Environment(ScheduleStore.self) private var scheduleStore
     @Environment(SourcesStore.self) private var sourcesStore
     @Environment(MatchStore.self) private var matchStore
+    var isEnabled = true
 
     func body(content: Content) -> some View {
         content.task(id: trigger) {
-            guard trigger.ready else { return }
+            guard isEnabled, trigger.ready else { return }
             while !Task.isCancelled {
                 await matchStore.update(
                     games: scheduleStore.games, contentRevision: sourcesStore.contentRevision,

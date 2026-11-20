@@ -2,6 +2,7 @@
 import Foundation
 import ESPNClient
 import IPTVKit
+import Matching
 import SpotterModels
 import Storage
 
@@ -17,12 +18,26 @@ enum PreviewData {
             let offset: TimeInterval = index < 8 ? Double(index) * 2400 + 3600 * 14 : 86400 + 3600 * 15 + Double(index) * 1800
             result.append(game.rescheduled(to: base.addingTimeInterval(offset)))
         }
+        if let first = result.first {
+            // The live demo game is on national TV so it has broadcast matches.
+            result[0] = first.rescheduled(to: first.startDate, broadcasts: demoBroadcasts + first.broadcasts)
+        }
         if result.count > 1 {
-            result[0] = result[0].rescheduled(to: .now.addingTimeInterval(-3600), live: (88, 82, "Q3 4:12", "4:12 - 3rd Quarter"))
+            result[0] = result[0].rescheduled(
+                to: .now.addingTimeInterval(-3600), live: (88, 82, "Q3 4:12", "4:12 - 3rd Quarter"),
+                broadcasts: result[0].broadcasts)
             result[6 % result.count] = result[6 % result.count].rescheduled(to: .now.addingTimeInterval(-3000), live: (1, 1, "62'", "62' - 2nd Half"))
         }
         return result
     }()
+
+    private static let demoBroadcasts = [
+        Broadcast(name: "ESPN", shortName: "ESPN", callLetters: "ESPN", slug: "espn", medium: .tv, isNational: true, priority: 1),
+        Broadcast(name: "ABC", shortName: "ABC", callLetters: "ABC", slug: "abc", medium: .tv, isNational: true, priority: 2),
+        Broadcast(
+            name: "FanDuel Sports Ohio", shortName: "FanDuel Ohio", callLetters: nil, slug: nil, medium: .tv,
+            isNational: false, priority: 3),
+    ]
 
     static var liveGame: Game { games[0] }
     static var scheduledGame: Game { games.first { $0.status.state == .scheduled } ?? games[1] }
@@ -46,6 +61,78 @@ enum PreviewData {
         let store = SourcesStore(library: library, loading: PreviewSourceLoading())
         store.seedForPreview(sources: sources, statuses: statuses, refreshing: refreshing)
         return store
+    }
+
+    // MARK: Demo matches
+
+    static let demoSourceA = Source(
+        id: .new(), name: "Home Xtream", kind: .xtream, xtreamServer: URL(string: "http://demo.invalid:8080"),
+        xtreamUsername: "demo", addedAt: .now)
+    static let demoSourceB = Source(id: .new(), name: "Sports Playlist", kind: .m3u, addedAt: .now)
+
+    /// Channels and guide data that genuinely match `liveGame` (and nothing else).
+    static let demoContent: [SourceContent] = {
+        let start = liveGame.startDate
+        func channel(_ source: Source, _ name: String, group: String?, guide: String? = nil) -> Channel {
+            Channel(
+                id: ChannelID(sourceID: source.id, key: name), sourceID: source.id, name: name,
+                normalizedName: ChannelNameNormalizer.normalize(name), group: group,
+                quality: ChannelNameNormalizer.quality(of: name), isBackup: ChannelNameNormalizer.isBackup(name),
+                streamURL: URL(string: "http://demo.invalid/live/\(name.replacing(" ", with: "-"))")!, guideChannelID: guide)
+        }
+        let a = [
+            channel(demoSourceA, "ESPN FHD", group: "US Sports", guide: "espn.us"),
+            channel(demoSourceA, "ESPN HD", group: "US Sports", guide: "espn.us"),
+            channel(demoSourceA, "ESPN HD Backup", group: "US Sports"),
+            channel(demoSourceA, "ABC HD", group: "US Entertainment"),
+            channel(demoSourceA, "FanDuel Sports Ohio HD", group: "Regional Sports"),
+            channel(demoSourceA, "NBA League Pass 3: Grizzlies vs Cavaliers HD", group: "NBA League Pass", guide: "nba3"),
+        ]
+        let b = [
+            channel(demoSourceB, "ESPN", group: "Sports"),
+            channel(demoSourceB, "ABC 5 Cleveland", group: "Local"),
+            channel(demoSourceB, "Sports 7 4K", group: " ", guide: "sports7"),
+            channel(demoSourceB, "PPV 3: Memphis Grizzlies @ Cleveland Cavaliers", group: "PPV Events"),
+        ]
+        let programmes = [
+            Programme(
+                guideChannelID: "espn.us", start: start, stop: start.addingTimeInterval(3 * 3600),
+                title: "NBA Basketball: Memphis Grizzlies at Cleveland Cavaliers"),
+            Programme(
+                guideChannelID: "nba3", start: start, stop: start.addingTimeInterval(3 * 3600),
+                title: "Grizzlies at Cavaliers"),
+            Programme(
+                guideChannelID: "sports7", start: start.addingTimeInterval(-600), stop: start.addingTimeInterval(3 * 3600),
+                title: "NBA Tonight: Grizzlies @ Cavaliers"),
+        ]
+        return [
+            SourceContent(
+                sourceID: demoSourceA.id, sourceName: demoSourceA.name, order: 0, channels: a,
+                guideChannelIDs: ["espn.us", "nba3"], programmes: programmes.filter { $0.guideChannelID != "sports7" }),
+            SourceContent(
+                sourceID: demoSourceB.id, sourceName: demoSourceB.name, order: 1, channels: b,
+                guideChannelIDs: ["sports7"], programmes: programmes.filter { $0.guideChannelID == "sports7" }),
+        ]
+    }()
+
+    /// Real matcher output for every preview game.
+    static let matchResults: [String: GameMatches] = MatchEngine.match(
+        games, index: MatchIndex(sources: demoContent, revision: 0), overrides: MatchOverrides(), now: .now)
+
+    /// A demo game none of the demo channels show.
+    static var noMatchGame: Game { games.first { matchResults[$0.id]?.streamCount == 0 && !$0.isLive } ?? games[1] }
+
+    @MainActor static func matchStore(results: [String: GameMatches]? = nil) -> MatchStore {
+        MatchStore(previewResults: results ?? matchResults)
+    }
+
+    @MainActor static func demoSourcesStore() -> SourcesStore {
+        sourcesStore(
+            sources: [demoSourceA, demoSourceB],
+            statuses: [
+                demoSourceA.id: SourceStatus(channelCount: demoContent[0].channels.count, channelsRefreshedAt: .now),
+                demoSourceB.id: SourceStatus(channelCount: demoContent[1].channels.count, channelsRefreshedAt: .now),
+            ], refreshing: [])
     }
 
     /// Several sources: healthy Xtream, M3U with a guide problem, one refreshing, one off, one failing.
@@ -85,7 +172,7 @@ enum PreviewData {
 }
 
 private extension Game {
-    func rescheduled(to date: Date, live: (Int, Int, String, String)? = nil) -> Game {
+    func rescheduled(to date: Date, live: (Int, Int, String, String)? = nil, broadcasts: [Broadcast]? = nil) -> Game {
         let status = live.map { GameStatus(state: .live, shortDetail: $0.2, detail: $0.3) }
             ?? GameStatus(state: .scheduled, shortDetail: "", detail: "")
         func scored(_ c: Competitor, _ score: Int?) -> Competitor {
@@ -96,7 +183,7 @@ private extension Game {
         }
         return Game(
             id: id, league: league, startDate: date, name: name, shortName: shortName, status: status,
-            away: scored(away, live?.0), home: scored(home, live?.1), broadcasts: broadcasts)
+            away: scored(away, live?.0), home: scored(home, live?.1), broadcasts: broadcasts ?? self.broadcasts)
     }
 }
 

@@ -8,9 +8,11 @@ struct GamesView: View {
 
     @State private var day: ScheduleDay
     @State private var filter = FeedFilter()
+    @State private var path: [GameRoute]
 
     init(initialDay: ScheduleDay? = nil) {
         _day = State(initialValue: initialDay ?? InitialDayArgument.value ?? .today)
+        _path = State(initialValue: InitialGameArgument.value.map { [.game(id: $0)] } ?? [])
     }
 
     var body: some View {
@@ -19,7 +21,7 @@ struct GamesView: View {
             preferences: preferencesStore.preferences, now: .now, calendar: .current)
         let hasLive = feed.featured.contains(where: \.isLive) || feed.rows.contains { $0.games.contains(where: \.isLive) }
 
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 20) {
                     FilterChipRow(filter: $filter, availableSports: feed.availableSports)
@@ -80,6 +82,7 @@ struct GamesView: View {
         .environment(PreviewData.scheduleStore())
         .environment(PreviewData.preferencesStore(PreviewData.preferences))
         .environment(PreviewData.sourcesStore())
+        .environment(PreviewData.matchStore())
         .preferredColorScheme(.dark)
 }
 
@@ -88,6 +91,7 @@ struct GamesView: View {
         .environment(PreviewData.scheduleStore())
         .environment(PreviewData.preferencesStore(PreviewData.preferences))
         .environment(PreviewData.sourcesStore())
+        .environment(PreviewData.matchStore())
         .preferredColorScheme(.dark)
 }
 
@@ -96,6 +100,7 @@ struct GamesView: View {
         .environment(ScheduleStore(previewGames: []))
         .environment(PreviewData.preferencesStore())
         .environment(PreviewData.sourcesStore())
+        .environment(PreviewData.matchStore())
         .preferredColorScheme(.dark)
 }
 #endif

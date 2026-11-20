@@ -27,5 +27,9 @@ struct RootTabView: View {
         .tabViewSearchActivation(.searchTabSelection)
         .tabBarMinimizeBehavior(.onScrollDown)
         .environment(\.openTab, OpenTabAction { selection = $0 })
+        .environment(\.openSearch, OpenSearchAction { query in
+            searchQuery = query
+            selection = .search
+        })
     }
 }
