@@ -19,8 +19,9 @@ struct ESPNCompetitorFields {
 
 /// Applies the mapping rules common to both ESPN endpoints.
 enum ESPNGameBuilder {
-    /// Merges rows sharing one event id (UFC and tennis list one row per bout/match): the earliest row's start
-    /// date, and the last row's competitors, names and status (the main event). Order of first appearance is kept.
+    /// Merges rows sharing one game id (UFC lists one row per bout): the earliest row's start date, and the last
+    /// row's competitors, names and status (the main event). Order of first appearance is kept. Tennis matches
+    /// already have distinct ids (`eventID~competitionID`) so they never merge.
     static func mergeDuplicates(_ games: [Game]) -> [Game] {
         var order: [String] = []
         var groups: [String: [Game]] = [:]

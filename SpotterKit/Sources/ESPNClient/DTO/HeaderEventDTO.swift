@@ -1,5 +1,6 @@
 struct HeaderEventDTO: Decodable {
     let id: FlexibleString?
+    let competitionId: FlexibleString?
     let date: String?
     let name: String?
     let shortName: String?

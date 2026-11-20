@@ -80,6 +80,68 @@ import Testing
         #expect(game.startDate == ESPNDateParser.parse("2026-11-21T15:00:00Z"))
     }
 
+    private static func row(
+        id: String, competition: String?, date: String, away: String, home: String
+    ) -> String {
+        let comp = competition.map { #""competitionId":"\#($0)","# } ?? ""
+        return """
+            {"id":"\(id)",\(comp)"date":"\(date)","name":"\(away) vs \(home)","status":"pre","competitors":[
+            {"id":"\(away.hashValue & 0xFFFF)","homeAway":"away","name":"\(away)","displayName":"\(away)"},
+            {"id":"\(home.hashValue & 0xFFFF)","homeAway":"home","name":"\(home)","displayName":"\(home)"}]}
+            """
+    }
+
+    private static func decode(sport: String, league: String, rows: [String]) throws -> [Game] {
+        let json = """
+            {"sports":[{"slug":"\(sport)","leagues":[{"slug":"\(league)","name":"L","abbreviation":"L","events":[
+            \(rows.joined(separator: ","))]}]}]}
+            """
+        return try ESPNHeaderDecoder.decode(Data(json.utf8))
+    }
+
+    @Test func tennisMatchesSharingAnEventIdStaySeparate() throws {
+        let games = try Self.decode(
+            sport: "tennis", league: "atp",
+            rows: [
+                Self.row(id: "339-2026", competition: "187521", date: "2026-11-20T10:40:00Z", away: "Aa", home: "Bb"),
+                Self.row(id: "339-2026", competition: "187522", date: "2026-11-20T13:10:00Z", away: "Cc", home: "Dd"),
+                Self.row(id: "339-2026", competition: "187523", date: "2026-11-20T17:00:00Z", away: "Ee", home: "Ff"),
+                Self.row(id: "339-2026", competition: "187513", date: "2026-11-20T19:30:00Z", away: "Tiafoe", home: "Medvedev"),
+            ])
+        #expect(games.map(\.id) == ["339-2026~187521", "339-2026~187522", "339-2026~187523", "339-2026~187513"])
+        #expect(games.map(\.startDate) == [
+            "2026-11-20T10:40:00Z", "2026-11-20T13:10:00Z", "2026-11-20T17:00:00Z", "2026-11-20T19:30:00Z",
+        ].compactMap(ESPNDateParser.parse))
+        let last = try #require(games.last)
+        #expect(last.away.displayName == "Tiafoe")
+        #expect(last.home.displayName == "Medvedev")
+        #expect(games[0].away.displayName == "Aa")
+    }
+
+    @Test func mmaCardStillMerges() throws {
+        let games = try Self.decode(
+            sport: "mma", league: "ufc",
+            rows: [
+                Self.row(id: "600", competition: "1", date: "2026-11-21T15:00:00Z", away: "Pa", home: "Pb"),
+                Self.row(id: "600", competition: "2", date: "2026-11-22T01:00:00Z", away: "Main1", home: "Main2"),
+            ])
+        #expect(games.count == 1)
+        let game = try #require(games.first)
+        #expect(game.id == "600")
+        #expect(game.startDate == ESPNDateParser.parse("2026-11-21T15:00:00Z"))
+        #expect(game.home.displayName == "Main2")
+    }
+
+    @Test func tennisRowWithoutCompetitionIdFallsBackToEventId() throws {
+        let games = try Self.decode(
+            sport: "tennis", league: "atp",
+            rows: [
+                Self.row(id: "339-2026", competition: nil, date: "2026-11-20T10:40:00Z", away: "Aa", home: "Bb"),
+                Self.row(id: "339-2026", competition: "187513", date: "2026-11-20T19:30:00Z", away: "Cc", home: "Dd"),
+            ])
+        #expect(games.map(\.id) == ["339-2026", "339-2026~187513"])
+    }
+
     @Test func malformedEventDoesNotDropNeighbours() throws {
         let good = #"[{"id":"1","homeAway":"away","name":"A"},{"id":"2","homeAway":"home","name":"B"}]"#
         func event(_ id: String, extra: String = "") -> String {

@@ -33,8 +33,15 @@ public enum ESPNHeaderDecoder {
         }
         let type = event.fullStatus?.type
         let broadcasts = (event.broadcasts?.elements ?? []).compactMap(makeBroadcast)
+        var gameID = event.id?.value
+        // Tennis: ESPN reuses one event id for every match of a tournament day; each row is its own match.
+        if league.sport == .tennis, let base = ESPNGameBuilder.nonEmpty(gameID),
+            let competition = ESPNGameBuilder.nonEmpty(event.competitionId?.value)
+        {
+            gameID = "\(base)~\(competition)"
+        }
         return ESPNGameBuilder.makeGame(
-            id: event.id?.value, league: league, date: event.date, name: event.name, shortName: event.shortName,
+            id: gameID, league: league, date: event.date, name: event.name, shortName: event.shortName,
             state: type?.state ?? event.status,
             shortDetail: type?.shortDetail ?? event.summary, detail: type?.detail ?? event.summary,
             competitors: competitors, broadcasts: broadcasts)
