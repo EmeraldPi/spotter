@@ -50,4 +50,18 @@ import Testing
         let entry = #"{"num":1,"name":"ESPN {HD}","stream_type":"live","stream_id":"7","stream_icon":"","epg_channel_id":null,"category_id":"1"}"#
         #expect(count("[\(entry),\(entry)]") == 2)
     }
+
+    @Test func everySplitPositionOfAHardFixture() {
+        let text = #"[{"a":"quote \" brace { bracket [ é","b":"back\\"},{"n":{"x":[{"y":"}]"}],"z":[1,[2,{"k":"]}"}]]},"s":"日本語 {"},{"e":"é\\\"é"}]"#
+        let bytes = Array(text.utf8)
+        var whole = XtreamJSONCounter()
+        whole.feed(Data(bytes))
+        #expect(whole.objects == 3)
+        for index in 0...bytes.count {
+            var counter = XtreamJSONCounter()
+            counter.feed(Data(bytes[..<index]))
+            counter.feed(Data(bytes[index...]))
+            #expect(counter.objects == 3)
+        }
+    }
 }

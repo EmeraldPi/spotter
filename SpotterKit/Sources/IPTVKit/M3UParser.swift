@@ -31,12 +31,26 @@ public enum M3UParser {
 
     /// Parses a streamed body without it ever touching disk or becoming one big string.
     /// Errors thrown by the stream propagate unchanged. `progress` gets a throttled `.downloading` update per chunk
-    /// and a final one whose count is the number of channels returned.
-    @concurrent
+    /// and a final one whose count is the number of channels returned. On every early exit (cancellation, stream
+    /// error, not a playlist) the stream's transfer is cancelled.
+    ///
+    /// - Parameter progress: Called on the loading task between reads; must return quickly (hand the value off,
+    ///   don't do work) — a slow callback slows the download.
     public static func parse(
         bytes: HTTPByteStream, sourceID: SourceID, expectedBytes: Int64? = nil,
-        progress: (@Sendable (LoadProgress) -> Void)? = nil, progressInterval: Duration = .milliseconds(100)
+        progress: (@Sendable (LoadProgress) -> Void)? = nil
     ) async throws -> M3UPlaylist {
+        try await parse(bytes: bytes, sourceID: sourceID, expectedBytes: expectedBytes, progress: progress, progressInterval: .milliseconds(100))
+    }
+
+    /// Test seam: `progressInterval` is not public; callers always get the 100 ms limit.
+    @concurrent
+    static func parse(
+        bytes: HTTPByteStream, sourceID: SourceID, expectedBytes: Int64?,
+        progress: (@Sendable (LoadProgress) -> Void)?, progressInterval: Duration
+    ) async throws -> M3UPlaylist {
+        var succeeded = false
+        defer { if !succeeded { bytes.cancel() } }
         var splitter = M3ULineSplitter(sourceID: sourceID)
         var throttle = ProgressThrottle(minimumInterval: progressInterval)
         let startedAt = ContinuousClock.now
@@ -51,6 +65,7 @@ public enum M3UParser {
         }
         let playlist = try splitter.finish()
         progress?(LoadProgress(phase: .downloading, kind: .m3u, channels: playlist.channels.count, bytesReceived: received, bytesExpected: expectedBytes, startedAt: startedAt))
+        succeeded = true
         return playlist
     }
 }

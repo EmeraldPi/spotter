@@ -321,4 +321,22 @@ import SpotterNetworking
         let urls = await loader.requested.map(\.absoluteString)
         #expect(urls.filter { $0.contains("get_live_streams") }.count == 1)
     }
+
+    @Test func xtreamRetryCancelsFirstStream() async throws {
+        let good = try fixture("xtream-live-streams")
+        let loader = CancelRecordingLoader([("get_live_streams", [.init(chunks: [Self.throttled]), .init(chunks: [good])])])
+        let client = XtreamClient(loader: loader, retryDelay: .zero, progressInterval: .zero)
+        let channels = try await client.liveChannels(credentials, sourceID: sourceID, account: XtreamAccount())
+        #expect(channels.count == 3)
+        #expect(loader.cancelCount == 1)  // the abandoned first reply
+    }
+
+    @Test func xtreamSecondBadReplyCancelsBothStreams() async throws {
+        let loader = CancelRecordingLoader([("get_live_streams", [.init(chunks: [Self.throttled]), .init(chunks: [Self.throttled])])])
+        let client = XtreamClient(loader: loader, retryDelay: .zero, progressInterval: .zero)
+        await #expect(throws: SourceProblem.unreachable) {
+            try await client.liveChannels(credentials, sourceID: sourceID, account: XtreamAccount())
+        }
+        #expect(loader.cancelCount == 2)
+    }
 }

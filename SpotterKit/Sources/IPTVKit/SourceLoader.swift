@@ -22,6 +22,8 @@ public struct SourceLoader: Sendable {
         for name in names { try? fileManager.removeItem(at: directory.appending(path: name)) }
     }
 
+    /// - Parameter progress: Called on the loading task between reads; must return quickly (hand the value off,
+    ///   don't do work) — a slow callback slows the download.
     public func loadChannels(
         _ configuration: SourceConfiguration, sourceID: SourceID,
         progress: (@Sendable (LoadProgress) -> Void)? = nil

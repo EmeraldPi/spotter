@@ -273,4 +273,37 @@ import SpotterModels
         #expect(!downloading.isEmpty)
         #expect(downloading.allSatisfy { $0.bytesExpected == 1000 })
     }
+
+    // MARK: - Stream cancellation on early exit
+
+    @Test func m3uCancellationBetweenChunksCancelsStream() async throws {
+        let line = "#EXTINF:-1,Channel\nhttp://tv.example.com/live/u/p/1.ts\n"
+        let chunks = [Data("#EXTM3U\n".utf8)] + (0..<50).map { Data("#EXTINF:-1,C\($0)\nhttp://tv.example.com/live/u/p/\($0).ts\n".utf8) }
+        _ = line
+        let loader = CancelRecordingLoader([("playlist.m3u", [.init(chunks: chunks)])])
+        let sut = SourceLoader(loader: loader, workDirectory: try workDirectory())
+        let configuration = m3uConfig(), sourceID = self.sourceID
+        let task = Task {
+            try await sut.loadChannels(configuration, sourceID: sourceID) { update in
+                // Runs on the loading task, between reads: cancel it once the first chunk was consumed.
+                if update.phase == .downloading { withUnsafeCurrentTask { $0?.cancel() } }
+            }
+        }
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(loader.cancelCount >= 1)
+    }
+
+    @Test func m3uNon2xxCancelsStream() async throws {
+        let loader = CancelRecordingLoader([("playlist.m3u", [.init(chunks: [Data("oops".utf8)], status: 503)])])
+        let sut = SourceLoader(loader: loader, workDirectory: try workDirectory())
+        await #expect(throws: SourceProblem.unreachable) { try await sut.loadChannels(m3uConfig(), sourceID: sourceID) }
+        #expect(loader.cancelCount >= 1)
+    }
+
+    @Test func m3uParseFailureCancelsStream() async throws {
+        let loader = CancelRecordingLoader([("playlist.m3u", [.init(chunks: [Data("<html>no</html>".utf8)])])])
+        let sut = SourceLoader(loader: loader, workDirectory: try workDirectory())
+        await #expect(throws: SourceProblem.notAPlaylist) { try await sut.loadChannels(m3uConfig(), sourceID: sourceID) }
+        #expect(loader.cancelCount >= 1)
+    }
 }

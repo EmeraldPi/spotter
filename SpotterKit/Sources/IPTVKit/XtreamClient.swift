@@ -7,8 +7,13 @@ public struct XtreamClient: Sendable {
     private let retryDelay: Duration
     private let progressInterval: Duration
 
-    /// `retryDelay`: wait before the single retry of a throttled reply. `progressInterval`: minimum gap between progress updates.
-    public init(loader: any HTTPDataLoading, retryDelay: Duration = .seconds(2), progressInterval: Duration = .milliseconds(100)) {
+    /// `retryDelay`: wait before the single retry of a throttled reply. Progress updates are limited to one per 100 ms.
+    public init(loader: any HTTPDataLoading, retryDelay: Duration = .seconds(2)) {
+        self.init(loader: loader, retryDelay: retryDelay, progressInterval: .milliseconds(100))
+    }
+
+    /// Test seam: `progressInterval` is not public.
+    init(loader: any HTTPDataLoading, retryDelay: Duration, progressInterval: Duration) {
         self.loader = loader
         self.retryDelay = retryDelay
         self.progressInterval = progressInterval
@@ -42,6 +47,8 @@ public struct XtreamClient: Sendable {
         )
     }
 
+    /// - Parameter progress: Called on the loading task between reads; must return quickly (hand the value off,
+    ///   don't do work) — a slow callback slows the download.
     @concurrent
     public func liveChannels(
         _ credentials: XtreamCredentials, sourceID: SourceID, account: XtreamAccount,
@@ -72,11 +79,15 @@ public struct XtreamClient: Sendable {
         var attempt = try await fetchStreams(streamsURL, startedAt: startedAt, throttle: &throttle, progress: progress)
         var decoded = try? JSONDecoder().decode([XtreamLiveStreamDTO].self, from: attempt.data)
         if decoded == nil {
+            attempt.stream.cancel()  // abandoned reply: stop its transfer before waiting
             try await Task.sleep(for: retryDelay)
             attempt = try await fetchStreams(streamsURL, startedAt: startedAt, throttle: &throttle, progress: progress)
             decoded = try? JSONDecoder().decode([XtreamLiveStreamDTO].self, from: attempt.data)
         }
-        guard let streams = decoded else { throw Self.nonJSONProblem(attempt.data) }
+        guard let streams = decoded else {
+            attempt.stream.cancel()
+            throw Self.nonJSONProblem(attempt.data)
+        }
         let ext = account.allowedFormats.isEmpty || account.allowedFormats.contains("ts") ? "ts" : "m3u8"
         let base = credentials.server.absoluteString
         let user = Self.encodeSegment(credentials.username)
@@ -133,6 +144,7 @@ public struct XtreamClient: Sendable {
     }
 
     private struct StreamsReply {
+        var stream: HTTPByteStream
         var data: Data
         var objects: Int
         var bytesReceived: Int64
@@ -177,7 +189,7 @@ public struct XtreamClient: Sendable {
             if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
             throw SourceProblem.unreachable
         }
-        return StreamsReply(data: data, objects: counter.objects, bytesReceived: Int64(data.count), bytesExpected: expected)
+        return StreamsReply(stream: stream, data: data, objects: counter.objects, bytesReceived: Int64(data.count), bytesExpected: expected)
     }
 
     /// A 2xx short plain-text body is how panels at their connection cap answer.
