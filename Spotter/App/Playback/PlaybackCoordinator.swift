@@ -22,6 +22,8 @@ final class PlaybackCoordinator {
     var requestedChannelIDs: Set<ChannelID> {
         var ids = multiview.requestedChannelIDs
         if let singlePlayer { ids.formUnion(singlePlayer.requestedChannelIDs) }
+        if let pendingAddition { ids.formUnion(pendingAddition.request.queue.remainingCandidates.map(\.id)) }
+        for request in inFlight.values { ids.formUnion(request.queue.remainingCandidates.map(\.id)) }
         return ids
     }
 
@@ -53,6 +55,14 @@ final class PlaybackCoordinator {
     @ObservationIgnored private var isSyncing = false
     /// Non-zero while a handoff commit runs: session callbacks must not resume the suspended originating player.
     @ObservationIgnored private var commitDepth = 0
+    /// Requests being transferred (token → request), so their channels join the requested-ID lookup.
+    private var inFlight: [UUID: PlaybackRequest] = [:]
+    /// Channels found in a validated snapshot. Nothing starts before its channel is in here (when required).
+    @ObservationIgnored private var validated: Set<ChannelID> = []
+    @ObservationIgnored private let requiresValidation: Bool
+    @ObservationIgnored private var validationWaiters: [CheckedContinuation<Void, Never>] = []
+    /// A persistent audio failure rests here until a new trigger; no automatic re-attempt.
+    @ObservationIgnored private var audioFailed = false
     @ObservationIgnored private var needsSync = false
 
     init(
@@ -60,12 +70,23 @@ final class PlaybackCoordinator {
         multiview: MultiviewSession = MultiviewSession(),
         controllerFactory: @escaping @MainActor (PlaybackRequest) -> PlaybackController = {
             PlaybackController(request: $0)
-        }
+        },
+        requiresValidation: Bool = true
     ) {
+        self.requiresValidation = requiresValidation
         self.runtime = runtime
         self.multiview = multiview
         self.controllerFactory = controllerFactory
         multiview.onDemandChange = { [weak self] in self?.syncEngines() }
+        multiview.onUserIntent = { [weak self] in self?.audioFailed = false }
+        multiview.audioReady = { [weak self] in self?.audioReady ?? true }
+        if requiresValidation { multiview.setValidatedChannels([]) }
+    }
+
+    /// A new explicit trigger after a persistent audio failure: allows one more activation attempt.
+    func retryAudio() {
+        audioFailed = false
+        syncEngines()
     }
 
     /// Starts listening for audio interruptions and route changes. Not called in demo mode or the test host.
@@ -129,13 +150,17 @@ final class PlaybackCoordinator {
     private var wantsPlayback: Bool {
         guard isForegroundEligible else { return false }
         if reservations > 0 { return true }
-        if let single = singlePlayer { return Self.wants(single) }
+        if let single = singlePlayer { return Self.wants(single) && isValidated(single) }
         return selectedTab == .multiview && multiview.hasPlayableVisibleTile
     }
 
     private static func wants(_ controller: PlaybackController) -> Bool {
         controller.wantsToPlay && !controller.isTerminal && controller.status != .failed && controller.status != .ended
             && controller.canStartCurrentCandidate
+    }
+
+    private func isValidated(_ controller: PlaybackController) -> Bool {
+        !requiresValidation || validated.contains(controller.currentCandidate.channel.id)
     }
 
     /// Reconciles engines with the current context and demand. Losses are applied before anything else.
@@ -155,7 +180,7 @@ final class PlaybackCoordinator {
             if let single = singlePlayer {
                 if !isForegroundEligible {
                     if single.isLoaded { single.suspend() }
-                } else if audioReady, !single.isLoaded {
+                } else if audioReady, !single.isLoaded, isValidated(single) {
                     single.resume(role: .primary)
                 }
             }
@@ -168,13 +193,14 @@ final class PlaybackCoordinator {
             generation += 1
             activationTask = nil
             audioReady = false
+            audioFailed = false
             if demandHeld {
                 demandHeld = false
                 runtime.clearDemand()
             }
             return
         }
-        guard !audioReady, activationTask == nil else { return }
+        guard !audioReady, activationTask == nil, !audioFailed else { return }
         demandHeld = true
         let mine = generation
         activationTask = Task { [weak self] in
@@ -199,8 +225,10 @@ final class PlaybackCoordinator {
         if outcome {
             audioReady = true
             problem = nil
+            multiview.refreshAvailability()  // tiles waiting for audio may load now
         } else {
             demandHeld = false
+            audioFailed = true
             problem = .audioSession
         }
         syncEngines()
@@ -208,6 +236,7 @@ final class PlaybackCoordinator {
 
     /// True once audio is active for the current demand. False on failure, cancellation or lost eligibility.
     private func waitForAudio() async -> Bool {
+        audioFailed = false
         syncDemand()
         if audioReady { return true }
         guard let task = activationTask else { return false }
@@ -229,7 +258,11 @@ final class PlaybackCoordinator {
             old.stop()
         }
         let controller = controllerFactory(request)
-        controller.onAvailabilityChange = { [weak self] in self?.syncEngines() }
+        controller.onAvailabilityChange = { [weak self] in
+            self?.audioFailed = false
+            self?.syncEngines()
+        }
+        controller.audioGate = { [weak self] in self?.audioReady ?? true }
         singlePlayer = controller
         syncEngines()  // Multiview stops first; the pending launch is demand; the engine loads after activation.
         _ = await waitForAudio()
@@ -285,7 +318,8 @@ final class PlaybackCoordinator {
             }
             origin = single
         }
-        if await transfer(addition.request, origin: origin, target: .replace(tileID: tileID)),
+        if await transfer(
+                addition.request, origin: origin, target: .replace(tileID: tileID), additionID: additionID),
             pendingAddition?.id == additionID
         {
             pendingAddition = nil
@@ -295,6 +329,8 @@ final class PlaybackCoordinator {
     func cancelAddition(id: UUID) {
         guard pendingAddition?.id == id else { return }
         pendingAddition = nil
+        transferToken = UUID()  // an in-flight confirmation of this addition can no longer commit
+        resumeValidationWaiters()
     }
 
     /// Swaps the stream in a Multiview tile, keeping its position and audio selection.
@@ -306,18 +342,30 @@ final class PlaybackCoordinator {
     /// The handoff transaction: reserve demand, activate audio **while the single player stays alive**, revalidate,
     /// then commit with no suspension point. The reservation spans the commit so demand never dips to zero.
     private func transfer(
-        _ request: PlaybackRequest, origin: PlaybackController?, target: TransferTarget, selectsAudio: Bool? = nil
+        _ request: PlaybackRequest, origin: PlaybackController?, target: TransferTarget, selectsAudio: Bool? = nil,
+        additionID: UUID? = nil
     ) async -> Bool {
         reservations += 1
         let token = UUID()
         transferToken = token
+        resumeValidationWaiters()
+        inFlight[token] = request
         syncEngines()
         defer {
             reservations -= 1
+            inFlight[token] = nil
             syncEngines()
         }
-        guard await waitForAudio() else { return false }
-        guard token == transferToken, isForegroundEligible, admits(request), singlePlayer === origin else { return false }
+        func isCurrent() -> Bool {
+            token == transferToken && isForegroundEligible && admits(request) && singlePlayer === origin
+                && (additionID == nil || pendingAddition?.id == additionID)
+        }
+        guard await waitForAudio(), isCurrent() else { return false }
+        // The incoming channel must be in a validated snapshot before it may load.
+        while requiresValidation, !validated.contains(request.queue.current.channel.id) {
+            await withCheckedContinuation { validationWaiters.append($0) }
+            guard isCurrent() else { return false }
+        }
 
         let selectAudio = selectsAudio ?? (origin != nil || { if case .replace = target { true } else { false } }())
         // Everything below runs without suspending.
@@ -339,6 +387,11 @@ final class PlaybackCoordinator {
         // Stop the single player's engine before any tile can load; it is restored if the session refuses.
         commitDepth += 1
         defer { commitDepth -= 1 }
+        if case .replace(let tileID) = target {
+            // Required order: target, then the single player, then the add/replace.
+            if case .existing(let holder) = multiview.previewAdd(request), holder != tileID { return false }
+            multiview.stopTile(tileID: tileID)
+        }
         origin?.suspend()
         let accepted: Bool
         switch target {
@@ -391,10 +444,19 @@ final class PlaybackCoordinator {
     /// nonempty snapshot; only they can prove removal.
     func reconcileChannels(_ channelsByID: [ChannelID: Channel], completeSources: Set<SourceID>) {
         lastLookup = channelsByID
+        validated.formUnion(channelsByID.keys)
+        if requiresValidation { multiview.setValidatedChannels(validated) }
+        resumeValidationWaiters()
         let enabled = enabledSources ?? completeSources
         singlePlayer?.reconcile(channelsByID: channelsByID, enabledSources: enabled, completeSources: completeSources)
         multiview.reconcileChannels(
             channelsByID: channelsByID, enabledSources: enabled, completeSources: completeSources)
         syncEngines()
+    }
+
+    private func resumeValidationWaiters() {
+        let waiters = validationWaiters
+        validationWaiters = []
+        waiters.forEach { $0.resume() }
     }
 }

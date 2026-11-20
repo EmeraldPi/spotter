@@ -315,3 +315,138 @@ import Testing
         #expect(single?.status == .playing)
     }
 }
+
+@MainActor
+@Suite struct PlaybackCoordinatorReviewTests {
+    typealias F = PlaybackAppFixtures
+
+    @Test func fastActivationCannotStartSingleOrTileBeforeValidation() async {
+        let env = PlaybackEnv(requiresValidation: true)
+        env.ready()
+        await env.coordinator.play(F.request("s1"))
+        await settle()
+        #expect(env.hub.engines.isEmpty)
+        #expect(env.runtime.calls.isEmpty)  // not even demand before the lookup
+        env.coordinator.reconcileChannels(F.lookup(["s1"]), completeSources: [F.sourceA])
+        await settle()
+        #expect(env.hub.engines.count == 1)
+
+        env.coordinator.closeSingle(id: env.coordinator.singlePlayer!.id)
+        env.context(.multiview)
+        let add = Task { await env.coordinator.addToMultiview(F.request("m1")) }
+        await settle()
+        #expect(env.hub.engines.count == 1)
+        #expect(env.coordinator.requestedChannelIDs.contains(F.id("m1")))
+        env.coordinator.reconcileChannels(F.lookup(["m1"]), completeSources: [F.sourceA])
+        await add.value
+        await settle()
+        #expect(env.hub.engines.count == 2)
+    }
+
+    @Test func pausedTilePlayWaitsForActivationBeforeTouchingEngine() async {
+        let env = PlaybackEnv()
+        env.ready()
+        env.context(.multiview)
+        await env.coordinator.addToMultiview(F.request("m1"))
+        await settle()
+        let controller = env.coordinator.multiview.tiles[0].controller
+        controller.pause()
+        await settle()
+        #expect(env.runtime.calls.last == "clear")
+        env.runtime.gateActivation()
+        let loads = env.hub.engines.count
+        controller.play()
+        // Audio is not active: no new engine, and nothing loaded yet.
+        #expect(env.hub.engines.count == loads)
+        #expect(env.hub.liveCount == 0)
+        await settle()
+        #expect(env.hub.liveCount == 0)
+        env.runtime.openGate()
+        await settle()
+        #expect(env.hub.liveCount == 1)
+    }
+
+    @Test func cancelOrSupersessionDuringAudioWaitCannotReplaceTileOrStopSingle() async {
+        let env = PlaybackEnv()
+        env.ready()
+        env.context(.multiview, limit: 2)
+        await env.coordinator.addToMultiview(F.request("m1"))
+        await env.coordinator.addToMultiview(F.request("m2"))
+        await settle()
+        await env.coordinator.play(F.request("s1"))
+        await settle()
+        let single = env.coordinator.singlePlayer!
+        let singleEngine = env.hub.engines.last!
+        await env.coordinator.addToMultiview(F.request("m3"), fromSingleID: single.id)
+        let addition = env.coordinator.pendingAddition!
+        let tileID = env.coordinator.multiview.tiles[1].id
+
+        // Cancel while the audio wait is open.
+        env.runtime.gateActivation()
+        env.coordinator.restrictSources(to: [F.sourceA, F.sourceB])
+        env.context(.games, .background)
+        env.context(.games, .active)
+        let confirm = Task { await env.coordinator.confirmReplacement(additionID: addition.id, tileID: tileID) }
+        await settle()
+        env.coordinator.cancelAddition(id: addition.id)
+        env.runtime.openGate()
+        await confirm.value
+        await settle()
+        #expect(env.coordinator.multiview.tiles[1].controller.currentCandidate.channel.id == F.id("m2"))
+        #expect(env.coordinator.singlePlayer === single)
+
+        // Supersession.
+        await env.coordinator.addToMultiview(F.request("m4"), fromSingleID: single.id)
+        let first = env.coordinator.pendingAddition!
+        env.runtime.gateActivation()
+        env.context(.games, .background)
+        env.context(.games, .active)
+        let second = Task { await env.coordinator.confirmReplacement(additionID: first.id, tileID: tileID) }
+        await settle()
+        await env.coordinator.addToMultiview(F.request("m5"), fromSingleID: single.id)
+        env.runtime.openGate()
+        await second.value
+        await settle()
+        #expect(env.coordinator.multiview.tiles[1].controller.currentCandidate.channel.id == F.id("m2"))
+        #expect(env.coordinator.singlePlayer === single)
+        _ = singleEngine
+    }
+
+    @Test func persistentActivationFailureMakesExactlyOneAttemptUntilNewTrigger() async {
+        let env = PlaybackEnv()
+        env.ready()
+        env.runtime.failure = PlaybackProblem.audioSession
+        await env.coordinator.play(F.request("s1"))
+        await settle(200)
+        #expect(env.runtime.demands.count == 1)
+        #expect(env.coordinator.problem == .audioSession)
+        #expect(env.hub.engines.isEmpty)
+        env.coordinator.retryAudio()
+        await settle(200)
+        #expect(env.runtime.demands.count == 2)
+    }
+
+    @Test func replaceStopsTargetThenSingleThenAdds() async {
+        let env = PlaybackEnv()
+        env.ready()
+        env.context(.multiview, limit: 2)
+        await env.coordinator.addToMultiview(F.request("m1"))
+        await env.coordinator.addToMultiview(F.request("m2"))
+        await settle()
+        await env.coordinator.play(F.request("s1"))
+        await settle()
+        let single = env.coordinator.singlePlayer!
+        await env.coordinator.addToMultiview(F.request("m3"), fromSingleID: single.id)
+        let addition = env.coordinator.pendingAddition!
+        let tile = env.coordinator.multiview.tiles[1]
+        await env.coordinator.confirmReplacement(additionID: addition.id, tileID: tile.id)
+        await settle()
+        let log = env.hub.log
+        // e1,e2 = tiles, e3 = single. Target tile engine (e2) stops before the single (e3), both before the new load.
+        let targetStop = log.firstIndex(of: "e2:stop")
+        let singleStop = log.firstIndex(of: "e3:stop")
+        let newLoad = log.lastIndex { $0.contains(":load=") }
+        #expect(targetStop != nil && singleStop != nil && newLoad != nil, "\(log)")
+        #expect(targetStop! < singleStop! && singleStop! < newLoad!, "\(log)")
+    }
+}

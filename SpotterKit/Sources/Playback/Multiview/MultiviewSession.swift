@@ -34,6 +34,12 @@ public final class MultiviewSession {
     /// When set, only these sources may hold engines (the app's enabled-source set). Nil allows every source.
     @ObservationIgnored private var enabledSources: Set<SourceID>?
     /// Told after every reconciliation, so the owner can recompute aggregate playback demand.
+    /// Whether platform audio is active; tiles' user-driven loads wait while it is not (see `audioGate`).
+    @ObservationIgnored public var audioReady: @MainActor () -> Bool = { true }
+    /// Called when a tile's user- or engine-driven availability change arrives (before reconciling).
+    @ObservationIgnored public var onUserIntent: (@MainActor () -> Void)?
+    /// When set, only these channels may load (validated against a current snapshot). Nil allows every channel.
+    @ObservationIgnored private var validatedChannels: Set<ChannelID>?
     @ObservationIgnored public var onDemandChange: (@MainActor () -> Void)?
     @ObservationIgnored private var isReconciling = false
     @ObservationIgnored private var needsReconcile = false
@@ -72,6 +78,19 @@ public final class MultiviewSession {
                 channelsByID: channelsByID, enabledSources: enabledSources, completeSources: completeSources)
         }
         reconcile()
+    }
+
+    /// Restricts loads to channels present in a validated snapshot (nil lifts the restriction).
+    public func setValidatedChannels(_ channels: Set<ChannelID>?) {
+        validatedChannels = channels
+        reconcile()
+    }
+
+    /// Stops one tile's engine and mutes it, keeping the assignment. Does not reconcile.
+    public func stopTile(tileID: UUID) {
+        guard let tile = tile(id: tileID) else { return }
+        tile.controller.ownerSetVolume(0)
+        tile.controller.ownerStop()
     }
 
     /// Every channel any tile may still play (current and remaining candidates).
@@ -219,7 +238,11 @@ public final class MultiviewSession {
     private func makeController(_ request: PlaybackRequest) -> PlaybackController {
         let controller = controllerFactory(request)
         controller.isSessionManaged = true
-        controller.onAvailabilityChange = { [weak self] in self?.reconcile() }
+        controller.onAvailabilityChange = { [weak self] in
+            self?.onUserIntent?()
+            self?.reconcile()
+        }
+        controller.audioGate = { [weak self] in self?.audioReady() ?? true }
         controller.loadPolicy = { [weak self, weak controller] in
             guard let self, let controller else { return nil }
             return self.permittedRole(of: controller)
@@ -230,6 +253,7 @@ public final class MultiviewSession {
     private func isEligible(_ tile: MultiviewTile) -> Bool {
         let controller = tile.controller
         return isSourceAvailable(controller.currentCandidate.channel.sourceID)
+            && (validatedChannels?.contains(controller.currentCandidate.channel.id) ?? true)
             && controller.canStartCurrentCandidate && controller.wantsToPlay && !controller.isTerminal && controller.status != .failed
             && controller.status != .ended
     }
@@ -299,7 +323,7 @@ public final class MultiviewSession {
                 tile: tile,
                 role: tile.id == audible ? .primary : .secondary,
                 volume: tile.id == audible && !isAudioMuted ? 1 : 0,
-                shouldLoad: isActive && visibleSet.contains(tile.id) && isEligible(tile))
+                shouldLoad: isActive && audioReady() && visibleSet.contains(tile.id) && isEligible(tile))
         }
 
         // 1. Mute every output that is not wanted audible, before anything stops or loads.

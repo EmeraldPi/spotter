@@ -20,7 +20,7 @@ extension PlaybackCoordinator {
         }
         return PlaybackCoordinator(
             runtime: PreviewPlaybackRuntime(), multiview: MultiviewSession(controllerFactory: factory),
-            controllerFactory: factory)
+            controllerFactory: factory, requiresValidation: false)
     }
 }
 #endif

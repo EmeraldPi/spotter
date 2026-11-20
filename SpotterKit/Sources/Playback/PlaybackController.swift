@@ -58,6 +58,9 @@ public final class PlaybackController: Identifiable {
     /// Consulted by user-driven loads (`play`, `retry`, `tryNextStream`) on a managed controller: the role the
     /// session currently allows, or nil when the tile may not load now (hidden, inactive, source unavailable).
     @ObservationIgnored var loadPolicy: (@MainActor () -> PlaybackOutputRole?)?
+    /// Answers whether platform audio is active right now. While it says no, play/retry/next never touch an
+    /// engine: they record intent and tell the owner, whose demand path activates audio and then resumes.
+    @ObservationIgnored public var audioGate: (@MainActor () -> Bool)?
     @ObservationIgnored private var volume: Float = 1
 
     // Recovery episode state.
@@ -143,10 +146,14 @@ public final class PlaybackController: Identifiable {
         guard !isTerminal, canStartCurrentCandidate, let role = permittedLoadRole() else { return }  // a managed tile asks the session first
         defer { onAvailabilityChange?() }
         wantsToPlay = true
-        if let observedDriver {
-            observedDriver.play()
+        if observedDriver != nil {
+            if audioGate?() ?? true {
+                observedDriver?.play()
+            } else {
+                deferLoad(role: role)  // a fresh live load follows audio activation
+            }
         } else if sessionInvalidated {
-            beginLoad(role: role)
+            beginUserLoad(role: role)
         }
     }
 
@@ -179,7 +186,7 @@ public final class PlaybackController: Identifiable {
     public func retry() {
         guard canStartCurrentCandidate, let role = permittedLoadRole() else { return }
         wantsToPlay = true
-        beginLoad(role: role)
+        beginUserLoad(role: role)
         onAvailabilityChange?()
     }
 
@@ -189,7 +196,7 @@ public final class PlaybackController: Identifiable {
         guard let role = permittedLoadRole(), request.queue.advance(excluding: excluding) else { return false }
         canStartCurrentCandidate = true
         wantsToPlay = true
-        beginLoad(role: role)
+        beginUserLoad(role: role)
         onAvailabilityChange?()
         return true
     }
@@ -250,6 +257,22 @@ public final class PlaybackController: Identifiable {
     }
 
     // MARK: Loading
+
+    private func beginUserLoad(role: PlaybackOutputRole) {
+        if audioGate?() ?? true { beginLoad(role: role) } else { deferLoad(role: role) }
+    }
+
+    /// Releases any engine and leaves the stream wanted but unloaded; the owner resumes it once audio is active.
+    private func deferLoad(role: PlaybackOutputRole) {
+        cancelRecovery()
+        resetEpisode()
+        releaseEngine()
+        problem = nil
+        isTerminal = false
+        activeRole = role
+        sessionInvalidated = true
+        status = .paused
+    }
 
     /// A user-initiated load: supersedes any recovery and starts a new episode.
     private func beginLoad(role: PlaybackOutputRole) {
