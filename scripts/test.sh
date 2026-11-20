@@ -38,7 +38,8 @@ if [ -d Spotter.xcodeproj ] && [ -d SpotterTests ]; then
     # In-place upgrade on the owner's simulator (keeps data); never the test bundle, no launch.
     xcrun simctl install "$OWNER_SIM" "$app" || mirror_status=$?
   else
-    echo "warning: built app not found at $app; not mirrored." >&2
+    echo "error: built app not found at $app; cannot mirror to the owner simulator." >&2
+    mirror_status=1
   fi
 
   if [ "$test_status" -ne 0 ]; then exit "$test_status"; fi

@@ -20,6 +20,8 @@ final class PlaybackRuntime: PlaybackRuntimeManaging {
 
     private var generation = 0
     private var applied = Demand()
+    /// The most recently requested demand; differs from `applied` while a transition is pending.
+    private var target = Demand()
     private var audioActive = false
     private var tail: Task<Void, Never>?
     private var observers: [any NSObjectProtocol] = []
@@ -40,7 +42,8 @@ final class PlaybackRuntime: PlaybackRuntimeManaging {
 
     func setDemand(keepsScreenAwake: Bool, needsAudio: Bool) async throws {
         let wanted = Demand(keepsScreenAwake: keepsScreenAwake, needsAudio: needsAudio)
-        guard wanted != applied else { return }
+        guard wanted != applied || target != applied else { return }
+        target = wanted
         generation += 1
         let mine = generation
         if !wanted.keepsScreenAwake { setIdleTimerDisabled(false) }
@@ -50,6 +53,7 @@ final class PlaybackRuntime: PlaybackRuntimeManaging {
             guard mine == generation else { throw CancellationError() }
             guard ok else {
                 applied = Demand()
+                target = Demand()
                 setIdleTimerDisabled(false)
                 throw PlaybackProblem.audioSession
             }
@@ -64,6 +68,7 @@ final class PlaybackRuntime: PlaybackRuntimeManaging {
     func clearDemand() {
         generation += 1
         applied = Demand()
+        target = Demand()
         setIdleTimerDisabled(false)
         _ = enqueueDeactivation(ifGeneration: generation)
     }

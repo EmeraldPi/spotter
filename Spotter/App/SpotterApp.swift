@@ -45,6 +45,13 @@ struct SpotterApp: App {
                 .environment(sourcesStore)
                 .environment(matchStore)
                 .environment(\.channelLogoCache, channelLogoCache)
+                .onChange(of: scenePhase) { _, phase in
+                    guard !isDemo else { return }
+                    Task {
+                        await scheduleStore.handleScenePhase(phase)
+                        await sourcesStore.handleScenePhase(phase)
+                    }
+                }
                 .task {
                     // Demo content stays exactly as seeded: no loading, no network.
                     guard !isDemo else { return }
@@ -54,13 +61,6 @@ struct SpotterApp: App {
                     async let sources: Void = sourcesStore.start()
                     _ = await (schedule, sources)
                 }
-            }
-        }
-        .onChange(of: scenePhase) { _, phase in
-            guard !isDemo else { return }
-            Task {
-                await scheduleStore.handleScenePhase(phase)
-                await sourcesStore.handleScenePhase(phase)
             }
         }
     }

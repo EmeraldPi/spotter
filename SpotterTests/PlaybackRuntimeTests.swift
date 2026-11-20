@@ -110,6 +110,22 @@ import Testing
         #expect(idle.current)
     }
 
+    @Test func newerDemandMatchingAppliedInvalidatesGatedActivation() async throws {
+        let audio = FakePlaybackAudioSession()
+        await audio.gateActivation()
+        let (runtime, idle) = make(audio)
+        let older = Task { try await runtime.setDemand(keepsScreenAwake: true, needsAudio: true) }
+        await spin { await audio.activateCalls == 1 }
+        let newer = Task { try await runtime.setDemand(keepsScreenAwake: false, needsAudio: false) }
+        await Task.yield()
+        await audio.openGate()
+        await #expect(throws: CancellationError.self) { try await older.value }
+        try await newer.value
+        #expect(await !audio.activeNow)
+        #expect(await audio.deactivateCalls == 1)
+        #expect(!idle.current)
+    }
+
     @Test func interruptionAndRouteNotificationsBecomeEvents() async {
         let center = NotificationCenter()
         let (runtime, _) = make(FakePlaybackAudioSession(), center)
