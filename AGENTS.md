@@ -85,6 +85,8 @@ Follow the repo-level Swift/SwiftUI guide (Senior iOS Engineer rules: `@Observab
 | Reviewer subagents | `openai/gpt-6-luna#max` (max reasoning) |
 | Adversarial plan review (every phase plan, before showing it to the owner) | `opencode-go/gemini-4-argon` |
 
+**Phase 4 owner override:** `opencode-go/deepseek-v4.1-flash#max` is the adversarial plan gate; `docs/superpowers/plans/2026-11-20-phase-4-playback-multiview-REVIEW.md` satisfies that gate (APPROVE WITH CHANGES). Amend the plan per that review/owner decisions, then **wait for owner sign-off on the amended plan before implementation**; do not commission another adversarial review. Coding/implementation-review assignments above are unchanged. The amended plan also supersedes the generic volume-only audio-switching gotcha for Phase 4: **primary follows audible**; changing tiles stops/reloads affected role owners, while same-role mute/unmute/reselection remains volume-only.
+
 Relevant skills for this project: `swiftui-patterns`, `swiftui-liquid-glass`, `swiftui-navigation`, `swiftui-layout-components`, `swift-concurrency`, `swift-codable`, `swift-testing`, `ios-networking`, `swift-security`, `ios-accessibility`, `ios-simulator-skill`, `app-store-review` (phase 6).
 
 ## Decision log
