@@ -36,7 +36,55 @@ final class PreferencesStore {
     }
 
     func setHidden(_ hidden: Bool, leagueID: String) {
+        guard preferences.hiddenLeagueIDs.contains(leagueID) != hidden else { return }
         preferences.setHidden(hidden, leagueID: leagueID)
+        save()
+    }
+
+    func removeFavorite(_ key: TeamKey) {
+        guard preferences.isFavorite(key) else { return }
+        preferences.removeFavorite(key)
+        save()
+    }
+
+    func reorderFavorites(_ keys: [TeamKey]) {
+        edit { $0.reorderFavorites(keys) }
+    }
+
+    func setLeagueOrder(_ ids: [String]) {
+        edit { $0.setLeagueOrder(ids) }
+    }
+
+    func setAppearance(_ value: AppearancePreference) {
+        guard preferences.appearance != value else { return }
+        preferences.appearance = value
+        save()
+    }
+
+    func setRefreshIntervals(_ value: SourceRefreshIntervals) {
+        guard preferences.refreshIntervals != value else { return }
+        preferences.refreshIntervals = value
+        save()
+    }
+
+    /// Invalid hours default this field only (never clamped); the guide value is kept.
+    func setChannelRefreshHours(_ hours: Int) {
+        setRefreshIntervals(SourceRefreshIntervals(
+            channelsHours: hours, guideHours: preferences.refreshIntervals.guideHours))
+    }
+
+    /// Invalid hours default this field only (never clamped); the channel value is kept.
+    func setGuideRefreshHours(_ hours: Int) {
+        setRefreshIntervals(SourceRefreshIntervals(
+            channelsHours: preferences.refreshIntervals.channelsHours, guideHours: hours))
+    }
+
+    /// Applies a pure edit to a copy; publishes and saves only when it changed something.
+    private func edit(_ change: (inout Preferences) -> Void) {
+        var copy = preferences
+        change(&copy)
+        guard copy != preferences else { return }
+        preferences = copy
         save()
     }
 
