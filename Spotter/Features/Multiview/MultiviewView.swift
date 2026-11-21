@@ -56,11 +56,18 @@ struct MultiviewView: View {
                     // The toolbar fades by opacity so the top bar never relayouts. While faded, the first tap only reveals (no accidental
                     // Stop All / layout change). The tab has no title.
                     ToolbarItem(placement: .topBarLeading) {
-                        Button("Stop All", role: .destructive) {
+                        Button(role: .destructive) {
                             chrome.revealOrPerform { confirmsStopAll = true }
+                        } label: {
+                            // Native toolbar pill metrics (measured, 1206 px screenshot): 44 pt tall, 16 pt horizontal padding, body label.
+                            Text("Stop All")
+                                .foregroundStyle(.red)
+                                .padding(.horizontal, 16)
+                                .frame(minHeight: 44)
+                                .glassEffect(.regular.interactive(), in: .capsule)
+                                .contentShape(.capsule)
                         }
-                        .buttonStyle(.glass)
-                        .foregroundStyle(.red)
+                        .buttonStyle(.plain)
                         .fixedSize()
                         .opacity(chrome.isVisible ? 1 : 0)
                         .accessibilityHidden(!chrome.isVisible)
