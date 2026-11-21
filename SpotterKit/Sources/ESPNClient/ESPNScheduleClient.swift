@@ -71,7 +71,10 @@ public actor ESPNScheduleClient {
                 return nil
             case .transient:
                 guard attempt < maxAttempts else { return nil }
-                do { try await sleep(retryDelay) } catch { return nil }
+                do {
+                    try Task.checkCancellation()
+                    try await sleep(retryDelay)
+                } catch { return nil }
                 if Task.isCancelled { return nil }
                 attempt += 1
             case .body(let data):
