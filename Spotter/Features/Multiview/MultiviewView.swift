@@ -59,11 +59,16 @@ struct MultiviewView: View {
                         Button("Stop All", role: .destructive) {
                             chrome.revealOrPerform { confirmsStopAll = true }
                         }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.red)
+                        .fixedSize()
+                        .multiviewGlassCapsule()
                         .opacity(chrome.isVisible ? 1 : 0)
                         .accessibilityHidden(!chrome.isVisible)
                     }
-                    // Constant, so the glass pill fades with the button on the same clock instead of snapping away.
-                    .sharedBackgroundVisibility(.automatic)
+                    // Constant: the glass is drawn inside each control (explicit capsule) so it fades on the same clock as
+                    // its text; the system never draws a pill.
+                    .sharedBackgroundVisibility(.hidden)
                     ToolbarItem(placement: .topBarTrailing) {
                         MultiviewLayoutPicker(
                             selection: Binding(
@@ -88,6 +93,14 @@ struct MultiviewView: View {
                 tabBarInset.sample(live: liveBottomInset, chromeVisible: isVisible)
             }
             .onAppear { chrome.interact() }
+            #if DEBUG
+            // `-SpotterChromeRevealDemo`: re-reveals the chrome 8 s in (after the auto-fade), for animation-timing video capture.
+            .task {
+                guard ProcessInfo.processInfo.arguments.contains("-SpotterChromeRevealDemo") else { return }
+                try? await Task.sleep(for: .seconds(8))
+                chrome.interact()
+            }
+            #endif
             .onDisappear { chrome.cancel() }
             .sheet(item: MultiviewPresentation.swap(coordinator: coordinator)) { route in
                 MultiviewStreamPicker(tileID: route.tileID)
