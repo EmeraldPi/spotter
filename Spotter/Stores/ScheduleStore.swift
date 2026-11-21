@@ -9,6 +9,9 @@ import Storage
 @MainActor @Observable
 final class ScheduleStore {
     private(set) var games: [Game] = []
+    /// Advances once per accepted publication that changes `games` (scores and clocks included), never for a failed,
+    /// cancelled or identical one. Lets Search compare one integer instead of the whole array.
+    private(set) var gamesRevision = 0
     private(set) var lastFullFetch: Date?
     private(set) var isRefreshing = false
     /// True once `start()` has read the cached snapshot (before the network refresh).
@@ -44,7 +47,7 @@ final class ScheduleStore {
             client: client,
             cache: JSONFileStore(fileURL: URL.temporaryDirectory.appending(path: "spotter-preview-schedule-\(UUID().uuidString).json")),
             sleep: sleep)
-        games = previewGames
+        publishGames(previewGames)
         lastFullFetch = .now
     }
     #endif
@@ -53,9 +56,16 @@ final class ScheduleStore {
         pollTask?.cancel()
     }
 
+    /// The single write path for `games`; the array comparison happens here, once per publication.
+    private func publishGames(_ new: [Game]) {
+        guard new != games else { return }
+        games = new
+        gamesRevision += 1
+    }
+
     func start() async {
         if let snapshot = try? await cache.load() {
-            games = snapshot.games
+            publishGames(snapshot.games)
             lastFullFetch = snapshot.fetchedAt
         }
         hasLoaded = true
@@ -74,7 +84,7 @@ final class ScheduleStore {
         refreshProblem = outcome.problem
         guard !result.isCompleteFailure else { return }
 
-        games = outcome.games
+        publishGames(outcome.games)
         lastFullFetch = outcome.lastFullFetch
         fullRefreshGeneration += 1
         await saveSnapshot()
@@ -91,7 +101,7 @@ final class ScheduleStore {
         let result = await client.fetch(ordered, now: now, calendar: .current)
         guard !Task.isCancelled, generation == fullRefreshGeneration, !result.games.isEmpty else { return }
 
-        games = ScheduleMerge.mergingPoll(cached: games, polled: result.games)
+        publishGames(ScheduleMerge.mergingPoll(cached: games, polled: result.games))
         await saveSnapshot()
     }
 
