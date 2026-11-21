@@ -1,8 +1,8 @@
 import Playback
 import SwiftUI
 
-/// Always-visible chrome: Close and Info/Add on top, Play/Pause and Mute at the bottom. Nothing auto-hides, so Close
-/// stays reachable while loading, rebuffering or reconnecting. Starts go through the coordinator.
+/// Close and Info/Add on top, Play/Pause and Mute at the bottom. `PlayerView` fades them after a quiet window (a tap
+/// on the video restores them); the status overlay never fades. Starts go through the coordinator.
 struct PlayerControls: View {
     let controller: PlaybackController
     let onClose: () -> Void

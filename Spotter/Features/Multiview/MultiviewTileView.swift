@@ -21,7 +21,8 @@ struct MultiviewTileView: View {
             VStack {
                 Spacer(minLength: 0)
                 MultiviewTileChrome(
-                    channelName: controller.currentCandidate.channel.name, scoreText: scoreText, isAudible: isAudible,
+                    channelName: controller.currentCandidate.channel.name, scoreText: scoreText,
+                    sourceName: controller.currentCandidate.sourceName, isAudible: isAudible,
                     isMuted: coordinator.multiview.isAudioMuted)
             }
             .opacity(showsChrome ? 1 : 0)
@@ -78,15 +79,17 @@ struct MultiviewTileView: View {
 
     private func accessibilityName(scoreText: String) -> String {
         let controller = tile.controller
-        var parts = [controller.currentCandidate.channel.name, scoreText]
-        switch controller.status {
-        case .loading: parts.append("Loading")
-        case .rebuffering: parts.append("Buffering")
-        case .reconnecting: parts.append(controller.recoveryMessage ?? "Reconnecting")
-        case .failed: parts.append(controller.problem?.message ?? "Failed")
-        case .ended: parts.append("Stream ended")
-        case .idle, .playing, .paused: break
-        }
-        return parts.joined(separator: ", ")
+        let status: String? =
+            switch controller.status {
+            case .loading: "Loading"
+            case .rebuffering: "Buffering"
+            case .reconnecting: controller.recoveryMessage ?? "Reconnecting"
+            case .failed: controller.problem?.message ?? "Failed"
+            case .ended: "Stream ended"
+            case .idle, .playing, .paused: nil
+            }
+        return MultiviewTileReadout.accessibilityLabel(
+            channelName: controller.currentCandidate.channel.name, scoreText: scoreText,
+            sourceName: controller.currentCandidate.sourceName, statusText: status)
     }
 }

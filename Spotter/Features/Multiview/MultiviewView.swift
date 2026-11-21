@@ -5,6 +5,8 @@ import SwiftUI
 struct MultiviewView: View {
     @Environment(PlaybackCoordinator.self) private var coordinator
     @State private var confirmsStopAll = false
+    @State private var chrome = AutoHidingVisibility()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         @Bindable var session = coordinator.multiview
@@ -16,7 +18,8 @@ struct MultiviewView: View {
                     MultiviewEmptyState()
                 } else {
                     VStack(spacing: 0) {
-                        MultiviewCanvas(tiles: visible, layout: session.layout, audibleTileID: session.audibleTileID)
+                        MultiviewCanvas(
+                            tiles: visible, layout: session.layout, audibleTileID: session.audibleTileID, chrome: chrome)
                         if !hidden.isEmpty {
                             MultiviewOtherStreamsMenu(hiddenTiles: hidden)
                         }
@@ -28,15 +31,30 @@ struct MultiviewView: View {
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
                 if !session.tiles.isEmpty {
+                    // The toolbar fades by opacity, not `toolbarVisibility`: hiding the bar would resize the canvas
+                    // and relayout every video surface. While faded, the first tap only reveals (no accidental
+                    // Stop All / layout change); the bar's title is unchanged.
                     ToolbarItem(placement: .topBarLeading) {
-                        Button("Stop All", role: .destructive) { confirmsStopAll = true }
+                        Button("Stop All", role: .destructive) {
+                            chrome.revealOrPerform { confirmsStopAll = true }
+                        }
+                        .opacity(chrome.isVisible ? 1 : 0)
                     }
+                    .sharedBackgroundVisibility(chrome.isVisible ? .automatic : .hidden)
                     ToolbarItem(placement: .topBarTrailing) {
-                        MultiviewLayoutPicker(selection: $session.layout)
+                        MultiviewLayoutPicker(
+                            selection: Binding(
+                                get: { session.layout },
+                                set: { newValue in chrome.revealOrPerform { session.layout = newValue } })
+                        )
+                        .opacity(chrome.isVisible ? 1 : 0)
                     }
                     .sharedBackgroundVisibility(.hidden)
                 }
             }
+            .animation(reduceMotion ? nil : .smooth, value: chrome.isVisible)
+            .onAppear { chrome.interact() }
+            .onDisappear { chrome.cancel() }
             .sheet(item: MultiviewPresentation.swap(coordinator: coordinator)) { route in
                 MultiviewStreamPicker(tileID: route.tileID)
             }

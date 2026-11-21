@@ -1,10 +1,11 @@
 import SwiftUI
 
-/// The bottom strip of a tile: speaker state, channel and score. Compact at accessibility sizes (the full text
+/// The bottom strip of a tile: speaker state, channel, score and playlist name. Compact at accessibility sizes (the full text
 /// stays available to VoiceOver on the tile).
 struct MultiviewTileChrome: View {
     let channelName: String
     let scoreText: String
+    let sourceName: String
     let isAudible: Bool
     let isMuted: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -19,7 +20,7 @@ struct MultiviewTileChrome: View {
                     .font(.caption.weight(.semibold))
                     .lineLimit(1)
                 if !typeSize.isAccessibilitySize {
-                    Text(scoreText)
+                    Text(MultiviewTileReadout.detail(scoreText: scoreText, sourceName: sourceName))
                         .font(.caption2)
                         .monospacedDigit()
                         .lineLimit(1)

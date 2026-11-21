@@ -32,6 +32,17 @@ public final class AutoHidingVisibility {
         }
     }
 
+    /// Reveal-first gating: counts as an interaction either way, but runs `action` only when the content was
+    /// already visible, so the tap that reveals hidden controls never triggers one. Returns whether it ran.
+    @discardableResult
+    public func revealOrPerform(_ action: () -> Void) -> Bool {
+        let wasVisible = isVisible
+        interact()
+        guard wasVisible else { return false }
+        action()
+        return true
+    }
+
     /// Cancels any pending hide (view disappeared); visibility is left as is.
     public func cancel() {
         hideTask?.cancel()

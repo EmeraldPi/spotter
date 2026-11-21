@@ -7,7 +7,8 @@ struct MultiviewCanvas: View {
     let tiles: [MultiviewTile]
     let layout: MultiviewLayout
     let audibleTileID: UUID?
-    @State private var chrome = AutoHidingVisibility()
+    /// Owned by `MultiviewView`, so the navigation toolbar fades with the tile chrome.
+    let chrome: AutoHidingVisibility
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {

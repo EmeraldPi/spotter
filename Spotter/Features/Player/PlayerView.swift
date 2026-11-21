@@ -1,14 +1,19 @@
 import Playback
 import SwiftUI
 
-/// The full-screen player: black aspect-fit video, status overlay and always-visible controls. Closing and
+/// The full-screen player: black aspect-fit video, status overlay (always visible) and controls that fade after 4 s; a tap on the video brings them back. Closing and
 /// Add-to-Multiview are coordinator actions keyed by this controller's ID, so a stale view can never affect a newer
 /// player; there is no blind `onDisappear` stop.
 struct PlayerView: View {
     let controller: PlaybackController
     @Environment(PlaybackCoordinator.self) private var coordinator
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @State private var chrome = AutoHidingVisibility()
 
     var body: some View {
+        // VoiceOver users cannot tap the video to reveal controls, so they stay visible then.
+        let showsControls = chrome.isVisible || voiceOverEnabled
         ZStack {
             Color.black.ignoresSafeArea()
             PlaybackSurface(controller: controller)
@@ -21,8 +26,18 @@ struct PlayerView: View {
                     let id = controller.id
                     let request = controller.request
                     Task { await coordinator.addToMultiview(request, fromSingleID: id) }
-                })
+                }
+            )
+            .opacity(showsControls ? 1 : 0)
+            // Hidden controls take no touches: the first tap reaches the video and only reveals them.
+            .allowsHitTesting(showsControls)
+            .accessibilityHidden(!showsControls)
         }
+        .contentShape(.rect)
+        .simultaneousGesture(TapGesture().onEnded { chrome.interact() })
+        .animation(reduceMotion ? nil : .smooth, value: showsControls)
+        .onAppear { chrome.interact() }
+        .onDisappear { chrome.cancel() }
         .sheet(item: MultiviewPresentation.admission(coordinator: coordinator, presenter: .player)) { addition in
             MultiviewReplacementChooser(addition: addition).id(addition.id)
         }
