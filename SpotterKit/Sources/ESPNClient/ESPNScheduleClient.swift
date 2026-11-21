@@ -6,43 +6,80 @@ public actor ESPNScheduleClient {
     private let loader: any HTTPDataLoading
 
     private let sleep: @Sendable (Duration) async throws -> Void
+    private let timestamp: @Sendable () -> Date
+    private let elapsed: @Sendable () async -> Duration
 
+    /// `timestamp` supplies wall-clock event times; `elapsed` is a monotonic clock used only for durations.
     public init(
         loader: any HTTPDataLoading = URLSessionLoader(),
-        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        timestamp: @escaping @Sendable () -> Date = Date.init,
+        elapsed: @escaping @Sendable () async -> Duration = { .seconds(ProcessInfo.processInfo.systemUptime) }
     ) {
         self.loader = loader
         self.sleep = sleep
+        self.timestamp = timestamp
+        self.elapsed = elapsed
     }
 
-    public func fetch(_ queries: [LeagueQuery], now: Date, calendar: Calendar) async -> ScheduleFetchResult {
+    /// `onDiagnostic` is awaited as each attempt, retry and query finishes (never fire-and-forget). It may be called
+    /// concurrently from several URL workers.
+    public func fetch(
+        _ queries: [LeagueQuery], now: Date, calendar: Calendar,
+        onDiagnostic: @escaping @Sendable (ScheduleFetchEvent) async -> Void = { _ in }
+    ) async -> ScheduleFetchResult {
         let loader = loader
         let sleep = sleep
+        let timestamp = timestamp
+        let elapsed = elapsed
+        let fetchStart = await elapsed()
+        let plans = queries.map { ScheduleRequestBuilder.urls(for: $0, now: now, calendar: calendar) }
         struct Key: Hashable { let query: Int; let url: Int }
-        let outcomes = await withTaskGroup(of: (Key, [Game]?).self) { group in
+        let collected = await withTaskGroup(of: (Key, URLLoad).self) { group in
+            var pending = plans.map(\.count)
+            var loads: [Key: URLLoad] = [:]
+            var diagnostics: [ScheduleQueryDiagnostic?] = Array(repeating: nil, count: queries.count)
             for (index, query) in queries.enumerated() {
-                let urls = ScheduleRequestBuilder.urls(for: query, now: now, calendar: calendar)
-                for (urlIndex, url) in urls.enumerated() {
-                    group.addTask { (Key(query: index, url: urlIndex), await Self.load(url, query: query, loader: loader, sleep: sleep)) }
+                for (urlIndex, url) in plans[index].enumerated() {
+                    group.addTask {
+                        let load = await Self.load(
+                            url, urlIndex: urlIndex, query: query, loader: loader, sleep: sleep,
+                            timestamp: timestamp, elapsed: elapsed, onDiagnostic: onDiagnostic)
+                        return (Key(query: index, url: urlIndex), load)
+                    }
                 }
             }
-            var results: [Key: [Game]] = [:]
-            var failed: Set<Int> = []
-            for await (key, games) in group {
-                if let games { results[key] = games } else { failed.insert(key.query) }
+            for (index, query) in queries.enumerated() where plans[index].isEmpty {
+                let diagnostic = Self.summarize(query, loads: [], completedAt: timestamp())
+                diagnostics[index] = diagnostic
+                await onDiagnostic(.queryFinished(diagnostic))
             }
-            return (results, failed)
+            for await (key, load) in group {
+                loads[key] = load
+                pending[key.query] -= 1
+                guard pending[key.query] == 0 else { continue }
+                let ordered = plans[key.query].indices.compactMap { loads[Key(query: key.query, url: $0)] }
+                let diagnostic = Self.summarize(queries[key.query], loads: ordered, completedAt: timestamp())
+                diagnostics[key.query] = diagnostic
+                await onDiagnostic(.queryFinished(diagnostic))
+            }
+            return (loads, diagnostics)
         }
 
         // Merge in catalog order, then URL order, so "first occurrence wins" is deterministic.
         var seen: Set<String> = []
         var merged: [Game] = []
-        for key in outcomes.0.keys.sorted(by: { ($0.query, $0.url) < ($1.query, $1.url) }) {
-            for game in outcomes.0[key] ?? [] where seen.insert(game.id).inserted { merged.append(game) }
+        var failed: Set<Int> = []
+        for (key, load) in collected.0 where load.games == nil { failed.insert(key.query) }
+        for key in collected.0.keys.sorted(by: { ($0.query, $0.url) < ($1.query, $1.url) }) {
+            for game in collected.0[key]?.games ?? [] where seen.insert(game.id).inserted { merged.append(game) }
         }
         merged.sort { $0.startDate < $1.startDate }
-        let failedQueries = queries.indices.filter { outcomes.1.contains($0) }.map { queries[$0] }
-        return ScheduleFetchResult(games: merged, failedQueries: failedQueries, attemptedQueryCount: queries.count)
+        let failedQueries = queries.indices.filter { failed.contains($0) }.map { queries[$0] }
+        let report = ScheduleFetchReport(
+            queries: collected.1.compactMap { $0 }, timestamp: timestamp(), duration: await elapsed() - fetchStart)
+        return ScheduleFetchResult(
+            games: merged, failedQueries: failedQueries, attemptedQueryCount: queries.count, report: report)
     }
 
     /// Total attempts per URL (the first request plus one retry).
@@ -50,35 +87,79 @@ public actor ESPNScheduleClient {
     private static let retryDelay: Duration = .seconds(2)
     private static let requestTimeout: TimeInterval = 15
 
+    /// One URL's final result plus its attempt history; monotonic offsets are kept until report aggregation.
+    private struct URLLoad: Sendable {
+        let games: [Game]?
+        let outcome: ScheduleDiagnosticOutcome
+        let attempts: [ScheduleAttemptDiagnostic]
+        let start: Duration
+        let end: Duration
+    }
+
     private enum Attempt {
         case body(Data)
-        case transient
-        case terminal
+        case failure(ScheduleDiagnosticOutcome, transient: Bool)
+    }
+
+    private static func summarize(
+        _ query: LeagueQuery, loads: [URLLoad], completedAt: Date
+    ) -> ScheduleQueryDiagnostic {
+        let firstFailure = loads.first { $0.games == nil }
+        var ids: Set<String> = []
+        for load in loads { for game in load.games ?? [] { ids.insert(game.id) } }
+        let start = loads.map(\.start).min() ?? .zero
+        let end = loads.map(\.end).max() ?? .zero
+        return ScheduleQueryDiagnostic(
+            query: query, outcome: firstFailure?.outcome ?? .ok,
+            attemptsUsed: loads.map(\.attempts.count).max() ?? 0, requestCount: loads.count,
+            duration: end - start, gameCount: ids.count, timestamp: completedAt,
+            attempts: loads.flatMap(\.attempts).sorted { ($0.urlIndex, $0.attempt) < ($1.urlIndex, $1.attempt) })
     }
 
     /// Loads one URL. Only HTTP 500...599 and request timeouts are retried, once, after a fixed delay.
     /// Everything else (429, other statuses, decode errors, offline/DNS/TLS, cancellation) is terminal.
     @concurrent
     private static func load(
-        _ url: URL, query: LeagueQuery, loader: any HTTPDataLoading,
-        sleep: @Sendable (Duration) async throws -> Void
-    ) async -> [Game]? {
+        _ url: URL, urlIndex: Int, query: LeagueQuery, loader: any HTTPDataLoading,
+        sleep: @Sendable (Duration) async throws -> Void,
+        timestamp: @Sendable () -> Date, elapsed: @Sendable () async -> Duration,
+        onDiagnostic: @Sendable (ScheduleFetchEvent) async -> Void
+    ) async -> URLLoad {
+        let label = ScheduleRequestLabel(url: url, query: query)
+        let start = await elapsed()
+        var attempts: [ScheduleAttemptDiagnostic] = []
         var attempt = 1
+
+        func record(_ outcome: ScheduleDiagnosticOutcome, began: Duration, games: Int) async {
+            let diagnostic = ScheduleAttemptDiagnostic(
+                query: query, urlIndex: urlIndex, attempt: attempt, request: label, outcome: outcome,
+                duration: await elapsed() - began, gameCount: games, timestamp: timestamp())
+            attempts.append(diagnostic)
+            await onDiagnostic(.attemptFinished(diagnostic))
+        }
+        func finish(_ games: [Game]?, _ outcome: ScheduleDiagnosticOutcome) async -> URLLoad {
+            URLLoad(games: games, outcome: outcome, attempts: attempts, start: start, end: await elapsed())
+        }
+
         while true {
-            if Task.isCancelled { return nil }
+            if Task.isCancelled { return await finish(nil, .cancelled) }
+            let began = await elapsed()
             switch await request(url, loader: loader) {
-            case .terminal:
-                return nil
-            case .transient:
-                guard attempt < maxAttempts else { return nil }
+            case .failure(let outcome, let transient):
+                await record(outcome, began: began, games: 0)
+                guard transient, attempt < maxAttempts else { return await finish(nil, outcome) }
                 do {
                     try Task.checkCancellation()
+                    await onDiagnostic(.retryScheduled(query: query, urlIndex: urlIndex, timestamp: timestamp()))
                     try await sleep(retryDelay)
-                } catch { return nil }
-                if Task.isCancelled { return nil }
+                } catch { return await finish(nil, .cancelled) }
+                if Task.isCancelled { return await finish(nil, .cancelled) }
                 attempt += 1
             case .body(let data):
-                if Task.isCancelled { return nil }
+                if Task.isCancelled {
+                    await record(.cancelled, began: began, games: 0)
+                    return await finish(nil, .cancelled)
+                }
                 let games: [Game]
                 do {
                     switch query.endpoint {
@@ -86,9 +167,15 @@ public actor ESPNScheduleClient {
                     case .siteScoreboard: games = try ESPNScoreboardDecoder.decode(data, sport: query.sport)
                     }
                 } catch {
-                    return nil
+                    await record(.decode, began: began, games: 0)
+                    return await finish(nil, .decode)
                 }
-                return Task.isCancelled ? nil : games
+                if Task.isCancelled {
+                    await record(.cancelled, began: began, games: 0)
+                    return await finish(nil, .cancelled)
+                }
+                await record(.ok, began: began, games: games.count)
+                return await finish(games, .ok)
             }
         }
     }
@@ -96,17 +183,21 @@ public actor ESPNScheduleClient {
     private static func request(_ url: URL, loader: any HTTPDataLoading) async -> Attempt {
         do {
             let (data, http) = try await loader.data(for: .spotter(url, timeout: requestTimeout))
-            if Task.isCancelled { return .terminal }
+            if Task.isCancelled { return .failure(.cancelled, transient: false) }
             switch http.statusCode {
             case 200: return .body(data)
-            case 500...599: return .transient
-            default: return .terminal
+            case 500...599: return .failure(.httpStatus(http.statusCode), transient: true)
+            default: return .failure(.httpStatus(http.statusCode), transient: false)
             }
         } catch {
-            if Task.isCancelled || error is CancellationError { return .terminal }
+            if Task.isCancelled || error is CancellationError { return .failure(.cancelled, transient: false) }
             let ns = error as NSError
-            guard ns.domain == NSURLErrorDomain else { return .terminal }
-            return ns.code == NSURLErrorTimedOut ? .transient : .terminal
+            guard ns.domain == NSURLErrorDomain else { return .failure(.network, transient: false) }
+            switch ns.code {
+            case NSURLErrorTimedOut: return .failure(.timeout, transient: true)
+            case NSURLErrorCancelled: return .failure(.cancelled, transient: false)
+            default: return .failure(.network, transient: false)
+            }
         }
     }
 }

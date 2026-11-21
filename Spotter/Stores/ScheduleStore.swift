@@ -17,6 +17,11 @@ final class ScheduleStore {
     /// True once `start()` has read the cached snapshot (before the network refresh).
     private(set) var hasLoaded = false
     @ObservationIgnored private var fullRefreshGeneration = 0
+    /// The last completed full refresh or live poll, including failed and empty-game results. Memory only; never part
+    /// of the saved snapshot.
+    private(set) var lastFetchReport: ScheduleFetchReport?
+    /// Allocated before every fetch; only the newest-started, non-cancelled fetch may publish a report.
+    @ObservationIgnored private var diagnosticsGeneration = 0
     private(set) var refreshProblem: String?
 
     @ObservationIgnored private let client: ESPNScheduleClient
@@ -78,9 +83,12 @@ final class ScheduleStore {
         defer { isRefreshing = false }
 
         let now = Date()
+        diagnosticsGeneration += 1
+        let diagnostics = diagnosticsGeneration
         let result = await client.fetch(LeagueCatalog.defaultQueries, now: now, calendar: .current)
         // A cancelled (possibly partial) fetch must publish nothing.
         guard !Task.isCancelled else { return }
+        publishReport(result.report, generation: diagnostics)
 
         let outcome = ScheduleRefreshOutcome.apply(result: result, cached: games, lastFullFetch: lastFullFetch, now: now)
         refreshProblem = outcome.problem
@@ -99,12 +107,22 @@ final class ScheduleStore {
         guard !queries.isEmpty else { return }
 
         let generation = fullRefreshGeneration
+        diagnosticsGeneration += 1
+        let diagnostics = diagnosticsGeneration
         let ordered = queries.sorted { Self.sortKey($0) < Self.sortKey($1) }
         let result = await client.fetch(ordered, now: now, calendar: .current)
-        guard !Task.isCancelled, generation == fullRefreshGeneration, !result.games.isEmpty else { return }
+        guard !Task.isCancelled else { return }
+        // Before the empty-games early return: an all-failure poll must still explain itself.
+        publishReport(result.report, generation: diagnostics)
+        guard generation == fullRefreshGeneration, !result.games.isEmpty else { return }
 
         publishGames(ScheduleMerge.mergingPoll(cached: games, polled: result.games))
         await saveSnapshot()
+    }
+
+    private func publishReport(_ report: ScheduleFetchReport?, generation: Int) {
+        guard generation == diagnosticsGeneration, let report, report != lastFetchReport else { return }
+        lastFetchReport = report
     }
 
     func handleScenePhase(_ phase: ScenePhase) async {

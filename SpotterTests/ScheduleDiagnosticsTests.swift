@@ -1,0 +1,189 @@
+import ESPNClient
+import Foundation
+import SpotterModels
+import SpotterNetworking
+import Storage
+import Testing
+@testable import Spotter
+
+/// A synthetic ESPN loader whose answer is captured at request entry (so a held request keeps what it asked for),
+/// which can hold requests until released, and which counts what it saw. Never touches the network.
+private actor ModeLoader: HTTPDataLoading {
+    enum Mode: Sendable {
+        case status(Int)
+        case payload(Data)
+    }
+
+    private var mode: Mode
+    private var holding = false
+    private var held: [CheckedContinuation<Void, Never>] = []
+    private(set) var entered = 0
+
+    init(_ mode: Mode) { self.mode = mode }
+
+    func setMode(_ mode: Mode) { self.mode = mode }
+    func hold() { holding = true }
+    func stopHolding() { holding = false }
+    func releaseHeld() {
+        let waiting = held
+        held = []
+        for continuation in waiting { continuation.resume() }
+    }
+
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        entered += 1
+        let answer = mode
+        if holding { await withCheckedContinuation { held.append($0) } }
+        let status: Int
+        let body: Data
+        switch answer {
+        case .status(let code): (status, body) = (code, Data())
+        case .payload(let data): (status, body) = (200, data)
+        }
+        return (body, HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+    }
+
+    func download(for request: URLRequest) async throws -> (URL, HTTPURLResponse) { throw URLError(.unsupportedURL) }
+    func bytes(for request: URLRequest) async throws -> (HTTPByteStream, HTTPURLResponse) {
+        throw URLError(.unsupportedURL)
+    }
+}
+
+@MainActor
+struct ScheduleDiagnosticsTests {
+    private let owner = UUID()
+    private let payload = ScheduleLeaseHarness.fixture("header-nba")
+
+    private func store(
+        _ loader: ModeLoader, clock: ManualPlaybackClock = ManualPlaybackClock(),
+        retrySleep: @escaping @Sendable (Duration) async throws -> Void = { _ in }
+    ) -> ScheduleStore {
+        ScheduleStore(
+            previewGames: PreviewData.games, client: ESPNScheduleClient(loader: loader, sleep: retrySleep),
+            sleep: { try await clock.sleep($0) })
+    }
+
+    private func cacheFile() -> URL {
+        URL.temporaryDirectory.appending(path: "SpotterTests-\(UUID().uuidString)/schedule.json")
+    }
+
+    @Test func reportStartsNilAndIsMemoryOnly() {
+        let store = ScheduleStore(previewGames: PreviewData.games)
+        #expect(store.lastFetchReport == nil)
+    }
+
+    @Test func fullFailureRetainsReportWithGamesCacheAndBannerUnchanged() async throws {
+        let file = cacheFile()
+        let cache = JSONFileStore<ScheduleSnapshot>(fileURL: file)
+        let saved = ScheduleSnapshot(fetchedAt: .now.addingTimeInterval(-3600), games: Array(PreviewData.games.prefix(2)))
+        try await cache.save(saved)
+        let before = try Data(contentsOf: file)
+        let loader = ModeLoader(.status(404))
+        let store = ScheduleStore(client: ESPNScheduleClient(loader: loader), cache: cache)
+        await store.start()
+
+        let report = try #require(store.lastFetchReport)
+        #expect(report.queries.count == LeagueCatalog.defaultQueries.count)
+        #expect(report.queries.allSatisfy { $0.outcome == .httpStatus(404) && $0.attemptsUsed == 1 })
+        #expect(report.queries.map(\.query) == LeagueCatalog.defaultQueries)
+        #expect(store.games.map(\.id) == saved.games.map(\.id))
+        #expect(store.refreshProblem?.hasPrefix("Couldn't reach ESPN. Showing schedule from") == true)
+        #expect(try Data(contentsOf: file) == before)
+    }
+
+    @Test func emptyLivePollFailureRetainsReportWithoutTouchingGamesOrBanner() async throws {
+        let loader = ModeLoader(.status(404))
+        let clock = ManualPlaybackClock()
+        let store = store(loader, clock: clock)
+        let games = store.games
+        let revision = store.gamesRevision
+        store.setLiveContentVisible(true, owner: owner)
+        await clock.advance(by: 30)
+        await settle(400)
+        store.setLiveContentVisible(false, owner: owner)
+
+        let report = try #require(store.lastFetchReport)
+        #expect(!report.queries.isEmpty)
+        #expect(report.queries.allSatisfy { $0.outcome == .httpStatus(404) })
+        #expect(store.games == games)
+        #expect(store.gamesRevision == revision)
+        #expect(store.refreshProblem == nil)
+    }
+
+    @Test func successfulPollReplacesReportAndSnapshotStaysGamesAndFetchedAtOnly() async throws {
+        let file = cacheFile()
+        let loader = ModeLoader(.payload(payload))
+        let store = ScheduleStore(
+            client: ESPNScheduleClient(loader: loader), cache: JSONFileStore(fileURL: file))
+        await store.refresh()
+        let report = try #require(store.lastFetchReport)
+        #expect(report.queries.filter { $0.query.endpoint == .header }.allSatisfy { $0.outcome == .ok })
+        #expect(report.queries.contains { $0.outcome == .decode })  // the header payload is not a scoreboard
+        #expect(report.queries.contains { $0.gameCount > 0 })
+        let json = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
+        #expect(Set(try #require(json).keys) == ["fetchedAt", "games"])
+    }
+
+    @Test func stalePollCannotReplaceNewerFullReport() async throws {
+        let loader = ModeLoader(.payload(payload))
+        let clock = ManualPlaybackClock()
+        let store = store(loader, clock: clock)
+        store.setLiveContentVisible(true, owner: owner)
+        await loader.hold()
+        await clock.advance(by: 30)
+        await settle(400)
+        #expect(await loader.entered > 0)  // the poll's fetch is in flight, held
+
+        await loader.setMode(.status(404))
+        await loader.stopHolding()
+        await store.refresh()
+        let full = try #require(store.lastFetchReport)
+        #expect(full.queries.count == LeagueCatalog.defaultQueries.count)
+
+        await loader.releaseHeld()
+        await settle(400)
+        store.setLiveContentVisible(false, owner: owner)
+        #expect(store.lastFetchReport == full)
+    }
+
+    @Test func cancelledFetchKeepsPreviousReportAndGames() async throws {
+        let loader = ModeLoader(.status(404))
+        let store = store(loader)
+        await store.refresh()
+        let previous = try #require(store.lastFetchReport)
+        let games = store.games
+
+        await loader.hold()
+        let entered = await loader.entered
+        let task = Task { await store.refresh() }
+        while await loader.entered == entered { await Task.yield() }
+        task.cancel()
+        await loader.stopHolding()
+        await loader.releaseHeld()
+        await task.value
+        #expect(store.lastFetchReport == previous)
+        #expect(store.games == games)
+        #expect(store.isRefreshing == false)
+    }
+
+    @Test func lastLeaseCancellationDuringRetryDropsLateDiagnostics() async throws {
+        let loader = ModeLoader(.status(502))
+        let clock = ManualPlaybackClock()
+        let retryGate = SearchTestGate()
+        let store = store(loader, clock: clock, retrySleep: { _ in try await retryGate.wait() })
+        store.setLiveContentVisible(true, owner: owner)
+        await clock.advance(by: 30)
+        await retryGate.untilEntered(1)
+        await settle(200)
+        let attemptsBefore = await loader.entered
+        let waiting = await retryGate.entered
+        #expect(attemptsBefore == waiting)  // each first attempt is waiting on its one retry
+
+        store.setLiveContentVisible(false, owner: owner)  // last owner leaves (background screen)
+        await settle(400)
+        #expect(await retryGate.cancelled == waiting)
+        #expect(await loader.entered == attemptsBefore)  // no second HTTP attempt
+        #expect(store.lastFetchReport == nil)
+        #expect(store.refreshProblem == nil)
+    }
+}
