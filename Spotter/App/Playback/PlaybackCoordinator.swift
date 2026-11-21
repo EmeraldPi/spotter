@@ -374,8 +374,8 @@ final class PlaybackCoordinator {
 
     private var canCommandTiles: Bool { isForegroundEligible && selectedTab == .multiview && singlePlayer == nil }
 
-    /// Moves audio (and the primary role) to a tile. Re-selecting the audible tile is a no-op; same-role mute and
-    /// unmute stay volume-only inside the session.
+    /// Moves audio to a tile by volume only (the primary role stays put and no engine reloads). Re-selecting the
+    /// audible tile is a no-op.
     func selectAudio(tileID: UUID) async {
         // A hidden (retained) tile may be chosen: the session brings it on screen in place of another.
         guard canCommandTiles, multiview.isPlayable(tileID: tileID), tileID != multiview.audibleTileID else { return }

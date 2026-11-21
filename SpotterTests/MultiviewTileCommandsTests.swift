@@ -27,7 +27,8 @@ import Testing
         await env.coordinator.selectAudio(tileID: second)
         await settle()
         #expect(session.audibleTileID == second)
-        #expect(session.primaryTileID == second)
+        #expect(session.primaryTileID == first)  // stable primary: audio moves by volume only
+        #expect(!env.hub.log.dropFirst(before.count).contains { $0.contains("stop") || $0.contains("load") })
     }
 
     @Test func commandsAreIgnoredOutsideTheMultiviewTab() async {

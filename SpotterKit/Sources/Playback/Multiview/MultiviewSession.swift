@@ -4,10 +4,12 @@ import SpotterModels
 
 /// Owns up to four tile assignments and their engines' lifetime.
 ///
-/// **Primary follows audible.** The audible tile is the sole `.primary` engine and every other loaded tile is
-/// `.secondary`, so `primaryTileID == audibleTileID`. Changing the audible tile stops and reloads only the affected
-/// pair; same-role volume changes (mute/unmute/reselect) never reload. A terminal failure, removal or withdrawn
-/// intent on the audible tile moves both roles to the first eligible survivor in session order.
+/// **Stable primary, volume-only audio.** `primaryTileID` (the sole `.primary` engine) is independent of
+/// `audibleTileID`. Audio selection only changes volumes and never stops or reloads an engine. The primary persists
+/// while its tile stays assigned and eligible (hidden tiles keep the designation while stopped) and migrates only
+/// when it departs (removed, source unavailable, terminal failure, intent withdrawn) to the first eligible survivor
+/// in session order, which reloads secondary → primary once. Audio migrates on its own, by the same survivor rule,
+/// without a reload.
 ///
 /// Every state change runs one synchronous reconciliation: mute outputs, stop departing and role-changing engines,
 /// then set volumes and load what is wanted. Hidden, inactive and ineligible tiles hold no engine. There is no
@@ -26,8 +28,8 @@ public final class MultiviewSession {
     public private(set) var isAudioMuted = false
     public var layout: MultiviewLayout = .grid
 
-    /// Equal to `audibleTileID`, including an inactive desired selection.
-    public var primaryTileID: UUID? { audibleTileID }
+    /// The tile whose engine is (or, once visible and active, will be) the `.primary` output. Independent of audio.
+    public private(set) var primaryTileID: UUID?
 
     @ObservationIgnored private let controllerFactory: @MainActor (PlaybackRequest) -> PlaybackController
     @ObservationIgnored private let sourceAvailability: @MainActor (SourceID) -> Bool
@@ -204,6 +206,7 @@ public final class MultiviewSession {
         }
         tiles = []
         audibleTileID = nil
+        primaryTileID = nil
         visibleTileIDs = []
     }
 
@@ -265,7 +268,7 @@ public final class MultiviewSession {
             visibleTileIDs.contains(tile.id), isSourceAvailable(controller.currentCandidate.channel.sourceID),
             controller.canStartCurrentCandidate
         else { return nil }
-        return tile.id == audibleTileID ? .primary : .secondary
+        return tile.id == primaryTileID ? .primary : .secondary
     }
 
     private func isSourceAvailable(_ id: SourceID) -> Bool {
@@ -280,11 +283,15 @@ public final class MultiviewSession {
         Set(tiles.filter { $0.id != tileID }.map { $0.controller.currentCandidate.channel.id })
     }
 
-    /// With no audible tile, a tile about to play becomes it before it loads, so it loads once as primary.
+    /// With no audible tile, a tile about to play becomes audible before it loads. It confers no primary status on
+    /// its own: only when no primary exists at all does the tile take that (empty) slot, so it loads exactly once.
     private func claimAudioIfNeeded(_ tile: MultiviewTile) {
         guard audibleTileID == nil || self.tile(id: audibleTileID!) == nil else { return }
         audibleTileID = tile.id
-        tile.controller.recordDesiredRole(.primary)
+        if primaryTileID == nil || self.tile(id: primaryTileID!) == nil {
+            primaryTileID = tile.id
+            tile.controller.recordDesiredRole(.primary)
+        }
     }
 
     private func reconcile() {
@@ -307,6 +314,10 @@ public final class MultiviewSession {
         if let id = audibleTileID, !(tile(id: id).map(isEligible) ?? false) { audibleTileID = nil }
         if audibleTileID == nil { audibleTileID = tiles.first(where: isEligible)?.id }
         let audible = audibleTileID
+        // Primary: keep it while its tile is eligible (hidden tiles keep it); only departure migrates it.
+        if let id = primaryTileID, !(tile(id: id).map(isEligible) ?? false) { primaryTileID = nil }
+        if primaryTileID == nil { primaryTileID = tiles.first(where: isEligible)?.id }
+        let primary = primaryTileID
 
         let visible = computeVisible(audible: audible)
         if visible != visibleTileIDs { visibleTileIDs = visible }
@@ -321,7 +332,7 @@ public final class MultiviewSession {
         let plans = tiles.map { tile in
             Plan(
                 tile: tile,
-                role: tile.id == audible ? .primary : .secondary,
+                role: tile.id == primary ? .primary : .secondary,
                 volume: tile.id == audible && !isAudioMuted ? 1 : 0,
                 shouldLoad: isActive && audioReady() && visibleSet.contains(tile.id) && isEligible(tile))
         }
