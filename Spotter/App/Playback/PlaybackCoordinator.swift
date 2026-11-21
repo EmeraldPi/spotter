@@ -639,7 +639,7 @@ extension PlaybackCoordinator {
             await addToMultiview(PlaybackPreviewData.request(names: ["Demo Sports 5"]))
         case .swap:
             if let first = multiview.tiles.first { requestSwap(tileID: first.id) }
-        case .two, .four, .focus, .connectionLimit:
+        case .one, .two, .four, .focus, .connectionLimit:
             break
         }
     }

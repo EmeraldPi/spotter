@@ -20,15 +20,15 @@ struct MultiviewView: View {
                 if session.tiles.isEmpty {
                     MultiviewEmptyState()
                 } else {
-                    // The canvas fills the whole container, under the floating tab bar, so hiding or showing the bar
-                    // never moves a video pixel. The (safe-area-respecting) placeholder only supplies the size.
+                    // The canvas fills the whole screen edge to edge (under the status bar, nav toolbar and tab bar), so
+                    // no chrome state ever moves a video pixel. The (safe-area-respecting) placeholder only supplies the size.
                     Color.clear
                         .overlay {
                             MultiviewCanvas(
                                 tiles: visible, layout: session.layout, audibleTileID: session.audibleTileID,
                                 chrome: chrome, overlayHeight: bottomSafeInset + (hidden.isEmpty ? 0 : menuHeight)
                             )
-                            .ignoresSafeArea(.container, edges: .bottom)
+                            .ignoresSafeArea(.container, edges: [.top, .bottom])
                         }
                         .overlay(alignment: .bottom) {
                             if !hidden.isEmpty {

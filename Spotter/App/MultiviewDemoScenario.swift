@@ -1,5 +1,6 @@
 /// A deterministic Multiview scene for DEBUG demos and screenshots. Pure values: never a URL or credential.
 enum MultiviewDemoScenario: String, CaseIterable, Equatable {
+    case one
     case two
     case four
     case focus
@@ -9,5 +10,5 @@ enum MultiviewDemoScenario: String, CaseIterable, Equatable {
     /// Two tiles with the swap picker open on the first.
     case swap
 
-    var tileCount: Int { self == .two || self == .swap ? 2 : 4 }
+    var tileCount: Int { self == .one ? 1 : self == .two || self == .swap ? 2 : 4 }
 }

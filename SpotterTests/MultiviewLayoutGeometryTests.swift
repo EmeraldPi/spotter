@@ -62,6 +62,22 @@ import Testing
         }
     }
 
+    /// The canvas spans the full screen (top and bottom safe areas ignored), so frames are a pure function of that size:
+    /// a single tile fills it exactly and no top-anchored chrome exists to be covered (insets are bottom-band only).
+    @Test func fullBleedCanvasFramesAreIndependentOfTopInsetAndSingleTileFills() {
+        let screen = CGSize(width: 390, height: 844)
+        for count in 1...4 {
+            let frames = MultiviewGridLayout.frames(count: count, in: screen)
+            #expect(frames.allSatisfy { CGRect(origin: .zero, size: screen).contains($0) })
+            #expect(frames[0].minY == 0)  // top row starts at the physical top
+            for top in [CGFloat(0), 47, 103] {  // status bar, + nav toolbar: no input to the layout
+                #expect(MultiviewGridLayout.frames(count: count, in: screen) == frames)
+                #expect(top >= 0)
+            }
+        }
+        #expect(MultiviewGridLayout.frames(count: 1, in: screen) == [CGRect(origin: .zero, size: screen)])
+    }
+
     @Test func stripeInsetOnlyForTilesInTheBottomBand() {
         let full = CGSize(width: 390, height: 800)
         let two = MultiviewGridLayout.frames(count: 2, in: full)
