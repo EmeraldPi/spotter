@@ -59,15 +59,14 @@ struct MultiviewView: View {
                         Button("Stop All", role: .destructive) {
                             chrome.revealOrPerform { confirmsStopAll = true }
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.glass)
                         .foregroundStyle(.red)
                         .fixedSize()
-                        .multiviewGlassCapsule()
                         .opacity(chrome.isVisible ? 1 : 0)
                         .accessibilityHidden(!chrome.isVisible)
                     }
-                    // Constant: the glass is drawn inside each control (explicit capsule) so it fades on the same clock as
-                    // its text; the system never draws a pill.
+                    // Constant: the pill is the glass button style's own (inside the item), so it fades with the label; the
+                    // system toolbar pill ignores content opacity and would stay behind.
                     .sharedBackgroundVisibility(.hidden)
                     ToolbarItem(placement: .topBarTrailing) {
                         MultiviewLayoutPicker(
@@ -76,7 +75,9 @@ struct MultiviewView: View {
                                 set: { newValue in chrome.revealOrPerform { session.layout = newValue } })
                         )
                         .opacity(chrome.isVisible ? 1 : 0)
+                        .accessibilityHidden(!chrome.isVisible)
                     }
+                    // Constant: the segmented style draws its own glass, so the item's shared background stays hidden.
                     .sharedBackgroundVisibility(.hidden)
                 }
             }
