@@ -90,6 +90,23 @@ import Testing
         #expect(MultiviewStripeInset.insets(frames: [], canvasHeight: 600, overlay: 40).isEmpty)
     }
 
+    /// A tile no taller than stripe + bar band must still show its stripe: the applied inset leaves the stripe inside.
+    @Test func shortTileKeepsStripeInsideBounds() {
+        let stripe: CGFloat = 40
+        // Short tile fully inside the bottom band: raw inset equals its whole height.
+        let frames = [CGRect(x: 0, y: 700, width: 390, height: 60)]
+        let raw = MultiviewStripeInset.insets(frames: frames, canvasHeight: 760, overlay: 120)
+        #expect(raw == [60])
+        for (frame, inset) in zip(frames, raw) {
+            let applied = MultiviewStripeInset.clamped(inset, tileHeight: frame.height, stripeHeight: stripe)
+            #expect(applied == 20)
+            // Stripe occupies [height - applied - stripe, height - applied] in tile space.
+            #expect(frame.height - applied - stripe >= 0)
+        }
+        #expect(MultiviewStripeInset.clamped(83, tileHeight: 30, stripeHeight: 40) == 0)
+        #expect(MultiviewStripeInset.clamped(10, tileHeight: 300, stripeHeight: 40) == 10)
+    }
+
     @Test func focusFramesStayInsideBounds() {
         for size in [portrait, wide] {
             for count in 1...4 {

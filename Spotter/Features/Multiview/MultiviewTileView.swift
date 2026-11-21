@@ -11,6 +11,8 @@ struct MultiviewTileView: View {
     var onTap: () -> Void = {}
     /// Lifts the bottom stripe (never the video) clear of a bar floating over this tile.
     var stripeBottomInset: CGFloat = 0
+    @State private var tileHeight: CGFloat = .infinity
+    @State private var stripeHeight: CGFloat = 0
     @Environment(PlaybackCoordinator.self) private var coordinator
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -28,8 +30,11 @@ struct MultiviewTileView: View {
                     channelName: controller.currentCandidate.channel.name, scoreText: scoreText,
                     sourceName: controller.currentCandidate.sourceName, isAudible: isAudible,
                     isMuted: coordinator.multiview.isAudioMuted)
-                    .padding(.bottom, stripeBottomInset)
+                    .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { stripeHeight = $0 }
+                    .padding(.bottom, MultiviewStripeInset.clamped(
+                        stripeBottomInset, tileHeight: tileHeight, stripeHeight: stripeHeight))
             }
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { tileHeight = $0 }
             .opacity(showsChrome ? 1 : 0)
         }
         .clipShape(.rect(cornerRadius: 10))
