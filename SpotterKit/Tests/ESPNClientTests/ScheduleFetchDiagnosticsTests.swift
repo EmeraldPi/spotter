@@ -328,7 +328,12 @@ private actor Flag {
         }
     }
 
-    /// Every value reachable by reflection from `value`, depth-first.
+    /// Every value reachable by reflection from `value`, depth-first. A stored `Optional` child keeps its dynamic type
+    /// name even when nil (`Optional<URL>`), so the type-name walk below also sees nil-valued optional properties.
+    ///
+    /// Accepted residual: the value walk cannot inspect a nil optional, and the type-name walk only sees what a
+    /// fixture instantiates (an unconstructed enum case, or a payload hidden behind `Any`, escapes both). A future
+    /// sensitive field must therefore be populated in these fixtures.
     private func storedValues(_ value: Any) -> [Any] {
         [value] + Mirror(reflecting: value).children.flatMap { storedValues($0.value) }
     }
@@ -337,32 +342,49 @@ private actor Flag {
         let hostile = URL(string: "https://site.web.api.espn.com/apis/v2/scoreboard/header?sport=basketball&league=nba&dates=20261117"
             + "&username=SENTINELUSER&password=SENTINELPASS&token=SENTINELTOKEN")!
         let label = try #require(ScheduleRequestLabel(url: hostile, query: nba))
+        // A rejected address yields no label and contributes nothing.
+        let rejected = URL(string: "https://xtream.example.com/live/SENTINELUSER/SENTINELPASS/1.ts")!
+        #expect(ScheduleRequestLabel(url: rejected, query: nba) == nil)
+
         let attempt = ScheduleAttemptDiagnostic(
             query: nba, urlIndex: 0, attempt: 1, request: label, outcome: .network, duration: .zero, gameCount: 0,
             timestamp: fixedDate)
+        let unlabelled = ScheduleAttemptDiagnostic(
+            query: nba, urlIndex: 1, attempt: 1, request: nil, outcome: .timeout, duration: .zero, gameCount: 0,
+            timestamp: fixedDate)
         let row = ScheduleQueryDiagnostic(
-            query: nba, outcome: .network, attemptsUsed: 1, requestCount: 1, duration: .zero, gameCount: 0,
-            timestamp: fixedDate, attempts: [attempt])
+            query: nba, outcome: .network, attemptsUsed: 1, requestCount: 2, duration: .zero, gameCount: 0,
+            timestamp: fixedDate, attempts: [attempt, unlabelled])
         let report = ScheduleFetchReport(queries: [row], timestamp: fixedDate, duration: .zero)
         let events: [ScheduleFetchEvent] = [
-            .attemptFinished(attempt), .retryScheduled(query: nba, urlIndex: 0, timestamp: fixedDate), .queryFinished(row),
+            .attemptFinished(attempt), .attemptFinished(unlabelled),
+            .retryScheduled(query: nba, urlIndex: 0, timestamp: fixedDate), .queryFinished(row),
         ]
 
         var values: [Any] = storedValues(report)
         for event in events { values += storedValues(event) }
         #expect(values.count > 20)
+        let forbiddenTypeNames = ["URL", "Data", "Error", "NSError", "HTTPURLResponse"]
         var sawLabel = false
         for value in values {
+            let typeName = String(reflecting: type(of: value))
+            if value is ScheduleRequestLabel {
+                // The only allowlisted type: its value must be the canonical sanitized label.
+                #expect((value as? ScheduleRequestLabel)?.text == label.text)
+                sawLabel = true
+                continue
+            }
+            for forbidden in forbiddenTypeNames { #expect(!typeName.contains(forbidden), "\(typeName)") }
             #expect(!(value is URL) && !(value is URLRequest) && !(value is Data) && !(value is any Error))
             #expect(!(value is NSError) && !(value is HTTPURLResponse))
             if let string = value as? String {
                 #expect(!string.contains("SENTINEL"))
                 #expect(!string.contains("://"))
-                if string == label.text { sawLabel = true }
             }
         }
         #expect(sawLabel)
         // A sanitized label is host/path plus only sport, league and dates.
         #expect(label.text == "site.web.api.espn.com/apis/v2/scoreboard/header?sport=basketball&league=nba&dates=20261117")
+        #expect(!values.contains { String(describing: $0).contains("SENTINEL") })
     }
 }
