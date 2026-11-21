@@ -8,6 +8,9 @@ struct MatchingDriver: ViewModifier {
     @Environment(MatchStore.self) private var matchStore
     var isEnabled = true
 
+    /// Fixed rematch cadence; not a user setting and unrelated to the IPTV refresh ages.
+    static let rematchInterval: Duration = .seconds(300)
+
     func body(content: Content) -> some View {
         content.task(id: trigger) {
             guard isEnabled, trigger.ready else { return }
@@ -15,7 +18,7 @@ struct MatchingDriver: ViewModifier {
                 await matchStore.update(
                     games: scheduleStore.games, contentRevision: sourcesStore.contentRevision,
                     loadContent: { await sourcesStore.matchContent() })
-                try? await Task.sleep(for: .seconds(300))
+                try? await Task.sleep(for: Self.rematchInterval)
             }
         }
     }
