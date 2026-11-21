@@ -95,6 +95,8 @@ struct MultiviewView: View {
                     voiceOverEnabled: voiceOverEnabled) ? .visible : .hidden,
                 for: .tabBar
             )
+            // Readable chrome over active video; the empty state inherits the global appearance.
+            .toolbarColorScheme(session.tiles.isEmpty ? nil : .dark, for: .navigationBar, .tabBar)
             .animation(reduceMotion ? nil : .smooth, value: chrome.isVisible)
             .onChange(of: chrome.isVisible) { _, isVisible in
                 // Show-time catch-up: a hidden-state rotation/resize may not change the inset again once shown.
