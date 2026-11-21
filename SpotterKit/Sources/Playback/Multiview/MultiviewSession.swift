@@ -217,15 +217,18 @@ public final class MultiviewSession {
         guard isActive, visibleTileIDs.contains(tileID), let tile = tile(id: tileID) else { return false }
         let excluded = occupiedChannels(excluding: tileID)
         guard tile.controller.request.queue.next(excluding: excluded) != nil else { return false }
-        claimAudioIfNeeded(tile)
-        return tile.controller.tryNextStream(excluding: excluded)
+        let claimed = claimAudioIfNeeded(tile)
+        let advanced = tile.controller.tryNextStream(excluding: excluded)
+        if claimed { releaseClaimIfIneligible(tile) }
+        return advanced
     }
 
     /// Explicit Retry of a tile; the load uses the tile's current desired role (secondary after demotion).
     public func retry(tileID: UUID) {
         guard isActive, visibleTileIDs.contains(tileID), let tile = tile(id: tileID) else { return }
-        claimAudioIfNeeded(tile)
+        let claimed = claimAudioIfNeeded(tile)
         tile.controller.retry()
+        if claimed { releaseClaimIfIneligible(tile) }
     }
 
     /// Replaces retained metadata for tiles whose game appears in `games`. Never touches engines.
@@ -285,13 +288,29 @@ public final class MultiviewSession {
 
     /// With no audible tile, a tile about to play becomes audible before it loads. It confers no primary status on
     /// its own: only when no primary exists at all does the tile take that (empty) slot, so it loads exactly once.
-    private func claimAudioIfNeeded(_ tile: MultiviewTile) {
-        guard audibleTileID == nil || self.tile(id: audibleTileID!) == nil else { return }
+    /// Only a tile whose current candidate may start (source available, validated) can claim. Returns true when it did.
+    @discardableResult
+    private func claimAudioIfNeeded(_ tile: MultiviewTile) -> Bool {
+        guard audibleTileID == nil || self.tile(id: audibleTileID!) == nil else { return false }
+        let controller = tile.controller
+        guard isSourceAvailable(controller.currentCandidate.channel.sourceID), controller.canStartCurrentCandidate,
+            validatedChannels?.contains(controller.currentCandidate.channel.id) ?? true
+        else { return false }
         audibleTileID = tile.id
         if primaryTileID == nil || self.tile(id: primaryTileID!) == nil {
             primaryTileID = tile.id
-            tile.controller.recordDesiredRole(.primary)
+            controller.recordDesiredRole(.primary)
         }
+        return true
+    }
+
+    /// A claim made for a command the controller then refused (e.g. the next candidate's source is unavailable)
+    /// must not leave either ID on an ineligible tile.
+    private func releaseClaimIfIneligible(_ tile: MultiviewTile) {
+        guard !isEligible(tile) else { return }
+        if audibleTileID == tile.id { audibleTileID = nil }
+        if primaryTileID == tile.id { primaryTileID = nil }
+        reconcile()
     }
 
     private func reconcile() {

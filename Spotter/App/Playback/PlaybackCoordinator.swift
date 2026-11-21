@@ -370,7 +370,8 @@ final class PlaybackCoordinator {
     // MARK: Multiview tile commands
     //
     // Thin eligibility wrappers around session commands: each rechecks foreground/tab/visibility, lets the session
-    // apply its stop-before-role-change policy synchronously, publishes demand, and only then awaits audio.
+    // apply the command synchronously (audio selection is volume-only; Retry/Next/remove stop before any reload),
+    // publishes demand, and only then awaits audio.
 
     private var canCommandTiles: Bool { isForegroundEligible && selectedTab == .multiview && singlePlayer == nil }
 

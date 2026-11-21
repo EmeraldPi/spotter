@@ -317,6 +317,26 @@ struct MultiviewSessionTests {
         #expect(h.activePrimaries.map(\.name) == ["b"] && h.nonzeroVolume.map(\.name) == ["c"])
     }
 
+    @Test func retryAndNextOnUnavailableTileClaimNeitherAudioNorPrimary() async {
+        let h = Harness()
+        let session = h.makeSession()
+        session.add(h.request("a", extra: ["b"]))
+        await settle()
+        fail(h, "a")
+        await settle()
+        #expect(session.audibleTileID == nil && session.primaryTileID == nil)
+        h.unavailable = [PlaybackFixtures.sourceID]
+        session.refreshAvailability()
+        let id = session.tiles[0].id
+        let loads = h.engines.count
+        session.retry(tileID: id)
+        #expect(session.audibleTileID == nil && session.primaryTileID == nil)
+        _ = session.tryNextStream(tileID: id)
+        await settle()
+        #expect(session.audibleTileID == nil && session.primaryTileID == nil)
+        #expect(h.engines.count == loads && h.active.isEmpty)
+    }
+
     @Test func hiddenPrimaryRetainedAndResumed() async {
         let h = Harness()
         let session = h.makeSession()
