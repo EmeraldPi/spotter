@@ -20,11 +20,6 @@
 		5A0000000000000000000035 /* SpotterAbout in Frameworks */ = {isa = PBXBuildFile; productRef = 5A0000000000000000000036 /* SpotterAbout */; };
 /* End PBXBuildFile section */
 
-/* Begin PBXFileReference section */
-		5A0000000000000000000003 /* Spotter.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Spotter.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		5A0000000000000000000020 /* SpotterTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SpotterTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-/* End PBXFileReference section */
-
 /* Begin PBXContainerItemProxy section */
 		5A0000000000000000000026 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -35,13 +30,10 @@
 		};
 /* End PBXContainerItemProxy section */
 
-/* Begin PBXTargetDependency section */
-		5A0000000000000000000027 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = 5A0000000000000000000002 /* Spotter */;
-			targetProxy = 5A0000000000000000000026 /* PBXContainerItemProxy */;
-		};
-/* End PBXTargetDependency section */
+/* Begin PBXFileReference section */
+		5A0000000000000000000003 /* Spotter.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Spotter.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		5A0000000000000000000020 /* SpotterTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SpotterTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
 		5A00000000000000000000A1 /* Exceptions for "Spotter" folder in "Spotter" target */ = {
@@ -252,6 +244,14 @@
 		};
 /* End PBXSourcesBuildPhase section */
 
+/* Begin PBXTargetDependency section */
+		5A0000000000000000000027 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 5A0000000000000000000002 /* Spotter */;
+			targetProxy = 5A0000000000000000000026 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
 /* Begin XCBuildConfiguration section */
 		5A000000000000000000000C /* Debug */ = {
 			isa = XCBuildConfiguration;
@@ -307,6 +307,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_ASSET_PATHS = "\"Spotter/Preview Content\"";
+				DEVELOPMENT_TEAM = 36A3B5W6RS;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Spotter/Info.plist;
@@ -334,6 +335,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_ASSET_PATHS = "\"Spotter/Preview Content\"";
+				DEVELOPMENT_TEAM = 36A3B5W6RS;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Spotter/Info.plist;
