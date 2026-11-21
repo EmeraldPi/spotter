@@ -42,7 +42,7 @@ struct MultiviewReplacementChooser: View {
                     }
                 }
             }
-            .navigationTitle("Multiview Is Full")
+            .navigationTitle(isFull ? "Multiview Is Full" : "Add to Multiview")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

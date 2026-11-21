@@ -68,6 +68,22 @@ import Testing
         #expect(MultiviewPickerContent.fallbackRequest(original, selecting: F.id("f3")) != nil)
     }
 
+    @Test func fallbackOffersOnlyValidatedCandidatesNotThoseRetainedFromIncompleteSources() throws {
+        var original = F.request("f1", "f2", "f3")
+        // Snapshot lacks f2 but the source is not complete: f2 stays in the queue, unvalidated.
+        original.queue.reconcile(
+            channelsByID: F.lookup(["f1", "f3"]), enabledSources: [F.sourceA], completeSources: [])
+        #expect(original.queue.remainingCandidates.map(\.id) == [F.id("f1"), F.id("f2"), F.id("f3")])
+        #expect(MultiviewPickerContent.fallbackRequest(original, selecting: F.id("f2")) == nil)
+        let picked = try #require(MultiviewPickerContent.fallbackRequest(original, selecting: F.id("f3")))
+        #expect(picked.queue.remainingCandidates.map(\.id) == [F.id("f3")])
+        #expect(MultiviewPickerContent.content(matches: nil, fallback: original) == .fallback)
+        // Nothing validated at all: explanatory empty state rather than an unusable list.
+        var none = F.request("f1")
+        none.queue.reconcile(channelsByID: [:], enabledSources: [F.sourceA], completeSources: [])
+        #expect(MultiviewPickerContent.content(matches: nil, fallback: none) == .empty)
+    }
+
     @Test func occupiedChannelsExcludeTheTilesOwn() {
         let tiles = [(id: UUID(), channel: F.id("a")), (id: UUID(), channel: F.id("b"))]
         let occupied = MultiviewPickerContent.occupiedChannels(tiles, excluding: tiles[0].id)

@@ -24,7 +24,7 @@ struct MultiviewView: View {
                 }
             }
             .navigationTitle("Multiview")
-            .toolbarTitleDisplayMode(.inlineLarge)
+            .toolbarTitleDisplayMode(.inline)
             .toolbar {
                 if !session.tiles.isEmpty {
                     ToolbarItem(placement: .topBarLeading) {

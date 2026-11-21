@@ -31,7 +31,7 @@ struct MultiviewGameStreamPicker: View {
                 }
             case .fallback:
                 if let fallbackRequest {
-                    ForEach(fallbackRequest.queue.remainingCandidates) { candidate in
+                    ForEach(fallbackRequest.queue.loadableRemainingCandidates) { candidate in
                         MultiviewStreamRow(
                             channel: candidate.channel, detail: candidate.sourceName,
                             isUnavailable: occupied.contains(candidate.id)

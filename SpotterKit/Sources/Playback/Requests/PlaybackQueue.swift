@@ -24,6 +24,13 @@ public struct PlaybackQueue: Sendable {
     /// The current candidate and the ones after it.
     public var remainingCandidates: [PlaybackCandidate] { Array(candidates[index...]) }
 
+    /// The current and following candidates that may actually be loaded: source enabled and, once a snapshot was
+    /// reconciled, present in it. Candidates retained only because their source's snapshot is incomplete are
+    /// excluded, so a queue rebuilt from this list can never wait on an unvalidated channel.
+    public var loadableRemainingCandidates: [PlaybackCandidate] {
+        candidates[index...].filter(isLoadable)
+    }
+
     /// The next candidate after the current one whose channel is not excluded and may be loaded.
     public func next(excluding: Set<ChannelID> = []) -> PlaybackCandidate? {
         nextIndex(excluding: excluding).map { candidates[$0] }

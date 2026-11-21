@@ -23,14 +23,14 @@ enum MultiviewPickerContent {
     /// Fresh matches win; an aged-out or empty list falls back to the tile's remaining queue; otherwise empty.
     static func content(matches: GameMatches?, fallback: PlaybackRequest?) -> Content {
         if (matches?.streamCount ?? 0) > 0 { return .matches }
-        if fallback != nil { return .fallback }
+        if let fallback, !fallback.queue.loadableRemainingCandidates.isEmpty { return .fallback }
         return .empty
     }
 
     /// A new forward-only request seeded from `request`'s remaining candidates, starting at `channelID`.
-    /// It can only reach channels the request still holds, so a pruned or disabled source cannot reappear.
+    /// It is built from validated, loadable candidates only, and can only reach channels the request still holds, so a pruned or disabled source cannot reappear.
     static func fallbackRequest(_ request: PlaybackRequest, selecting channelID: ChannelID) -> PlaybackRequest? {
-        let remaining = request.queue.remainingCandidates
+        let remaining = request.queue.loadableRemainingCandidates
         guard let queue = PlaybackQueue(candidates: remaining, selected: channelID) else { return nil }
         return PlaybackRequest(game: request.game, kind: request.kind, queue: queue)
     }

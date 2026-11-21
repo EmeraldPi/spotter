@@ -22,6 +22,20 @@ private func keys(_ candidates: [PlaybackCandidate]) -> [String] {
         #expect(keys(queue.remainingCandidates) == ["c", "d"])
     }
 
+    @Test func loadableRemainingExcludesCandidatesRetainedFromIncompleteSources() throws {
+        var queue = try #require(
+            PlaybackQueue(
+                candidates: ["a", "b", "c"].map(PlaybackFixtures.candidate), selected: PlaybackFixtures.id("a")))
+        let source = queue.current.channel.sourceID
+        // The snapshot lacks "b" but is not complete: "b" is retained, yet not validated.
+        queue.reconcile(
+            channelsByID: [PlaybackFixtures.id("a"): queue.current.channel,
+                           PlaybackFixtures.id("c"): PlaybackFixtures.candidate("c").channel],
+            enabledSources: [source], completeSources: [])
+        #expect(keys(queue.remainingCandidates) == ["a", "b", "c"])
+        #expect(keys(queue.loadableRemainingCandidates) == ["a", "c"])
+    }
+
     @Test func emptyOrAbsentSelectionFails() {
         #expect(PlaybackQueue(candidates: [], selected: PlaybackFixtures.id("a")) == nil)
         #expect(PlaybackQueue(candidates: [PlaybackFixtures.candidate("a")], selected: PlaybackFixtures.id("z")) == nil)
