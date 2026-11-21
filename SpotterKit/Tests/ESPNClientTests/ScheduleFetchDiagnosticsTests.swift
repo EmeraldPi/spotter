@@ -328,17 +328,41 @@ private actor Flag {
         }
     }
 
-    @Test func attemptAndQueryValuesHaveNoErrorBodyOrAddressFields() throws {
+    /// Every value reachable by reflection from `value`, depth-first.
+    private func storedValues(_ value: Any) -> [Any] {
+        [value] + Mirror(reflecting: value).children.flatMap { storedValues($0.value) }
+    }
+
+    @Test func diagnosticValuesStoreNoErrorBodyOrAddress() throws {
+        let hostile = URL(string: "https://site.web.api.espn.com/apis/v2/scoreboard/header?sport=basketball&league=nba&dates=20261117"
+            + "&username=SENTINELUSER&password=SENTINELPASS&token=SENTINELTOKEN")!
+        let label = try #require(ScheduleRequestLabel(url: hostile, query: nba))
         let attempt = ScheduleAttemptDiagnostic(
-            query: nba, urlIndex: 0, attempt: 1, request: nil, outcome: .network, duration: .zero, gameCount: 0, timestamp: fixedDate)
+            query: nba, urlIndex: 0, attempt: 1, request: label, outcome: .network, duration: .zero, gameCount: 0,
+            timestamp: fixedDate)
         let row = ScheduleQueryDiagnostic(
             query: nba, outcome: .network, attemptsUsed: 1, requestCount: 1, duration: .zero, gameCount: 0,
             timestamp: fixedDate, attempts: [attempt])
-        #expect(Mirror(reflecting: attempt).children.map(\.label)
-            == ["query", "urlIndex", "attempt", "request", "outcome", "duration", "gameCount", "timestamp"])
-        #expect(Mirror(reflecting: row).children.map(\.label)
-            == ["query", "outcome", "attemptsUsed", "requestCount", "duration", "gameCount", "timestamp", "attempts"])
-        #expect(Mirror(reflecting: ScheduleRequestLabel(url: ScheduleRequestBuilder.urls(for: nba, now: now, calendar: calendar)[0], query: nba)!)
-            .children.map(\.label) == ["text"])
+        let report = ScheduleFetchReport(queries: [row], timestamp: fixedDate, duration: .zero)
+        let events: [ScheduleFetchEvent] = [
+            .attemptFinished(attempt), .retryScheduled(query: nba, urlIndex: 0, timestamp: fixedDate), .queryFinished(row),
+        ]
+
+        var values: [Any] = storedValues(report)
+        for event in events { values += storedValues(event) }
+        #expect(values.count > 20)
+        var sawLabel = false
+        for value in values {
+            #expect(!(value is URL) && !(value is URLRequest) && !(value is Data) && !(value is any Error))
+            #expect(!(value is NSError) && !(value is HTTPURLResponse))
+            if let string = value as? String {
+                #expect(!string.contains("SENTINEL"))
+                #expect(!string.contains("://"))
+                if string == label.text { sawLabel = true }
+            }
+        }
+        #expect(sawLabel)
+        // A sanitized label is host/path plus only sport, league and dates.
+        #expect(label.text == "site.web.api.espn.com/apis/v2/scoreboard/header?sport=basketball&league=nba&dates=20261117")
     }
 }
