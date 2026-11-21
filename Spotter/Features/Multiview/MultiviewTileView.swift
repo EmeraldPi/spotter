@@ -7,6 +7,8 @@ struct MultiviewTileView: View {
     let tile: MultiviewTile
     let isAudible: Bool
     let showsChrome: Bool
+    /// Tiles in the session; a single tile shows no audible border.
+    var tileCount: Int = 2
     /// Called on a tap, so the owner can show the chrome and restart its quiet window.
     var onTap: () -> Void = {}
     /// Lifts the bottom stripe (never the video) clear of a bar floating over this tile.
@@ -39,7 +41,7 @@ struct MultiviewTileView: View {
         }
         .clipShape(.rect(cornerRadius: 10))
         .overlay {
-            if isAudible {
+            if MultiviewChromePolicy.showsAudibleBorder(tileCount: tileCount, isAudible: isAudible) {
                 RoundedRectangle(cornerRadius: 10)
                     .strokeBorder(.white.opacity(0.4), lineWidth: 1.5)
                     .opacity(showsChrome ? 1 : 0)

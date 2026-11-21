@@ -47,19 +47,9 @@ struct MultiviewView: View {
             .safeAreaInset(edge: .top) { AudioSessionNotice() }
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
-                // A custom principal title (no system navigation title) so it fades with the rest of the chrome.
-                // Opacity only, like the buttons, so the bar and canvas never relayout. Always shown when empty.
-                ToolbarItem(placement: .principal) {
-                    Text("Multiview")
-                        .font(.headline)
-                        .shadow(color: .black.opacity(0.6), radius: 3, y: 1)
-                        .accessibilityAddTraits(.isHeader)
-                        .opacity(session.tiles.isEmpty || chrome.isVisible ? 1 : 0)
-                }
-                .sharedBackgroundVisibility(.hidden)
                 if !session.tiles.isEmpty {
                     // The toolbar fades by opacity so the top bar never relayouts. While faded, the first tap only reveals (no accidental
-                    // Stop All / layout change); the bar's title is unchanged.
+                    // Stop All / layout change). The tab has no title.
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Stop All", role: .destructive) {
                             chrome.revealOrPerform { confirmsStopAll = true }

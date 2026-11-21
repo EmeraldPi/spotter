@@ -5,4 +5,9 @@ public enum MultiviewChromePolicy {
     public static func showsTabBar(hasTiles: Bool, chromeVisible: Bool, voiceOverEnabled: Bool) -> Bool {
         !hasTiles || chromeVisible || voiceOverEnabled
     }
+
+    /// The audible-tile border only distinguishes tiles from each other, so a lone screen-filling tile has none.
+    public static func showsAudibleBorder(tileCount: Int, isAudible: Bool) -> Bool {
+        isAudible && tileCount >= 2
+    }
 }

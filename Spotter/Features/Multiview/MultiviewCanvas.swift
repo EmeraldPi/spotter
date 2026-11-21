@@ -24,6 +24,7 @@ struct MultiviewCanvas: View {
             ForEach(Array(tiles.enumerated()), id: \.element.id) { index, tile in
                 MultiviewTileView(
                     tile: tile, isAudible: tile.id == audibleTileID, showsChrome: chrome.isVisible,
+                    tileCount: tiles.count,
                     onTap: { chrome.interact() }, stripeBottomInset: insets[index])
                     .layoutValue(key: MultiviewFocusKey.self, value: tile.id == audibleTileID)
             }
