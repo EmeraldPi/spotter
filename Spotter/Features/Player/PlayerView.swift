@@ -15,10 +15,19 @@ struct PlayerView: View {
         // VoiceOver users cannot tap the video to reveal controls, so they stay visible then.
         let showsControls = chrome.isVisible || voiceOverEnabled
         ZStack {
-            Color.black.ignoresSafeArea()
+            // The one chrome-toggle target: a dedicated layer behind everything. The video surface and the layers
+            // above never carry the toggle, so taps on controls or status content cannot reach it.
+            Color.black
+                .ignoresSafeArea()
+                .contentShape(.rect)
+                .onTapGesture { chrome.toggle() }
             PlaybackSurface(controller: controller)
                 .ignoresSafeArea()
+                .allowsHitTesting(false)
+            // Status content swallows its own taps (they do nothing); transparent space around it still reaches the video.
             PlayerStatusOverlay(controller: controller)
+                .contentShape(.rect)
+                .onTapGesture {}
             PlayerControls(
                 controller: controller,
                 onClose: { coordinator.closeSingle(id: controller.id) },
@@ -34,10 +43,6 @@ struct PlayerView: View {
             .allowsHitTesting(showsControls)
             .accessibilityHidden(!showsControls)
         }
-        .contentShape(.rect)
-        // Hidden controls take no touches, so only taps on the video (or on empty overlay space) reach this; taps on
-        // a visible control are handled by the control and do not toggle.
-        .onTapGesture { chrome.toggle() }
         .animation(reduceMotion ? nil : .smooth, value: showsControls)
         .onAppear { chrome.interact() }
         .onDisappear { chrome.cancel() }
