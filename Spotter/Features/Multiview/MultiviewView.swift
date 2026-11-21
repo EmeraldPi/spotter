@@ -45,7 +45,6 @@ struct MultiviewView: View {
                 }
             }
             .safeAreaInset(edge: .top) { AudioSessionNotice() }
-            .toolbarTitleDisplayMode(.inline)
             .toolbar {
                 if !session.tiles.isEmpty {
                     // The toolbar fades by opacity so the top bar never relayouts. While faded, the first tap only reveals (no accidental

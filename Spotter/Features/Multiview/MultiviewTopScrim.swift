@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// A persistent, subtle dark gradient along the very top of the full-bleed canvas so the status-bar glyphs and the
-/// chrome title stay readable over bright video. It never fades with chrome, never takes touches, and is an overlay
-/// only (no layout or measurement effect).
+/// A persistent, subtle dark gradient along the very top of the full-bleed canvas so the status-bar glyphs stay
+/// readable over bright video. It never fades with chrome, never takes touches, and is an overlay only (no layout
+/// or measurement effect).
 struct MultiviewTopScrim: View {
     static let height: CGFloat = 72
     static let topOpacity = 0.35
