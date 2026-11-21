@@ -19,6 +19,11 @@ struct SettingsView: View {
                 }
                 AppearanceSettingsSection()
                 RefreshIntervalsSettingsSection()
+                Section {
+                    NavigationLink(value: SettingsRoute.about) {
+                        Label("About", systemImage: "info.circle")
+                    }
+                }
                 if let problem = preferencesStore.saveProblem {
                     Section {
                         Text(problem).foregroundStyle(.red)
@@ -31,6 +36,9 @@ struct SettingsView: View {
                 case .favorites: FavoritesSettingsView()
                 case .hiddenLeagues: HiddenLeaguesSettingsView()
                 case .leagueOrder: LeagueOrderSettingsView()
+                case .about: AboutView()
+                case .disclosure(let id): DisclosureRouteView(id: id)
+                case .license(let resource): LicenseTextView(resource: resource)
                 }
             }
         }

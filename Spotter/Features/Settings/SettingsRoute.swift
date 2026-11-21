@@ -1,8 +1,12 @@
 import Foundation
+import SpotterAbout
 
-/// Typed destinations pushed from the Settings list (About joins in a later task).
+/// Typed destinations pushed inside Settings' single navigation stack.
 enum SettingsRoute: Hashable {
     case favorites
     case hiddenLeagues
     case leagueOrder
+    case about
+    case disclosure(id: String)
+    case license(resource: LicenseResource)
 }
