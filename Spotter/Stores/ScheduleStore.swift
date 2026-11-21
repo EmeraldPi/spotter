@@ -79,6 +79,8 @@ final class ScheduleStore {
 
         let now = Date()
         let result = await client.fetch(LeagueCatalog.defaultQueries, now: now, calendar: .current)
+        // A cancelled (possibly partial) fetch must publish nothing.
+        guard !Task.isCancelled else { return }
 
         let outcome = ScheduleRefreshOutcome.apply(result: result, cached: games, lastFullFetch: lastFullFetch, now: now)
         refreshProblem = outcome.problem

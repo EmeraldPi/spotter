@@ -125,4 +125,20 @@ struct ScheduleStoreTests {
         #expect(s.store.gamesRevision == afterRefresh)
         s.store.setLiveContentVisible(false, owner: owner)
     }
+
+    @Test func cancelledFullRefreshPublishesNothingAndKeepsRevision() async {
+        let h = ScheduleLeaseHarness()
+        let games = h.store.games
+        let revision = h.store.gamesRevision
+        await h.loader.hold()
+        let task = Task { await h.store.refresh() }
+        while await h.loader.entered == 0 { await Task.yield() }
+        task.cancel()
+        await h.loader.stopHolding()
+        await h.loader.releaseHeld()
+        await task.value
+        #expect(h.store.games == games)
+        #expect(h.store.gamesRevision == revision)
+        #expect(h.store.isRefreshing == false)
+    }
 }
