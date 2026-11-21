@@ -23,6 +23,11 @@ final class ScheduleStore {
     /// Allocated before every fetch; only the newest-started, non-cancelled fetch may publish a report.
     @ObservationIgnored private var diagnosticsGeneration = 0
     private(set) var refreshProblem: String?
+    /// Memory-only; always off at launch. Never persisted (not in Preferences).
+    private(set) var verboseRequestLogging = false
+    @ObservationIgnored private var diagnosticLog = ScheduleDiagnosticLog(capacity: 200)
+    /// Observed counter that advances whenever the ring's visible content changes.
+    private var diagnosticLogRevision = 0
 
     @ObservationIgnored private let client: ESPNScheduleClient
     @ObservationIgnored private let cache: JSONFileStore<ScheduleSnapshot>
@@ -85,7 +90,8 @@ final class ScheduleStore {
         let now = Date()
         diagnosticsGeneration += 1
         let diagnostics = diagnosticsGeneration
-        let result = await client.fetch(LeagueCatalog.defaultQueries, now: now, calendar: .current)
+        let result = await client.fetch(
+            LeagueCatalog.defaultQueries, now: now, calendar: .current, onDiagnostic: diagnosticSink(generation: diagnostics))
         // A cancelled (possibly partial) fetch must publish nothing.
         guard !Task.isCancelled else { return }
         publishReport(result.report, generation: diagnostics)
@@ -110,7 +116,8 @@ final class ScheduleStore {
         diagnosticsGeneration += 1
         let diagnostics = diagnosticsGeneration
         let ordered = queries.sorted { Self.sortKey($0) < Self.sortKey($1) }
-        let result = await client.fetch(ordered, now: now, calendar: .current)
+        let result = await client.fetch(
+            ordered, now: now, calendar: .current, onDiagnostic: diagnosticSink(generation: diagnostics))
         guard !Task.isCancelled else { return }
         // Before the empty-games early return: an all-failure poll must still explain itself.
         publishReport(result.report, generation: diagnostics)
@@ -119,6 +126,44 @@ final class ScheduleStore {
         publishGames(ScheduleMerge.mergingPoll(cached: games, polled: result.games))
         await saveSnapshot()
     }
+
+    /// Newest first, at most 200. Summaries always; request attempts/retries only while verbose logging is on.
+    var diagnosticLogEntries: [ScheduleDiagnosticLogEntry] {
+        _ = diagnosticLogRevision
+        return diagnosticLog.entriesNewestFirst
+    }
+
+    /// Turning on affects future events only (no replay, no fetch). Turning off immediately removes request details
+    /// while summaries and the last report stay.
+    func setVerboseRequestLogging(_ enabled: Bool) {
+        guard enabled != verboseRequestLogging else { return }
+        verboseRequestLogging = enabled
+        if !enabled {
+            diagnosticLog.removeRequestDetails()
+            diagnosticLogRevision += 1
+        }
+    }
+
+    /// Sink for the client's live events. Accepts only the newest-started, non-cancelled fetch's events.
+    private func recordDiagnostic(_ event: ScheduleFetchEvent, generation: Int) {
+        guard generation == diagnosticsGeneration, !Task.isCancelled else { return }
+        if case .queryFinished = event {} else if !verboseRequestLogging { return }
+        diagnosticLog.append(event)
+        diagnosticLogRevision += 1
+    }
+
+    private func diagnosticSink(generation: Int) -> @Sendable (ScheduleFetchEvent) async -> Void {
+        { [weak self] event in await self?.recordDiagnostic(event, generation: generation) }
+    }
+
+    #if DEBUG
+    func seedDiagnosticsForPreview(report: ScheduleFetchReport?, events: [ScheduleFetchEvent], verbose: Bool = true) {
+        lastFetchReport = report
+        verboseRequestLogging = verbose
+        for event in events { diagnosticLog.append(event) }
+        diagnosticLogRevision += 1
+    }
+    #endif
 
     private func publishReport(_ report: ScheduleFetchReport?, generation: Int) {
         guard generation == diagnosticsGeneration, let report, report != lastFetchReport else { return }
