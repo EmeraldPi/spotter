@@ -5,7 +5,7 @@ import Playback
 
 struct RootTabView: View {
     @State private var selection: AppTab = InitialTabArgument.value ?? .games
-    @State private var searchNavigation = SearchNavigationState()
+    @State private var searchNavigation = RootTabView.makeSearchNavigation()
     @State private var viewport = CGSize.zero
     @Environment(\.scenePhase) private var scenePhase
     @Environment(PlaybackCoordinator.self) private var coordinator
@@ -22,10 +22,10 @@ struct RootTabView: View {
                 SourcesView()
             }
             Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
-                SettingsView()
+                settingsView
             }
             Tab(value: AppTab.search, role: .search) {
-                SearchView(navigation: searchNavigation, isSelected: selection == .search)
+                searchView
             }
         }
         // Selecting the search tab focuses the field and raises the keyboard,
@@ -66,6 +66,41 @@ struct RootTabView: View {
             }
         }
         #endif
+    }
+
+    @ViewBuilder private var searchView: some View {
+        #if DEBUG
+        if DemoContentArgument.isEnabled {
+            // Demo: searches the injected demo library, never the (never-started) source cache.
+            SearchView(
+                navigation: searchNavigation, isSelected: selection == .search,
+                loadDemoContent: { await Phase5PreviewData.content(for: InitialPhase5Argument.value ?? .search) })
+        } else {
+            SearchView(navigation: searchNavigation, isSelected: selection == .search)
+        }
+        #else
+        SearchView(navigation: searchNavigation, isSelected: selection == .search)
+        #endif
+    }
+
+    @ViewBuilder private var settingsView: some View {
+        #if DEBUG
+        SettingsView(initialPath: Phase5PreviewData.settingsPath(for: InitialPhase5Argument.value))
+        #else
+        SettingsView()
+        #endif
+    }
+
+    /// The shared Search state; a Phase 5 demo opens its query once, here, not on every appear.
+    private static func makeSearchNavigation() -> SearchNavigationState {
+        let state = SearchNavigationState()
+        #if DEBUG
+        if let scenario = InitialPhase5Argument.value {
+            let query = Phase5PreviewData.query(for: scenario)
+            if !query.isEmpty { state.open(query) }
+        }
+        #endif
+        return state
     }
 
     #if DEBUG

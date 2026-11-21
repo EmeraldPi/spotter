@@ -18,11 +18,17 @@ struct SpotterApp: App {
             // Demo mode makes no ESPN schedule or IPTV requests (team logos still load).
             isDemo = true
             _scheduleStore = State(initialValue: PreviewData.scheduleStore())
-            _preferencesStore = State(initialValue: PreviewData.preferencesStore(PreviewData.preferences))
+            // One shared root store, seeded by the Phase 5 scenario (system appearance otherwise).
+            _preferencesStore = State(initialValue: PreviewData.preferencesStore(
+                InitialPhase5Argument.value.map(Phase5PreviewData.preferences(for:)) ?? PreviewData.preferences))
             _matchStore = State(initialValue: PreviewData.matchStore())
             _sourcesStore = State(initialValue: PreviewData.demoSourcesStore())
             // Demo: fake engines and a no-op runtime; no production engine or audio session is ever created.
-            _playbackCoordinator = State(initialValue: PlaybackCoordinator.preview(scenario: InitialPlaybackArgument.value))
+            // The preview coordinator bypasses channel validation, not the explicit enabled-source restriction.
+            let coordinator = PlaybackCoordinator.preview(scenario: InitialPlaybackArgument.value)
+            let playbackDemoActive = InitialPlaybackArgument.value != nil || InitialMultiviewArgument.value != nil
+            coordinator.restrictSources(to: Phase5PreviewData.availableSourceIDs(playbackDemoActive: playbackDemoActive))
+            _playbackCoordinator = State(initialValue: coordinator)
             return
         }
         #endif

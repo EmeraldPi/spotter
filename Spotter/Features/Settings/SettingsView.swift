@@ -2,9 +2,17 @@ import SwiftUI
 
 struct SettingsView: View {
     @Environment(PreferencesStore.self) private var preferencesStore
+    @State private var path: [SettingsRoute] = []
+
+    #if DEBUG
+    /// Demo only: starts with routes already pushed. Absent in Release builds.
+    init(initialPath: [SettingsRoute] = []) {
+        _path = State(initialValue: initialPath)
+    }
+    #endif
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
                 Section("Games") {
                     NavigationLink(value: SettingsRoute.favorites) {
@@ -45,7 +53,9 @@ struct SettingsView: View {
     }
 }
 
+#if DEBUG
 #Preview {
     SettingsView()
         .environment(PreviewData.preferencesStore(PreviewData.preferences))
 }
+#endif

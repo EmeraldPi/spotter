@@ -30,6 +30,7 @@ struct HiddenLeaguesSettingsView: View {
     }
 }
 
+#if DEBUG
 #Preview("Populated") {
     NavigationStack { HiddenLeaguesSettingsView() }
         .environment(PreviewData.preferencesStore(Preferences(hiddenLeagueIDs: ["absent/league", PreviewData.games[0].league.id])))
@@ -41,3 +42,4 @@ struct HiddenLeaguesSettingsView: View {
         .environment(PreviewData.preferencesStore())
         .environment(PreviewData.scheduleStore())
 }
+#endif

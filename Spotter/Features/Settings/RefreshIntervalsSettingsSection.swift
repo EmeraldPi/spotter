@@ -36,6 +36,7 @@ struct RefreshIntervalsSettingsSection: View {
     }
 }
 
+#if DEBUG
 #Preview("Refresh – light") {
     List { RefreshIntervalsSettingsSection() }
         .environment(PreviewData.preferencesStore(PreviewData.preferences))
@@ -48,3 +49,4 @@ struct RefreshIntervalsSettingsSection: View {
         .preferredColorScheme(.dark)
         .dynamicTypeSize(.accessibility3)
 }
+#endif

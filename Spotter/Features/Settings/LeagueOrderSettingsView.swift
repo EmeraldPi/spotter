@@ -34,6 +34,7 @@ struct LeagueOrderSettingsView: View {
     }
 }
 
+#if DEBUG
 #Preview("Populated") {
     NavigationStack { LeagueOrderSettingsView() }
         .environment(PreviewData.preferencesStore())
@@ -45,3 +46,4 @@ struct LeagueOrderSettingsView: View {
         .environment(PreviewData.preferencesStore())
         .environment(ScheduleStore(previewGames: []))
 }
+#endif

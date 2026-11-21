@@ -17,9 +17,11 @@ final class PreferencesStore {
     }
 
     #if DEBUG
-    /// Preview seeding: throwaway file so previews never touch real preferences.
+    /// Preview seeding: a unique throwaway file per instance, so previews and demos never touch real preferences
+    /// or each other.
     convenience init(previewPreferences: Preferences) {
-        self.init(store: JSONFileStore(fileURL: URL.temporaryDirectory.appending(path: "spotter-preview-preferences.json")))
+        self.init(store: JSONFileStore(
+            fileURL: URL.temporaryDirectory.appending(path: "spotter-preview-preferences-\(UUID().uuidString).json")))
         preferences = previewPreferences
     }
     #endif

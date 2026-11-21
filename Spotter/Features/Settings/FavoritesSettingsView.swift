@@ -30,6 +30,7 @@ struct FavoritesSettingsView: View {
     }
 }
 
+#if DEBUG
 #Preview("Populated") {
     NavigationStack { FavoritesSettingsView() }
         .environment(PreviewData.preferencesStore(PreviewData.preferences))
@@ -39,3 +40,4 @@ struct FavoritesSettingsView: View {
     NavigationStack { FavoritesSettingsView() }
         .environment(PreviewData.preferencesStore())
 }
+#endif

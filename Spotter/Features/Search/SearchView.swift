@@ -1,4 +1,5 @@
 import SwiftUI
+import Matching
 import SpotterModels
 import SpotterSearch
 
@@ -7,6 +8,11 @@ import SpotterSearch
 struct SearchView: View {
     @Bindable var navigation: SearchNavigationState
     var isSelected = true
+    #if DEBUG
+    /// Demo only: supplies the searched content and makes Search ready although the preview source store never
+    /// ran `start()`. Absent in Release builds.
+    var loadDemoContent: (@MainActor @Sendable () async -> [SourceContent])?
+    #endif
 
     @State private var store = SearchStore()
     @Environment(ScheduleStore.self) private var scheduleStore
@@ -17,11 +23,12 @@ struct SearchView: View {
 
     var body: some View {
         // Until the source library has loaded there is no content and no enabled set; games stay searchable.
+        let isLoaded = sourcesStore.hasLoaded || isDemoContent
         let enabled: Set<SourceID> =
-            sourcesStore.hasLoaded ? Set(sourcesStore.sources.lazy.filter(\.isEnabled).map(\.id)) : []
+            isLoaded ? Set(sourcesStore.sources.lazy.filter(\.isEnabled).map(\.id)) : []
         let trigger = SearchTrigger(
             query: navigation.query, requestID: navigation.requestID, gamesRevision: scheduleStore.gamesRevision,
-            contentRevision: sourcesStore.contentRevision, enabledSourceIDs: enabled, isReady: sourcesStore.hasLoaded,
+            contentRevision: sourcesStore.contentRevision, enabledSourceIDs: enabled, isReady: isLoaded,
             isSelected: isSelected, isRoot: navigation.path.isEmpty, isForeground: scenePhase != .background)
         let visible = SearchResultsList.restricting(store.results, to: enabled)
         let isBlank = SearchEngine.normalizedQuery(navigation.query).isEmpty
@@ -42,11 +49,11 @@ struct SearchView: View {
                     ContentUnavailableView {
                         Label("No Results", systemImage: "magnifyingglass")
                     } description: {
-                        Text(emptyDescription(hasSources: sourcesStore.hasLoaded && sourcesStore.hasEnabledSources))
+                        Text(emptyDescription(hasSources: isLoaded && sourcesStore.hasEnabledSources))
                     }
                 case .results:
                     SearchResultsList(
-                        results: visible, sourceNotice: sourceNotice, channelsProblem: store.problem,
+                        results: visible, sourceNotice: sourceNotice(isLoaded: isLoaded), channelsProblem: store.problem,
                         saveProblem: preferencesStore.saveProblem
                     ) { result in
                         // The tapped row's own channel: the real coordinator validates source and channel.
@@ -77,12 +84,27 @@ struct SearchView: View {
             await store.update(
                 query: trigger.query, games: scheduleStore.games, gamesRevision: trigger.gamesRevision,
                 contentRevision: trigger.contentRevision, enabledSourceIDs: trigger.enabledSourceIDs,
-                loadContent: { [sourcesStore] in trigger.isReady ? await sourcesStore.matchContent() : [] })
+                loadContent: contentLoader(ready: trigger.isReady))
         }
     }
 
-    private var sourceNotice: LocalizedStringKey? {
-        guard sourcesStore.hasLoaded else { return nil }
+    private var isDemoContent: Bool {
+        #if DEBUG
+        loadDemoContent != nil
+        #else
+        false
+        #endif
+    }
+
+    private func contentLoader(ready: Bool) -> @MainActor @Sendable () async -> [SourceContent] {
+        #if DEBUG
+        if let loadDemoContent { return loadDemoContent }
+        #endif
+        return { [sourcesStore] in ready ? await sourcesStore.matchContent() : [] }
+    }
+
+    private func sourceNotice(isLoaded: Bool) -> LocalizedStringKey? {
+        guard isLoaded else { return nil }
         if !sourcesStore.hasSources { return "Add an IPTV source to search channels" }
         if !sourcesStore.hasEnabledSources { return "All sources are off. Turn one on to search channels" }
         return nil

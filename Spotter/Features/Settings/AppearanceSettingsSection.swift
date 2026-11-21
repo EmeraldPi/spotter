@@ -18,6 +18,7 @@ struct AppearanceSettingsSection: View {
     }
 }
 
+#if DEBUG
 #Preview("Appearance – light") {
     List { AppearanceSettingsSection() }
         .environment(PreviewData.preferencesStore(PreviewData.preferences))
@@ -29,3 +30,4 @@ struct AppearanceSettingsSection: View {
         .environment(PreviewData.preferencesStore(PreviewData.preferences))
         .preferredColorScheme(.dark)
 }
+#endif
