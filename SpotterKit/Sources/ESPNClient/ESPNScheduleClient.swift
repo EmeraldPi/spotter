@@ -5,18 +5,25 @@ import SpotterNetworking
 public actor ESPNScheduleClient {
     private let loader: any HTTPDataLoading
 
-    public init(loader: any HTTPDataLoading = URLSessionLoader()) {
+    private let sleep: @Sendable (Duration) async throws -> Void
+
+    public init(
+        loader: any HTTPDataLoading = URLSessionLoader(),
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    ) {
         self.loader = loader
+        self.sleep = sleep
     }
 
     public func fetch(_ queries: [LeagueQuery], now: Date, calendar: Calendar) async -> ScheduleFetchResult {
         let loader = loader
+        let sleep = sleep
         struct Key: Hashable { let query: Int; let url: Int }
         let outcomes = await withTaskGroup(of: (Key, [Game]?).self) { group in
             for (index, query) in queries.enumerated() {
                 let urls = ScheduleRequestBuilder.urls(for: query, now: now, calendar: calendar)
                 for (urlIndex, url) in urls.enumerated() {
-                    group.addTask { (Key(query: index, url: urlIndex), await Self.load(url, query: query, loader: loader)) }
+                    group.addTask { (Key(query: index, url: urlIndex), await Self.load(url, query: query, loader: loader, sleep: sleep)) }
                 }
             }
             var results: [Key: [Game]] = [:]
@@ -38,16 +45,65 @@ public actor ESPNScheduleClient {
         return ScheduleFetchResult(games: merged, failedQueries: failedQueries, attemptedQueryCount: queries.count)
     }
 
-    private static func load(_ url: URL, query: LeagueQuery, loader: any HTTPDataLoading) async -> [Game]? {
+    /// Total attempts per URL (the first request plus one retry).
+    private static let maxAttempts = 2
+    private static let retryDelay: Duration = .seconds(2)
+    private static let requestTimeout: TimeInterval = 15
+
+    private enum Attempt {
+        case body(Data)
+        case transient
+        case terminal
+    }
+
+    /// Loads one URL. Only HTTP 500...599 and request timeouts are retried, once, after a fixed delay.
+    /// Everything else (429, other statuses, decode errors, offline/DNS/TLS, cancellation) is terminal.
+    @concurrent
+    private static func load(
+        _ url: URL, query: LeagueQuery, loader: any HTTPDataLoading,
+        sleep: @Sendable (Duration) async throws -> Void
+    ) async -> [Game]? {
+        var attempt = 1
+        while true {
+            if Task.isCancelled { return nil }
+            switch await request(url, loader: loader) {
+            case .terminal:
+                return nil
+            case .transient:
+                guard attempt < maxAttempts else { return nil }
+                do { try await sleep(retryDelay) } catch { return nil }
+                if Task.isCancelled { return nil }
+                attempt += 1
+            case .body(let data):
+                if Task.isCancelled { return nil }
+                let games: [Game]
+                do {
+                    switch query.endpoint {
+                    case .header: games = try ESPNHeaderDecoder.decode(data)
+                    case .siteScoreboard: games = try ESPNScoreboardDecoder.decode(data, sport: query.sport)
+                    }
+                } catch {
+                    return nil
+                }
+                return Task.isCancelled ? nil : games
+            }
+        }
+    }
+
+    private static func request(_ url: URL, loader: any HTTPDataLoading) async -> Attempt {
         do {
-            let (data, http) = try await loader.data(for: .spotter(url, timeout: 15))
-            guard http.statusCode == 200 else { throw ESPNError.http(status: http.statusCode) }
-            switch query.endpoint {
-            case .header: return try ESPNHeaderDecoder.decode(data)
-            case .siteScoreboard: return try ESPNScoreboardDecoder.decode(data, sport: query.sport)
+            let (data, http) = try await loader.data(for: .spotter(url, timeout: requestTimeout))
+            if Task.isCancelled { return .terminal }
+            switch http.statusCode {
+            case 200: return .body(data)
+            case 500...599: return .transient
+            default: return .terminal
             }
         } catch {
-            return nil
+            if Task.isCancelled || error is CancellationError { return .terminal }
+            let ns = error as NSError
+            guard ns.domain == NSURLErrorDomain else { return .terminal }
+            return ns.code == NSURLErrorTimedOut ? .transient : .terminal
         }
     }
 }
