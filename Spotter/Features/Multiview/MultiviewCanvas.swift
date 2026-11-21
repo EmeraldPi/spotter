@@ -7,15 +7,22 @@ struct MultiviewCanvas: View {
     let tiles: [MultiviewTile]
     let layout: MultiviewLayout
     let audibleTileID: UUID?
+    @State private var chrome = AutoHidingVisibility()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let arrangement = layout == .grid ? AnyLayout(MultiviewGridLayout()) : AnyLayout(MultiviewFocusLayout())
         arrangement {
             ForEach(tiles) { tile in
-                MultiviewTileView(tile: tile, isAudible: tile.id == audibleTileID)
+                MultiviewTileView(tile: tile, isAudible: tile.id == audibleTileID, showsChrome: chrome.isVisible)
                     .layoutValue(key: MultiviewFocusKey.self, value: tile.id == audibleTileID)
             }
         }
         .background(.black)
+        .animation(reduceMotion ? nil : .smooth, value: chrome.isVisible)
+        .contentShape(.rect)
+        .simultaneousGesture(TapGesture().onEnded { chrome.interact() })
+        .onAppear { chrome.interact() }
+        .onDisappear { chrome.cancel() }
     }
 }

@@ -6,6 +6,7 @@ import SwiftUI
 struct MultiviewTileView: View {
     let tile: MultiviewTile
     let isAudible: Bool
+    let showsChrome: Bool
     @Environment(PlaybackCoordinator.self) private var coordinator
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -23,11 +24,15 @@ struct MultiviewTileView: View {
                     channelName: controller.currentCandidate.channel.name, scoreText: scoreText, isAudible: isAudible,
                     isMuted: coordinator.multiview.isAudioMuted)
             }
+            .opacity(showsChrome ? 1 : 0)
         }
         .clipShape(.rect(cornerRadius: 10))
         .overlay {
             if isAudible {
-                RoundedRectangle(cornerRadius: 10).strokeBorder(.white, lineWidth: 3)
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(.white.opacity(0.4), lineWidth: 1.5)
+                    .opacity(showsChrome ? 1 : 0)
+                    .allowsHitTesting(false)
             }
         }
         .contentShape(.rect)
