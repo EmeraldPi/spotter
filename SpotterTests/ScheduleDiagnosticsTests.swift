@@ -198,6 +198,13 @@ struct ScheduleDiagnosticsTests {
 
     private static let sentinels = ["SENTINEL_PW", "SENTINEL_TOKEN", "SENTINEL_DESC", "SENTINEL_USER", "SENTINEL_HOST"]
 
+    private static func secretFailure(_ code: URLError.Code) -> URLError {
+        let address = URL(
+            string: "https://SENTINEL_USER:SENTINEL_PW@SENTINEL_HOST.example/live/SENTINEL_USER/SENTINEL_PW/1.ts?token=SENTINEL_TOKEN")!
+        return URLError(
+            code, userInfo: [NSURLErrorFailingURLErrorKey: address, NSLocalizedDescriptionKey: "SENTINEL_DESC \(address.absoluteString)"])
+    }
+
     private func visibleStrings(_ store: ScheduleStore) -> [String] {
         let locale = Locale(identifier: "en_US")
         let zone = TimeZone(identifier: "UTC")!
@@ -305,7 +312,7 @@ struct ScheduleDiagnosticsTests {
     }
 
     @Test func staleFetchEventsAreDropped() async throws {
-        let loader = ModeLoader(.payload(payload))
+        let loader = ModeLoader(.error(Self.secretFailure(.notConnectedToInternet)))
         let clock = ManualPlaybackClock()
         let store = store(loader, clock: clock)
         store.setVerboseRequestLogging(true)
@@ -315,7 +322,7 @@ struct ScheduleDiagnosticsTests {
         await settle(400)
         #expect(await loader.entered > 0)
 
-        await loader.setMode(.status(404))
+        await loader.setMode(.error(Self.secretFailure(.cannotFindHost)))
         await loader.stopHolding()
         await store.refresh()
         let after = store.diagnosticLogEntries
@@ -325,10 +332,11 @@ struct ScheduleDiagnosticsTests {
         await settle(400)
         store.setLiveContentVisible(false, owner: owner)
         #expect(store.diagnosticLogEntries == after)
+        expectNoSentinels(store)
     }
 
     @Test func cancelledFetchAddsNoLogEntries() async throws {
-        let loader = ModeLoader(.status(404))
+        let loader = ModeLoader(.error(Self.secretFailure(.notConnectedToInternet)))
         let store = store(loader)
         store.setVerboseRequestLogging(true)
         await store.refresh()
@@ -343,10 +351,12 @@ struct ScheduleDiagnosticsTests {
         await loader.releaseHeld()
         await task.value
         #expect(store.diagnosticLogEntries == before)
+        #expect(!before.isEmpty)
+        expectNoSentinels(store)
     }
 
     @Test func lastLeaseCancellationWithVerboseOnKeepsOnlyArrivedSafeDetails() async throws {
-        let loader = ModeLoader(.status(502))
+        let loader = ModeLoader(.error(Self.secretFailure(.timedOut)))
         let clock = ManualPlaybackClock()
         let retryGate = SearchTestGate()
         let store = store(loader, clock: clock, retrySleep: { _ in try await retryGate.wait() })

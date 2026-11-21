@@ -3,7 +3,7 @@
 Baseline `6ba758c`. Scope: Settings → Diagnostics, 200-entry live log, verbose toggle.
 
 ## RED
-Tests written first; the app sources were stashed (`git stash push -u -- Spotter`) and the hosted suites run on the agent simulator. Result: `** TEST FAILED **` — compile errors for the missing `ScheduleDiagnosticLog`, `ScheduleDiagnosticLogEntry`, `ScheduleDiagnosticRow` and `ScheduleDiagnosticsPresentation`. No test counts (nothing compiled), nothing to mirror. (A first GREEN attempt then failed on three test-side compile mistakes — an argument order, a key path inside `#expect`, a deprecated error key — fixed in tests only.)
+The implementation was written before the tests, so there was no true RED. Afterwards the app sources were stashed (`git stash push -u -- Spotter`) with the tests in place and the hosted suites run on the agent simulator. Result: `** TEST FAILED **` — compile errors for the missing `ScheduleDiagnosticLog`, `ScheduleDiagnosticLogEntry`, `ScheduleDiagnosticRow` and `ScheduleDiagnosticsPresentation`. That is a compile failure only: no test counts, no mirror.
 
 ## GREEN
 - Focused hosted run (`ScheduleDiagnosticsTests`, `ScheduleDiagnosticLogTests`, `ScheduleDiagnosticsPresentationTests`): exit 0, `** TEST SUCCEEDED **`, **24 tests in 3 suites**.
