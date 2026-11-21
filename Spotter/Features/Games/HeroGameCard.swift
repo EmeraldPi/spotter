@@ -45,6 +45,8 @@ struct HeroGameCard: View {
             .frame(width: 320)
             .background(TeamColor.gradient(for: game), in: .rect(cornerRadius: 22))
             .foregroundStyle(.white)
+            // The gradient is always dark: logos and fallback badges inside it use the dark appearance.
+            .environment(\.colorScheme, .dark)
         }
         .buttonStyle(.plain)
         .gameContextMenu(for: game)

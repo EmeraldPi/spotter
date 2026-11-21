@@ -25,7 +25,7 @@ struct RootTabView: View {
                 SettingsPlaceholderView()
             }
             Tab(value: AppTab.search, role: .search) {
-                SearchPlaceholderView(navigation: searchNavigation)
+                SearchView(navigation: searchNavigation, isSelected: selection == .search)
             }
         }
         // Selecting the search tab focuses the field and raises the keyboard,

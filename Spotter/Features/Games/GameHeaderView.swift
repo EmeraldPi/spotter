@@ -38,6 +38,8 @@ struct GameHeaderView: View {
         .padding(16)
         .foregroundStyle(.white)
         .background(TeamColor.gradient(for: game), in: .rect(cornerRadius: 24))
+        // The gradient is always dark: logos and fallback badges inside it use the dark appearance.
+        .environment(\.colorScheme, .dark)
     }
 
 }
