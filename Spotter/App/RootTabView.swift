@@ -5,7 +5,7 @@ import Playback
 
 struct RootTabView: View {
     @State private var selection: AppTab = InitialTabArgument.value ?? .games
-    @State private var searchQuery = ""
+    @State private var searchNavigation = SearchNavigationState()
     @State private var viewport = CGSize.zero
     @Environment(\.scenePhase) private var scenePhase
     @Environment(PlaybackCoordinator.self) private var coordinator
@@ -25,7 +25,7 @@ struct RootTabView: View {
                 SettingsPlaceholderView()
             }
             Tab(value: AppTab.search, role: .search) {
-                SearchPlaceholderView(query: $searchQuery)
+                SearchPlaceholderView(navigation: searchNavigation)
             }
         }
         // Selecting the search tab focuses the field and raises the keyboard,
@@ -54,7 +54,7 @@ struct RootTabView: View {
         }
         .environment(\.openTab, OpenTabAction { selection = $0 })
         .environment(\.openSearch, OpenSearchAction { query in
-            searchQuery = query
+            searchNavigation.open(query)
             selection = .search
         })
         #if DEBUG

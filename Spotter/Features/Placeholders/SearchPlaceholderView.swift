@@ -1,13 +1,13 @@
 import SwiftUI
 
 struct SearchPlaceholderView: View {
-    @Binding var query: String
+    @Bindable var navigation: SearchNavigationState
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $navigation.path) {
             ContentUnavailableView("Search arrives later", systemImage: "magnifyingglass")
                 .navigationTitle("Search")
-                .searchable(text: $query, prompt: Text("Search teams, games, channels"))
+                .searchable(text: $navigation.query, prompt: Text("Search teams, games, channels"))
         }
     }
 }
