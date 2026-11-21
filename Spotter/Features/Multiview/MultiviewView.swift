@@ -28,9 +28,17 @@ struct MultiviewView: View {
                 }
             }
             .safeAreaInset(edge: .top) { AudioSessionNotice() }
-            .navigationTitle("Multiview")
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
+                // A custom principal title (no system navigation title) so it fades with the rest of the chrome.
+                // Opacity only, like the buttons, so the bar and canvas never relayout. Always shown when empty.
+                ToolbarItem(placement: .principal) {
+                    Text("Multiview")
+                        .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
+                        .opacity(session.tiles.isEmpty || chrome.isVisible ? 1 : 0)
+                }
+                .sharedBackgroundVisibility(.hidden)
                 if !session.tiles.isEmpty {
                     // The toolbar fades by opacity, not `toolbarVisibility`: hiding the bar would resize the canvas
                     // and relayout every video surface. While faded, the first tap only reveals (no accidental
