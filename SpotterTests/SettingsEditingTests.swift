@@ -62,6 +62,29 @@ struct SettingsEditingTests {
         #expect(store.preferences.hiddenLeagueIDs == ["other/league"])
     }
 
+    @Test func noOpLeagueMoveKeepsAutomaticOrderAndRealMovePersists() async throws {
+        let file = file()
+        let store = PreferencesStore(store: JSONFileStore(fileURL: file))
+        let calendar = Calendar.current
+        let today = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: .now) ?? .now
+        let games = [
+            game("a1", league: league("a"), start: today), game("b1", league: league("b"), start: today),
+            game("b2", league: league("b"), start: today),
+        ]
+
+        // Moving row 0 to offset 0 or 1 changes nothing.
+        SettingsEditActions.moveLeagues(fromOffsets: IndexSet(integer: 0), toOffset: 0, games: games, store: store)
+        SettingsEditActions.moveLeagues(fromOffsets: IndexSet(integer: 0), toOffset: 1, games: games, store: store)
+        await store.waitForSaves()
+        #expect(store.preferences.leagueOrder.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: file.path()))
+
+        // Automatic order is b (2 games), a; moving a to the front is real.
+        SettingsEditActions.moveLeagues(fromOffsets: IndexSet(integer: 1), toOffset: 0, games: games, store: store)
+        await store.waitForSaves()
+        #expect(try await reload(file).leagueOrder == ["basketball/a", "basketball/b"])
+    }
+
     @Test func leagueReorderIncludesAbsentIDs() async throws {
         let file = file()
         let store = PreferencesStore(store: JSONFileStore(fileURL: file))

@@ -22,8 +22,11 @@ enum SettingsEditActions {
 
     /// Reorders the full projection (saved IDs, including absent leagues, then new schedule leagues).
     static func moveLeagues(fromOffsets source: IndexSet, toOffset destination: Int, games: [Game], store: PreferencesStore) {
-        var ids = SettingsCatalog.orderedLeagues(games: games, preferences: store.preferences).map(\.id)
+        let before = SettingsCatalog.orderedLeagues(games: games, preferences: store.preferences).map(\.id)
+        var ids = before
         ids.move(fromOffsets: source, toOffset: destination)
+        // A no-op move must not freeze the automatic order into preferences.
+        guard ids != before else { return }
         store.setLeagueOrder(ids)
     }
 
