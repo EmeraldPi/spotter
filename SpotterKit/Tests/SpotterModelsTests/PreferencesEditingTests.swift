@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import SpotterModels
 
@@ -11,6 +12,21 @@ struct PreferencesEditingTests {
         var prefs = Preferences(favoriteTeams: [a, b, c])
         prefs.reorderFavorites([c.key, a.key, c.key, TeamKey(leagueID: "nba", teamID: "unknown")])
         #expect(prefs.favoriteTeams == [c, a, b])
+    }
+
+    @Test func reorderPreservesPreExistingDuplicateEntries() throws {
+        let json = """
+        {"favoriteTeams":[
+         {"key":{"leagueID":"nba","teamID":"A"},"displayName":"A1","abbreviation":"A"},
+         {"key":{"leagueID":"nba","teamID":"B"},"displayName":"B","abbreviation":"B"},
+         {"key":{"leagueID":"nba","teamID":"A"},"displayName":"A2","abbreviation":"A"}]}
+        """
+        var prefs = try JSONDecoder().decode(Preferences.self, from: Data(json.utf8))
+        #expect(prefs.favoriteTeams.count == 3)
+        prefs.reorderFavorites([TeamKey(leagueID: "nba", teamID: "A")])
+        #expect(prefs.favoriteTeams.map(\.displayName) == ["A1", "A2", "B"])
+        prefs.reorderFavorites([TeamKey(leagueID: "nba", teamID: "B"), TeamKey(leagueID: "nba", teamID: "zz")])
+        #expect(prefs.favoriteTeams.map(\.displayName) == ["B", "A1", "A2"])
     }
 
     @Test func removeFavoriteRemovesOnlyThatKeyAndRepeatIsNoOp() {

@@ -49,6 +49,14 @@ struct SettingsCatalogTests {
         #expect(items.map(\.id) == [b.id, a.id])
     }
 
+    @Test func hiddenProjectionDedupesGamesFirstOccurrenceWins() {
+        let first = makeLeague("nba", name: "First")
+        let second = makeLeague("nba", name: "Second")
+        let games = [makeGame(id: "1", league: first), makeGame(id: "1", league: second)]
+        let items = SettingsCatalog.hiddenLeagues(games: games, preferences: Preferences(hiddenLeagueIDs: [first.id]))
+        #expect(items == [SettingsLeagueItem(id: first.id, name: "First")])
+    }
+
     @Test func absentLeagueNameFallsBackToRawID() {
         let prefs = Preferences(leagueOrder: ["basketball/retired"])
         let items = SettingsCatalog.orderedLeagues(games: [], preferences: prefs)

@@ -45,7 +45,10 @@ public enum SettingsCatalog {
 
     private static func leagueNames(_ games: [Game]) -> [String: String] {
         var names: [String: String] = [:]
-        for game in games where names[game.league.id] == nil { names[game.league.id] = game.league.name }
+        var seenGames = Set<String>()
+        for game in games where seenGames.insert(game.id).inserted {
+            if names[game.league.id] == nil { names[game.league.id] = game.league.name }
+        }
         return names
     }
 }

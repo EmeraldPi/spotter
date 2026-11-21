@@ -53,12 +53,10 @@ public struct Preferences: Codable, Sendable, Hashable {
     /// Known unique keys first (in the given order), then any omitted favorites
     /// unchanged. Unknown keys are ignored; nothing is ever dropped.
     public mutating func reorderFavorites(_ keys: [TeamKey]) {
-        var byKey: [TeamKey: FavoriteTeam] = [:]
-        for team in favoriteTeams where byKey[team.key] == nil { byKey[team.key] = team }
         var placed = Set<TeamKey>()
         var result: [FavoriteTeam] = []
-        for key in keys {
-            if let team = byKey[key], placed.insert(key).inserted { result.append(team) }
+        for key in keys where placed.insert(key).inserted {
+            result += favoriteTeams.filter { $0.key == key }
         }
         for team in favoriteTeams where !placed.contains(team.key) { result.append(team) }
         if result != favoriteTeams { favoriteTeams = result }
