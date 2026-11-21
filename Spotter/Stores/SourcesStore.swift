@@ -34,6 +34,11 @@ final class SourcesStore {
     @ObservationIgnored private let loading: any SourceLoading
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let calendar: Calendar
+    /// Read at every non-forced admission and every channel/guide execution decision, never cached.
+    @ObservationIgnored private let refreshIntervals: @MainActor () -> SourceRefreshIntervals
+    /// True while an edit reevaluation loop is draining; further edits only set `reevaluationPending`.
+    @ObservationIgnored private var isReevaluating = false
+    @ObservationIgnored private var reevaluationPending = false
     @ObservationIgnored private var refreshTasks: [SourceID: (token: UUID, task: Task<Void, Never>)] = [:]
     /// Cancelled (disabled/deleted) tasks that haven't finished unwinding; only used to await them.
     @ObservationIgnored private var detachedTasks: [UUID: (id: SourceID, task: Task<Void, Never>)] = [:]
@@ -52,12 +57,14 @@ final class SourcesStore {
         library: SourceLibrary,
         loading: any SourceLoading,
         now: @escaping () -> Date = Date.init,
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        refreshIntervals: @escaping @MainActor () -> SourceRefreshIntervals = { SourceRefreshIntervals() }
     ) {
         self.library = library
         self.loading = loading
         self.now = now
         self.calendar = calendar
+        self.refreshIntervals = refreshIntervals
     }
 
     // MARK: Lifecycle
@@ -91,6 +98,21 @@ final class SourcesStore {
     func handleScenePhase(_ phase: ScenePhase) async {
         guard phase == .active else { return }
         await refreshIfNeeded()
+    }
+
+    /// The user edited the refresh ages. Only a foreground, started store reevaluates; otherwise the next
+    /// launch/foreground trigger reads the edited value. Non-forced and latest-value coalesced: edits that
+    /// arrive while a pass runs fold into one more pass, and in-flight loads are never cancelled or restarted.
+    func refreshIntervalsDidChange(in phase: ScenePhase) async {
+        guard phase == .active, hasLoaded else { return }
+        reevaluationPending = true
+        guard !isReevaluating else { return }
+        isReevaluating = true
+        defer { isReevaluating = false }
+        while reevaluationPending {
+            reevaluationPending = false
+            await refreshIfNeeded()
+        }
     }
 
     // MARK: Editing
@@ -385,9 +407,10 @@ final class SourcesStore {
         if let existing = refreshTasks[id] { return existing.task }
         guard sources.first(where: { $0.id == id })?.isEnabled == true else { return nil }
         let status = statuses[id] ?? .empty
+        let intervals = refreshIntervals()
         guard forceChannels || forceGuide
-            || SourceRefreshPolicy.needsChannels(status, now: now())
-            || SourceRefreshPolicy.needsGuide(status, now: now())
+            || SourceRefreshPolicy.needsChannels(status, now: now(), intervals: intervals)
+            || SourceRefreshPolicy.needsGuide(status, now: now(), intervals: intervals)
         else { return nil }
 
         let token = UUID()
@@ -423,12 +446,12 @@ final class SourcesStore {
             }
         }
         guard let status = statuses[id] else { return }
-        if forceChannels || SourceRefreshPolicy.needsChannels(status, now: now()) {
+        if forceChannels || SourceRefreshPolicy.needsChannels(status, now: now(), intervals: refreshIntervals()) {
             await refreshChannels(id, token: token)
         }
         guard isLive(id, token), let updated = statuses[id] else { return }
         if updated.channelsProblem == .credentialsMissing { return }
-        if forceGuide || SourceRefreshPolicy.needsGuide(updated, now: now()) {
+        if forceGuide || SourceRefreshPolicy.needsGuide(updated, now: now(), intervals: refreshIntervals()) {
             await refreshGuide(id, token: token)
         }
     }

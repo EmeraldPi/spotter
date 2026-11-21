@@ -2,18 +2,23 @@ import Foundation
 import SpotterModels
 
 public enum SourceRefreshPolicy {
-    public static let channelsMaxAge: Duration = .seconds(86_400)
-    public static let guideMaxAge: Duration = .seconds(14_400)
+    /// The documented defaults (24 h / 4 h). Live decisions use the user's `SourceRefreshIntervals`.
+    public static let channelsMaxAge: Duration = SourceRefreshIntervals().channelsMaxAge
+    public static let guideMaxAge: Duration = SourceRefreshIntervals().guideMaxAge
 
-    public static func needsChannels(_ status: SourceStatus, now: Date) -> Bool {
-        isStale(status.channelsRefreshedAt, maxAge: channelsMaxAge, now: now)
+    public static func needsChannels(
+        _ status: SourceStatus, now: Date, intervals: SourceRefreshIntervals = .init()
+    ) -> Bool {
+        isStale(status.channelsRefreshedAt, maxAge: intervals.channelsMaxAge, now: now)
     }
 
     /// Also true when channels were refreshed after the last guide refresh.
-    public static func needsGuide(_ status: SourceStatus, now: Date) -> Bool {
+    public static func needsGuide(
+        _ status: SourceStatus, now: Date, intervals: SourceRefreshIntervals = .init()
+    ) -> Bool {
         guard let guideDate = status.guideRefreshedAt else { return true }
         if let channelsDate = status.channelsRefreshedAt, channelsDate > guideDate { return true }
-        return isStale(guideDate, maxAge: guideMaxAge, now: now)
+        return isStale(guideDate, maxAge: intervals.guideMaxAge, now: now)
     }
 
     private static func isStale(_ date: Date?, maxAge: Duration, now: Date) -> Bool {

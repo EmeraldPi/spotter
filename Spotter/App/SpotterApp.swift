@@ -29,11 +29,14 @@ struct SpotterApp: App {
         isDemo = false
         _playbackCoordinator = State(initialValue: DemoContentArgument.isUnitTestHost
             ? previewCoordinator() : PlaybackCoordinator(runtime: PlaybackRuntime.live()))
+        // One preferences store serves the views and the source store's live refresh-interval reads.
+        let preferences = PreferencesStore()
         _scheduleStore = State(initialValue: ScheduleStore())
-        _preferencesStore = State(initialValue: PreferencesStore())
+        _preferencesStore = State(initialValue: preferences)
         _matchStore = State(initialValue: MatchStore())
         _sourcesStore = State(initialValue: SourcesStore(
-            library: SourceLibrary(secrets: KeychainSecretStore()), loading: LiveSourceLoading()))
+            library: SourceLibrary(secrets: KeychainSecretStore()), loading: LiveSourceLoading(),
+            refreshIntervals: { preferences.preferences.refreshIntervals }))
     }
 
     var body: some Scene {
@@ -58,6 +61,11 @@ struct SpotterApp: App {
                         await scheduleStore.handleScenePhase(phase)
                         await sourcesStore.handleScenePhase(phase)
                     }
+                }
+                .onChange(of: preferencesStore.preferences.refreshIntervals) { _, _ in
+                    guard !isDemo else { return }
+                    let phase = scenePhase
+                    Task { await sourcesStore.refreshIntervalsDidChange(in: phase) }
                 }
                 .task {
                     // Demo content stays exactly as seeded: no loading, no network.
