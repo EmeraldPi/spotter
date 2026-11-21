@@ -24,19 +24,16 @@ struct MultiviewView: View {
                 }
             }
             .navigationTitle("Multiview")
-            .toolbarTitleDisplayMode(.inline)
+            .toolbarTitleDisplayMode(.inlineLarge)
             .toolbar {
                 if !session.tiles.isEmpty {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Stop All", role: .destructive) { confirmsStopAll = true }
                     }
                     ToolbarItem(placement: .topBarTrailing) {
-                        Picker("Layout", selection: $session.layout) {
-                            Text("Grid").tag(MultiviewLayout.grid)
-                            Text("Focus").tag(MultiviewLayout.focus)
-                        }
-                        .pickerStyle(.segmented)
+                        MultiviewLayoutPicker(selection: $session.layout)
                     }
+                    .sharedBackgroundVisibility(.hidden)
                 }
             }
             .confirmationDialog("Stop all streams?", isPresented: $confirmsStopAll, titleVisibility: .visible) {

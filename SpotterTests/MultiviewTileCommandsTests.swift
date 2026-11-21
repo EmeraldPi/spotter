@@ -50,6 +50,27 @@ import Testing
         #expect(env.hub.log.filter { $0.hasSuffix(":stop") }.count >= 2)
     }
 
+    @Test func removeStopAllAndSwapAreIgnoredOutsideTheMultiviewTab() async {
+        let env = await twoTiles()
+        let session = env.coordinator.multiview
+        let id = session.tiles[0].id
+        env.context(.games, limit: 2)
+        env.coordinator.requestSwap(tileID: id)
+        #expect(env.coordinator.pendingSwapTileID == nil)
+        env.coordinator.removeTile(tileID: id)
+        #expect(session.tiles.count == 2)
+        env.coordinator.stopAllTiles()
+        #expect(session.tiles.count == 2)
+        env.context(.multiview, .background, limit: 2)
+        env.coordinator.removeTile(tileID: id)
+        env.coordinator.stopAllTiles()
+        env.coordinator.requestSwap(tileID: id)
+        #expect(session.tiles.count == 2 && env.coordinator.pendingSwapTileID == nil)
+        env.context(.multiview, .active, limit: 2)
+        env.coordinator.requestSwap(tileID: id)
+        #expect(env.coordinator.pendingSwapTileID == id)
+    }
+
     @Test func swapRequestRecordsOnlyForExistingTiles() async {
         let env = await twoTiles()
         let id = env.coordinator.multiview.tiles[0].id

@@ -390,19 +390,21 @@ final class PlaybackCoordinator {
 
     /// Removes a tile and re-syncs demand.
     func removeTile(tileID: UUID) {
+        guard canCommandTiles else { return }
         multiview.remove(tileID: tileID)
         syncEngines()
     }
 
     /// Stops every engine and clears all assignments.
     func stopAllTiles() {
+        guard canCommandTiles else { return }
         multiview.stopAll()
         syncEngines()
     }
 
     /// Records that the user wants to replace this tile; the chooser UI (Task 10) consumes `pendingSwap`.
     func requestSwap(tileID: UUID) {
-        guard multiview.tile(id: tileID) != nil else { return }
+        guard canCommandTiles, multiview.tile(id: tileID) != nil else { return }
         pendingSwapTileID = tileID
     }
 
