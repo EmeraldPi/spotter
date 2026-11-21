@@ -9,6 +9,8 @@ struct MultiviewTileView: View {
     let showsChrome: Bool
     /// Called on a tap, so the owner can show the chrome and restart its quiet window.
     var onTap: () -> Void = {}
+    /// Lifts the bottom stripe (never the video) clear of a bar floating over this tile.
+    var stripeBottomInset: CGFloat = 0
     @Environment(PlaybackCoordinator.self) private var coordinator
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -26,6 +28,7 @@ struct MultiviewTileView: View {
                     channelName: controller.currentCandidate.channel.name, scoreText: scoreText,
                     sourceName: controller.currentCandidate.sourceName, isAudible: isAudible,
                     isMuted: coordinator.multiview.isAudioMuted)
+                    .padding(.bottom, stripeBottomInset)
             }
             .opacity(showsChrome ? 1 : 0)
         }

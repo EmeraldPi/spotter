@@ -44,6 +44,36 @@ import Testing
         #expect(side[0].minX == 0 && side[0].width > side[1].width && side[1].minX > side[0].maxX - 0.001)
     }
 
+    /// The canvas is pinned to the full container height, so the tab bar showing or hiding changes no input to the
+    /// layout helpers: frames depend only on that size, and only stripes see the overlay.
+    @Test func framesDoNotDependOnTabBarState() {
+        let full = CGSize(width: 390, height: 780)
+        for count in 1...4 {
+            let grid = MultiviewGridLayout.frames(count: count, in: full)
+            let focus = MultiviewFocusLayout.frames(count: count, focus: count - 1, in: full)
+            for overlay in [CGFloat(0), 34, 83, 120] {
+                // Tiles stay put; only the stripe inset differs.
+                #expect(MultiviewGridLayout.frames(count: count, in: full) == grid)
+                #expect(MultiviewFocusLayout.frames(count: count, focus: count - 1, in: full) == focus)
+                let insets = MultiviewStripeInset.insets(frames: grid, canvasHeight: full.height, overlay: overlay)
+                #expect(insets.count == count)
+                #expect(insets.allSatisfy { $0 >= 0 && $0 <= overlay })
+            }
+        }
+    }
+
+    @Test func stripeInsetOnlyForTilesInTheBottomBand() {
+        let full = CGSize(width: 390, height: 800)
+        let two = MultiviewGridLayout.frames(count: 2, in: full)
+        #expect(MultiviewStripeInset.insets(frames: two, canvasHeight: 800, overlay: 83) == [0, 83])
+        #expect(MultiviewStripeInset.insets(frames: two, canvasHeight: 800, overlay: 0) == [0, 0])
+        let single = MultiviewGridLayout.frames(count: 1, in: full)
+        #expect(MultiviewStripeInset.insets(frames: single, canvasHeight: 800, overlay: 83) == [83])
+        let wideTwo = MultiviewGridLayout.frames(count: 2, in: CGSize(width: 1000, height: 600))
+        #expect(MultiviewStripeInset.insets(frames: wideTwo, canvasHeight: 600, overlay: 40) == [40, 40])
+        #expect(MultiviewStripeInset.insets(frames: [], canvasHeight: 600, overlay: 40).isEmpty)
+    }
+
     @Test func focusFramesStayInsideBounds() {
         for size in [portrait, wide] {
             for count in 1...4 {

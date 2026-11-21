@@ -6,6 +6,8 @@ struct MultiviewView: View {
     @Environment(PlaybackCoordinator.self) private var coordinator
     @State private var confirmsStopAll = false
     @State private var chrome = AutoHidingVisibility()
+    @State private var bottomSafeInset: CGFloat = 0
+    @State private var menuHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
 
@@ -18,13 +20,24 @@ struct MultiviewView: View {
                 if session.tiles.isEmpty {
                     MultiviewEmptyState()
                 } else {
-                    VStack(spacing: 0) {
-                        MultiviewCanvas(
-                            tiles: visible, layout: session.layout, audibleTileID: session.audibleTileID, chrome: chrome)
-                        if !hidden.isEmpty {
-                            MultiviewOtherStreamsMenu(hiddenTiles: hidden)
+                    // The canvas fills the whole container, under the floating tab bar, so hiding or showing the bar
+                    // never moves a video pixel. The (safe-area-respecting) placeholder only supplies the size.
+                    Color.clear
+                        .overlay {
+                            MultiviewCanvas(
+                                tiles: visible, layout: session.layout, audibleTileID: session.audibleTileID,
+                                chrome: chrome, overlayHeight: bottomSafeInset + (hidden.isEmpty ? 0 : menuHeight)
+                            )
+                            .ignoresSafeArea(.container, edges: .bottom)
                         }
-                    }
+                        .overlay(alignment: .bottom) {
+                            if !hidden.isEmpty {
+                                MultiviewOtherStreamsMenu(hiddenTiles: hidden)
+                                    .background(.regularMaterial)
+                                    .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { menuHeight = $0 }
+                            }
+                        }
+                        .onGeometryChange(for: CGFloat.self, of: { $0.safeAreaInsets.bottom }) { bottomSafeInset = $0 }
                 }
             }
             .safeAreaInset(edge: .top) { AudioSessionNotice() }
@@ -40,8 +53,7 @@ struct MultiviewView: View {
                 }
                 .sharedBackgroundVisibility(.hidden)
                 if !session.tiles.isEmpty {
-                    // The toolbar fades by opacity, not `toolbarVisibility`: hiding the bar would resize the canvas
-                    // and relayout every video surface. While faded, the first tap only reveals (no accidental
+                    // The toolbar fades by opacity so the top bar never relayouts. While faded, the first tap only reveals (no accidental
                     // Stop All / layout change); the bar's title is unchanged.
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Stop All", role: .destructive) {
