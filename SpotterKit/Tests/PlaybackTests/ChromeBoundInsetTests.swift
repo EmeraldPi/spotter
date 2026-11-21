@@ -20,8 +20,11 @@ struct ChromeBoundInsetTests {
 
     @Test func resumesFollowingWhenVisibleAgain() {
         var inset = ChromeBoundInset(value: 83)
-        inset.sample(live: 0, chromeVisible: false)
-        inset.sample(live: 83, chromeVisible: true)
+        // A rotation/resize while hidden changes the live value; the stored one stays frozen...
+        inset.sample(live: 41, chromeVisible: false)
         #expect(inset.value == 83)
+        // ...and catches up to the latest live geometry the moment chrome becomes visible.
+        inset.sample(live: 41, chromeVisible: true)
+        #expect(inset.value == 41)
     }
 }

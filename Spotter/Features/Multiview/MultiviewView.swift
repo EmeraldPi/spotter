@@ -8,6 +8,8 @@ struct MultiviewView: View {
     @State private var chrome = AutoHidingVisibility()
     /// Tab bar height, sampled only while chrome is visible so stripes never move across a fade.
     @State private var tabBarInset = ChromeBoundInset()
+    /// Latest live bottom safe inset, tracked always; the stored inset catches up to it when chrome becomes visible.
+    @State private var liveBottomInset: CGFloat = 0
     @State private var menuHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
@@ -43,6 +45,7 @@ struct MultiviewView: View {
                             }
                         }
                         .onGeometryChange(for: CGFloat.self, of: { $0.safeAreaInsets.bottom }) {
+                            liveBottomInset = $0
                             tabBarInset.sample(live: $0, chromeVisible: chrome.isVisible)
                         }
                 }
@@ -80,6 +83,10 @@ struct MultiviewView: View {
                 for: .tabBar
             )
             .animation(reduceMotion ? nil : .smooth, value: chrome.isVisible)
+            .onChange(of: chrome.isVisible) { _, isVisible in
+                // Show-time catch-up: a hidden-state rotation/resize may not change the inset again once shown.
+                tabBarInset.sample(live: liveBottomInset, chromeVisible: isVisible)
+            }
             .onAppear { chrome.interact() }
             .onDisappear { chrome.cancel() }
             .sheet(item: MultiviewPresentation.swap(coordinator: coordinator)) { route in
