@@ -48,7 +48,7 @@ struct SpotterApp: App {
             RootTabView()
                 .modifier(MatchingDriver(isEnabled: !isDemo))
                 .modifier(PlaybackDriver(isEnabled: !isDemo))
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(preferencesStore.preferences.appearance.colorScheme)
                 .environment(scheduleStore)
                 .environment(preferencesStore)
                 .environment(sourcesStore)

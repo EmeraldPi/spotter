@@ -17,6 +17,8 @@ struct SettingsView: View {
                         Label("Hidden Leagues", systemImage: "eye.slash")
                     }
                 }
+                AppearanceSettingsSection()
+                RefreshIntervalsSettingsSection()
                 if let problem = preferencesStore.saveProblem {
                     Section {
                         Text(problem).foregroundStyle(.red)
