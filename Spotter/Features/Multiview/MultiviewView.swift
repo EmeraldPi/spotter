@@ -30,6 +30,10 @@ struct MultiviewView: View {
                             )
                             .ignoresSafeArea(.container, edges: [.top, .bottom])
                         }
+                        .overlay(alignment: .top) {
+                            // Above video, below the status bar and toolbar; persistent (never fades with chrome).
+                            MultiviewTopScrim().ignoresSafeArea(.container, edges: .top)
+                        }
                         .overlay(alignment: .bottom) {
                             if !hidden.isEmpty {
                                 MultiviewOtherStreamsMenu(hiddenTiles: hidden)
@@ -48,6 +52,7 @@ struct MultiviewView: View {
                 ToolbarItem(placement: .principal) {
                     Text("Multiview")
                         .font(.headline)
+                        .shadow(color: .black.opacity(0.6), radius: 3, y: 1)
                         .accessibilityAddTraits(.isHeader)
                         .opacity(session.tiles.isEmpty || chrome.isVisible ? 1 : 0)
                 }

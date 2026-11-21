@@ -107,6 +107,14 @@ import Testing
         #expect(MultiviewStripeInset.clamped(10, tileHeight: 300, stripeHeight: 40) == 10)
     }
 
+    /// The scrim is subtle, darkest at the top edge and fully transparent at its bottom (video shows through).
+    @Test func topScrimStopsAreSubtleAndFeatherToClear() {
+        let stops = MultiviewTopScrim.stops
+        #expect(stops.first?.location == 0 && stops.last?.location == 1)
+        #expect(MultiviewTopScrim.topOpacity > 0 && MultiviewTopScrim.topOpacity <= 0.4)
+        #expect((60...80).contains(MultiviewTopScrim.height))
+    }
+
     @Test func focusFramesStayInsideBounds() {
         for size in [portrait, wide] {
             for count in 1...4 {
