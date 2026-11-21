@@ -36,7 +36,7 @@ struct MultiviewTileView: View {
             if !isAudible {
                 Button("Play audio", systemImage: "speaker.wave.2") { select() }
             }
-            Button("Swap stream", systemImage: "arrow.left.arrow.right") { coordinator.requestSwap(tileID: tile.id) }
+            Button("Swap Stream", systemImage: "arrow.left.arrow.right") { coordinator.requestSwap(tileID: tile.id) }
             Button("Remove", systemImage: "xmark", role: .destructive) { coordinator.removeTile(tileID: tile.id) }
         }
         .accessibilityElement(children: .ignore)
@@ -44,7 +44,7 @@ struct MultiviewTileView: View {
         .accessibilityValue(isAudible ? "Audio selected" : "Muted")
         .accessibilityAddTraits(isAudible ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { select() }
-        .accessibilityAction(named: "Swap stream") { coordinator.requestSwap(tileID: tile.id) }
+        .accessibilityAction(named: "Swap Stream") { coordinator.requestSwap(tileID: tile.id) }
         .accessibilityAction(named: "Remove") { coordinator.removeTile(tileID: tile.id) }
         .accessibilityActions {
             if tile.controller.status == .failed {

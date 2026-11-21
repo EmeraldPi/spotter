@@ -4,6 +4,10 @@ enum MultiviewDemoScenario: String, CaseIterable, Equatable {
     case four
     case focus
     case connectionLimit = "connection-limit"
+    /// Four tiles plus an incoming stream: the full-session replacement chooser is open.
+    case replacement
+    /// Two tiles with the swap picker open on the first.
+    case swap
 
-    var tileCount: Int { self == .two ? 2 : 4 }
+    var tileCount: Int { self == .two || self == .swap ? 2 : 4 }
 }

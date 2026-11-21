@@ -36,6 +36,9 @@ struct MultiviewView: View {
                     .sharedBackgroundVisibility(.hidden)
                 }
             }
+            .sheet(item: MultiviewPresentation.swap(coordinator: coordinator)) { route in
+                MultiviewStreamPicker(tileID: route.tileID)
+            }
             .confirmationDialog("Stop all streams?", isPresented: $confirmsStopAll, titleVisibility: .visible) {
                 Button("Stop All", role: .destructive) { coordinator.stopAllTiles() }
             } message: {

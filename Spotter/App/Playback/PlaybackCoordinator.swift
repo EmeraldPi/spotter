@@ -402,7 +402,7 @@ final class PlaybackCoordinator {
         syncEngines()
     }
 
-    /// Records that the user wants to replace this tile; the chooser UI (Task 10) consumes `pendingSwap`.
+    /// Records that the user wants to replace this tile; the swap picker consumes `pendingSwapTileID`.
     func requestSwap(tileID: UUID) {
         guard canCommandTiles, multiview.tile(id: tileID) != nil else { return }
         pendingSwapTileID = tileID
@@ -411,7 +411,18 @@ final class PlaybackCoordinator {
     func clearSwapRequest() { pendingSwapTileID = nil }
 
     func confirmReplacement(additionID: UUID, tileID: UUID) async {
-        guard let addition = pendingAddition, addition.id == additionID, multiview.tile(id: tileID) != nil else { return }
+        guard multiview.tile(id: tileID) != nil else { return }
+        await resolveAddition(additionID: additionID, tileID: tileID)
+    }
+
+    /// Confirms a pending addition without choosing a target: only valid once the session has room again (or
+    /// already holds the channel). A still-full session ignores it.
+    func confirmAddition(additionID: UUID) async {
+        await resolveAddition(additionID: additionID, tileID: nil)
+    }
+
+    private func resolveAddition(additionID: UUID, tileID: UUID?) async {
+        guard let addition = pendingAddition, addition.id == additionID else { return }
         var origin: PlaybackController?
         if let fromSingleID = addition.fromSingleID {
             guard let single = singlePlayer, single.id == fromSingleID else {
@@ -420,8 +431,17 @@ final class PlaybackCoordinator {
             }
             origin = single
         }
-        if await transfer(
-                addition.request, origin: origin, target: .replace(tileID: tileID), additionID: additionID),
+        // Revalidated now (the chooser may have been open across a rotation): a still-full session replaces a
+        // **visible** target; one with room again, or already holding the channel, simply adds/selects it.
+        let target: TransferTarget
+        switch multiview.previewAdd(addition.request) {
+        case .full:
+            guard let tileID, multiview.visibleTileIDs.contains(tileID) else { return }
+            target = .replace(tileID: tileID)
+        case .existing, .available:
+            target = .add
+        }
+        if await transfer(addition.request, origin: origin, target: target, additionID: additionID),
             pendingAddition?.id == additionID
         {
             pendingAddition = nil
@@ -489,7 +509,8 @@ final class PlaybackCoordinator {
                 break
             }
         case .replace(let tileID):
-            guard multiview.tile(id: tileID) != nil else { return false }
+            // A retained hidden assignment is never evicted implicitly.
+            guard multiview.tile(id: tileID) != nil, multiview.visibleTileIDs.contains(tileID) else { return false }
         }
 
         // Stop the single player's engine before any tile can load; it is restored if the session refuses.
@@ -594,6 +615,18 @@ extension PlaybackCoordinator {
         visibleLimit = realLimit
         multiview.setVisibleLimit(realLimit)
         syncEngines()
+    }
+
+    /// Opens the scenario's picker through the public commands (no private state injection).
+    func presentMultiviewDemoInteraction(_ scenario: MultiviewDemoScenario) async {
+        switch scenario {
+        case .replacement:
+            await addToMultiview(PlaybackPreviewData.request(names: ["Demo Sports 5"]))
+        case .swap:
+            if let first = multiview.tiles.first { requestSwap(tileID: first.id) }
+        case .two, .four, .focus, .connectionLimit:
+            break
+        }
     }
 }
 #endif

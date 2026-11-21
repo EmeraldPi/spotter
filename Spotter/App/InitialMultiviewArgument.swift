@@ -1,6 +1,6 @@
 import Foundation
 
-/// DEBUG-only: `-SpotterMultiviewDemo <two|four|focus|connection-limit>`, together with `-SpotterDemoContent`,
+/// DEBUG-only: `-SpotterMultiviewDemo <two|four|focus|connection-limit|replacement|swap>`, together with `-SpotterDemoContent`,
 /// seeds Multiview with fake streams. Without it `-SpotterInitialTab multiview` shows the genuine empty state.
 enum InitialMultiviewArgument {
     static var value: MultiviewDemoScenario? { parse(ProcessInfo.processInfo.arguments) }

@@ -23,6 +23,9 @@ struct PlayerView: View {
                     Task { await coordinator.addToMultiview(request, fromSingleID: id) }
                 })
         }
+        .sheet(item: MultiviewPresentation.admission(coordinator: coordinator, presenter: .player)) { addition in
+            MultiviewReplacementChooser(addition: addition).id(addition.id)
+        }
         .preferredColorScheme(.dark)
         .statusBarHidden()
     }

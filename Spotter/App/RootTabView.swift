@@ -49,6 +49,9 @@ struct RootTabView: View {
             // `.id` keeps a replacing player (B) from reusing A's view state.
             PlayerView(controller: controller).id(controller.id)
         }
+        .sheet(item: MultiviewPresentation.admission(coordinator: coordinator, presenter: .root)) { addition in
+            MultiviewReplacementChooser(addition: addition).id(addition.id)
+        }
         .environment(\.openTab, OpenTabAction { selection = $0 })
         .environment(\.openSearch, OpenSearchAction { query in
             searchQuery = query
@@ -71,6 +74,7 @@ struct RootTabView: View {
         if let multiviewScenario = InitialMultiviewArgument.value {
             applyPlaybackContext()
             coordinator.seedMultiviewDemo(multiviewScenario)
+            await coordinator.presentMultiviewDemoInteraction(multiviewScenario)
             return
         }
         guard let scenario = InitialPlaybackArgument.value else { return }
