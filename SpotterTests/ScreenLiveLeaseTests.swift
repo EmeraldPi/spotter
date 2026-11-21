@@ -1,0 +1,65 @@
+import Foundation
+import Testing
+@testable import Spotter
+
+/// Each game screen's own lease on the real store: background releases it, foreground restores it only while the
+/// screen is still presented, and no screen can drop another's demand.
+@MainActor
+struct ScreenLiveLeaseTests {
+    private func lease(_ h: ScheduleLeaseHarness) -> ScreenLiveLease {
+        ScreenLiveLease(owner: UUID()) { h.store.setLiveContentVisible($0, owner: $1) }
+    }
+
+    @Test func backgroundReleasesAndForegroundRestoresPerOwner() async {
+        let h = ScheduleLeaseHarness()
+        let games = lease(h), detail = lease(h), league = lease(h)
+        for l in [games, detail, league] { l.update(hasLive: true, isPresented: true, isForeground: true) }
+        await settle()
+        #expect(h.clock.pendingSleeps == 1)
+
+        // `.inactive` alone is still foreground: nothing changes.
+        for l in [games, detail, league] { l.update(hasLive: true, isPresented: true, isForeground: true) }
+
+        games.update(hasLive: true, isPresented: true, isForeground: false)
+        detail.update(hasLive: true, isPresented: true, isForeground: false)
+        await settle()
+        #expect(h.clock.pendingSleeps == 1)  // the league screen's own lease still holds the loop
+        league.update(hasLive: true, isPresented: true, isForeground: false)
+        await settle()
+        #expect(h.clock.pendingSleeps == 0)  // all backgrounded: loop stopped
+
+        games.update(hasLive: true, isPresented: true, isForeground: true)
+        await settle()
+        #expect(h.clock.pendingSleeps == 1)
+        await h.clock.advance(by: 30)
+        await settle(400)
+        #expect(await h.loader.entered > 0)
+        for l in [games, detail, league] { l.update(hasLive: false, isPresented: false, isForeground: true) }
+    }
+
+    @Test func foregroundDoesNotRestoreAScreenThatIsNoLongerPresented() async {
+        let h = ScheduleLeaseHarness()
+        let page = lease(h)
+        page.update(hasLive: true, isPresented: true, isForeground: true)
+        page.update(hasLive: true, isPresented: true, isForeground: false)
+        page.update(hasLive: true, isPresented: false, isForeground: false)  // popped while backgrounded
+        page.update(hasLive: true, isPresented: false, isForeground: true)
+        await settle()
+        #expect(h.clock.pendingSleeps == 0)
+    }
+
+    @Test func nonLiveScreensNeverLeaseAndDuplicatesAreIgnored() async {
+        let h = ScheduleLeaseHarness()
+        let page = lease(h)
+        page.update(hasLive: false, isPresented: true, isForeground: true)
+        await settle()
+        #expect(h.clock.pendingSleeps == 0)
+        page.update(hasLive: true, isPresented: true, isForeground: true)
+        await tick()
+        page.update(hasLive: true, isPresented: true, isForeground: true)
+        #expect(h.clock.pendingSleeps == 1)
+        page.update(hasLive: false, isPresented: true, isForeground: true)
+    }
+
+    private func tick() async { await settle() }
+}

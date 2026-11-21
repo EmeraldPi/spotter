@@ -7,7 +7,6 @@ struct LeagueGamesView: View {
     let filter: FeedFilter
 
     @Environment(ScheduleStore.self) private var scheduleStore
-    @State private var leaseOwner = UUID()
     @Environment(PreferencesStore.self) private var preferencesStore
 
     var body: some View {
@@ -33,9 +32,6 @@ struct LeagueGamesView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
-        // Each screen holds its own lease, so another screen appearing or disappearing cannot cancel it.
-        .onAppear { scheduleStore.setLiveContentVisible(hasLive, owner: leaseOwner) }
-        .onChange(of: hasLive) { _, live in scheduleStore.setLiveContentVisible(live, owner: leaseOwner) }
-        .onDisappear { scheduleStore.setLiveContentVisible(false, owner: leaseOwner) }
+        .liveScoreLease(hasLive: hasLive)
     }
 }

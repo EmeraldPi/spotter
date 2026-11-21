@@ -4,7 +4,6 @@ import SpotterModels
 struct GameDetailView: View {
     let gameID: String
     @Environment(ScheduleStore.self) private var scheduleStore
-    @State private var leaseOwner = UUID()
     @State private var chosen: MatchKind? = InitialStreamKindArgument.value
     @Environment(\.openTab) private var openTab
 
@@ -32,10 +31,7 @@ struct GameDetailView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
-        // Each screen holds its own lease, so another screen appearing or disappearing cannot cancel it.
-        .onAppear { scheduleStore.setLiveContentVisible(isLive, owner: leaseOwner) }
-        .onChange(of: isLive) { _, live in scheduleStore.setLiveContentVisible(live, owner: leaseOwner) }
-        .onDisappear { scheduleStore.setLiveContentVisible(false, owner: leaseOwner) }
+        .liveScoreLease(hasLive: isLive)
     }
 }
 

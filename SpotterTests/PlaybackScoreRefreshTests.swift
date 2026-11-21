@@ -20,6 +20,18 @@ import Testing
         return PlaybackRequest(game: game, kind: .name, queue: queue)
     }
 
+    private func rescored(_ game: Game, away: String?, home: String?) -> Game {
+        func with(_ c: Competitor, _ score: String?) -> Competitor {
+            Competitor(
+                key: c.key, displayName: c.displayName, shortName: c.shortName, abbreviation: c.abbreviation,
+                location: c.location, colorHex: c.colorHex, alternateColorHex: c.alternateColorHex,
+                logoURL: c.logoURL, logoDarkURL: c.logoDarkURL, score: score, isHome: c.isHome)
+        }
+        return Game(
+            id: game.id, league: game.league, startDate: game.startDate, name: game.name, shortName: game.shortName,
+            status: game.status, away: with(game.away, away), home: with(game.home, home), broadcasts: game.broadcasts)
+    }
+
     private final class Leases {
         var events: [Bool] = []
     }
@@ -71,17 +83,19 @@ import Testing
         let loads = env.hub.engines.map(\.loadCount)
         let tile = env.coordinator.multiview.tiles[0]
 
-        // Fixture ScheduleStore → coordinator → tile metadata.
+        // Changed score data flows ScheduleStore → coordinator → tile metadata.
         let h = ScheduleLeaseHarness()
-        env.coordinator.updateGames(h.store.games)
-        #expect(tile.game == h.store.game(id: live.id))
+        let updated = rescored(live, away: "101", home: "99")
+        #expect(updated != tile.game)
+        env.coordinator.updateGames([updated] + h.store.games.filter { $0.id != live.id })
+        #expect(tile.game == updated)
+        #expect(MultiviewScoreOverlay.text(game: tile.game).contains("101"))
 
         // The game ages out of the schedule: the tile keeps its last-known game and label.
         let label = MultiviewScoreOverlay.text(game: tile.game)
         env.coordinator.updateGames([])
-        #expect(tile.game == h.store.game(id: live.id))
+        #expect(tile.game == updated)
         #expect(MultiviewScoreOverlay.text(game: tile.game) == label)
-        #expect(!label.contains("0 – 0"))  // retained, never an invented zero
 
         await settle()
         #expect(env.hub.engines.map(\.loadCount) == loads)  // metadata changes never touch engines
