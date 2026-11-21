@@ -77,7 +77,7 @@ struct MultiviewView: View {
                         .opacity(chrome.isVisible ? 1 : 0)
                         .accessibilityHidden(!chrome.isVisible)
                     }
-                    // Constant: the segmented style draws its own glass, so the item's shared background stays hidden.
+                    // Constant: the owned replica draws its own glass track inside the item (so it fades with the labels); the item's shared background stays hidden.
                     .sharedBackgroundVisibility(.hidden)
                 }
             }
