@@ -6,7 +6,8 @@ struct MultiviewView: View {
     @Environment(PlaybackCoordinator.self) private var coordinator
     @State private var confirmsStopAll = false
     @State private var chrome = AutoHidingVisibility()
-    @State private var bottomSafeInset: CGFloat = 0
+    /// Tab bar height, sampled only while chrome is visible so stripes never move across a fade.
+    @State private var tabBarInset = ChromeBoundInset()
     @State private var menuHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
@@ -26,7 +27,7 @@ struct MultiviewView: View {
                         .overlay {
                             MultiviewCanvas(
                                 tiles: visible, layout: session.layout, audibleTileID: session.audibleTileID,
-                                chrome: chrome, overlayHeight: bottomSafeInset + (hidden.isEmpty ? 0 : menuHeight)
+                                chrome: chrome, overlayHeight: tabBarInset.value + (hidden.isEmpty ? 0 : menuHeight)
                             )
                             .ignoresSafeArea(.container, edges: [.top, .bottom])
                         }
@@ -41,7 +42,9 @@ struct MultiviewView: View {
                                     .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { menuHeight = $0 }
                             }
                         }
-                        .onGeometryChange(for: CGFloat.self, of: { $0.safeAreaInsets.bottom }) { bottomSafeInset = $0 }
+                        .onGeometryChange(for: CGFloat.self, of: { $0.safeAreaInsets.bottom }) {
+                            tabBarInset.sample(live: $0, chromeVisible: chrome.isVisible)
+                        }
                 }
             }
             .safeAreaInset(edge: .top) { AudioSessionNotice() }
@@ -54,8 +57,10 @@ struct MultiviewView: View {
                             chrome.revealOrPerform { confirmsStopAll = true }
                         }
                         .opacity(chrome.isVisible ? 1 : 0)
+                        .accessibilityHidden(!chrome.isVisible)
                     }
-                    .sharedBackgroundVisibility(chrome.isVisible ? .automatic : .hidden)
+                    // Constant, so the glass pill fades with the button on the same clock instead of snapping away.
+                    .sharedBackgroundVisibility(.automatic)
                     ToolbarItem(placement: .topBarTrailing) {
                         MultiviewLayoutPicker(
                             selection: Binding(
