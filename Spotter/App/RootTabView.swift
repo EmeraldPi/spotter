@@ -22,7 +22,7 @@ struct RootTabView: View {
                 SourcesView()
             }
             Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
-                SettingsPlaceholderView()
+                SettingsView()
             }
             Tab(value: AppTab.search, role: .search) {
                 SearchView(navigation: searchNavigation, isSelected: selection == .search)
