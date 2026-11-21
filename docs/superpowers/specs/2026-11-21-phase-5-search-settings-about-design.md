@@ -1,7 +1,7 @@
 # Phase 5 — Search, Settings, About (short design)
 
 Date: 2026-11-21
-Status: Proposed (needs owner approval)
+Status: Approved 2026-11-21 (owner sign-off; appearance default system)
 Approach: A — testable core in SpotterKit, thin SwiftUI (picked 2026-11-21)
 
 ## Intent and why
