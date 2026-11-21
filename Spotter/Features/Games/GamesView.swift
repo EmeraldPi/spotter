@@ -6,6 +6,7 @@ struct GamesView: View {
     @Environment(PreferencesStore.self) private var preferencesStore
     @Environment(SourcesStore.self) private var sourcesStore
 
+    @State private var leaseOwner = UUID()
     @State private var day: ScheduleDay
     @State private var filter = FeedFilter()
     @State private var path: [GameRoute]
@@ -67,12 +68,10 @@ struct GamesView: View {
                 }
             }
         }
-        // Delayed so a pushed screen's own update lands after this view's disappear.
-        .task(id: hasLive) {
-            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
-            scheduleStore.setLiveContentVisible(hasLive)
-        }
-        .onDisappear { scheduleStore.setLiveContentVisible(false) }
+        // Each screen holds its own lease, so another screen appearing or disappearing cannot cancel it.
+        .onAppear { scheduleStore.setLiveContentVisible(hasLive, owner: leaseOwner) }
+        .onChange(of: hasLive) { _, live in scheduleStore.setLiveContentVisible(live, owner: leaseOwner) }
+        .onDisappear { scheduleStore.setLiveContentVisible(false, owner: leaseOwner) }
     }
 }
 

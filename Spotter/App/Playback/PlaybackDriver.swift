@@ -8,6 +8,8 @@ struct PlaybackDriver: ViewModifier {
     @Environment(ScheduleStore.self) private var scheduleStore
     @Environment(PlaybackCoordinator.self) private var coordinator
     var isEnabled = true
+    @State private var scoreOwner = UUID()
+    @State private var scoreDemand: PlaybackScoreDemand?
 
     private struct LookupTrigger: Equatable {
         let ready: Bool
@@ -27,6 +29,22 @@ struct PlaybackDriver: ViewModifier {
                 coordinator.updateGames(games)
             }
             .task(id: trigger) { await reconcileChannels() }
+            .onChange(of: scoreContext, initial: true) { _, context in updateScoreDemand(context) }
+            .onDisappear { scoreDemand?.release() }
+    }
+
+    /// Thin adapter: all policy lives in `PlaybackScoreDemand`; the schedule store owns the single poll timer.
+    private var scoreContext: PlaybackScoreContext {
+        coordinator.scoreContext.refreshed(using: scheduleStore.game(id:))
+    }
+
+    private func updateScoreDemand(_ context: PlaybackScoreContext) {
+        guard isEnabled else { return }
+        let demand = scoreDemand ?? PlaybackScoreDemand(owner: scoreOwner) { [scheduleStore] visible, owner in
+            scheduleStore.setLiveContentVisible(visible, owner: owner)
+        }
+        scoreDemand = demand
+        demand.update(context)
     }
 
     private var enabledSources: Set<SourceID>? {

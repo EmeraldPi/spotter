@@ -19,19 +19,31 @@ final class ScheduleStore {
     @ObservationIgnored private let client: ESPNScheduleClient
     @ObservationIgnored private let cache: JSONFileStore<ScheduleSnapshot>
     @ObservationIgnored private var pollTask: Task<Void, Never>?
+    /// Screens/players currently showing live content. The poll loop runs while this is non-empty.
+    @ObservationIgnored private var liveOwners: Set<UUID> = []
+    @ObservationIgnored private let sleep: @MainActor (Duration) async throws -> Void
 
     init(
         client: ESPNScheduleClient = ESPNScheduleClient(),
-        cache: JSONFileStore<ScheduleSnapshot> = JSONFileStore(fileURL: StorageLocation.scheduleCacheFile)
+        cache: JSONFileStore<ScheduleSnapshot> = JSONFileStore(fileURL: StorageLocation.scheduleCacheFile),
+        sleep: @escaping @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
         self.client = client
         self.cache = cache
+        self.sleep = sleep
     }
 
     #if DEBUG
     /// Preview/test seeding: in-memory games, cache pointed at a throwaway file.
-    convenience init(previewGames: [Game]) {
-        self.init(cache: JSONFileStore(fileURL: URL.temporaryDirectory.appending(path: "spotter-preview-schedule.json")))
+    convenience init(
+        previewGames: [Game],
+        client: ESPNScheduleClient = ESPNScheduleClient(loader: OfflineScheduleLoader()),
+        sleep: @escaping @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    ) {
+        self.init(
+            client: client,
+            cache: JSONFileStore(fileURL: URL.temporaryDirectory.appending(path: "spotter-preview-schedule-\(UUID().uuidString).json")),
+            sleep: sleep)
         games = previewGames
         lastFullFetch = .now
     }
@@ -90,13 +102,27 @@ final class ScheduleStore {
         await refresh()
     }
 
-    func setLiveContentVisible(_ visible: Bool) {
+    /// Registers or removes one owner's demand for live score polling. The 30 s loop starts when the first owner
+    /// appears and stops when the last leaves; repeating an owner's state never restarts the loop's deadline, and
+    /// an owner can only remove its own demand.
+    func setLiveContentVisible(_ visible: Bool, owner: UUID) {
+        let wasEmpty = liveOwners.isEmpty
+        if visible { liveOwners.insert(owner) } else { liveOwners.remove(owner) }
+        if wasEmpty, !liveOwners.isEmpty {
+            startPolling()
+        } else if !wasEmpty, liveOwners.isEmpty {
+            pollTask?.cancel()
+            pollTask = nil
+        }
+    }
+
+    private func startPolling() {
+        guard let interval = RefreshPolicy.pollInterval(liveContentVisible: true) else { return }
         pollTask?.cancel()
-        pollTask = nil
-        guard let interval = RefreshPolicy.pollInterval(liveContentVisible: visible) else { return }
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: interval)
+                guard let sleep = self?.sleep else { return }
+                do { try await sleep(interval) } catch { return }
                 guard !Task.isCancelled, let self else { return }
                 await self.refreshLive()
             }

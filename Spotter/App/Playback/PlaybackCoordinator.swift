@@ -29,6 +29,17 @@ final class PlaybackCoordinator {
         return ids
     }
 
+    /// What score chrome is rendered right now: a presented single player takes precedence over Multiview, and only
+    /// *visible* Multiview tiles count. `.inactive` alone stays foreground; `.background` is not.
+    var scoreContext: PlaybackScoreContext {
+        PlaybackScoreContext(
+            singleGame: singlePlayer?.request.game,
+            multiviewGames: multiview.visibleTileIDs.compactMap { multiview.tile(id: $0)?.game },
+            rendersSingle: singlePlayer != nil,
+            rendersMultiview: selectedTab == .multiview && singlePlayer == nil,
+            isForeground: !backgrounded)
+    }
+
     private enum Interruption { case none, held, awaitingActive }
     private enum TransferTarget { case add, replace(tileID: UUID) }
 
@@ -36,10 +47,10 @@ final class PlaybackCoordinator {
     @ObservationIgnored private let controllerFactory: @MainActor (PlaybackRequest) -> PlaybackController
 
     // Context.
-    @ObservationIgnored private var selectedTab: AppTab = .games
+    private var selectedTab: AppTab = .games
     @ObservationIgnored private var scenePhase: ScenePhase = .inactive
     @ObservationIgnored private var visibleLimit = MultiviewSession.compactLimit
-    @ObservationIgnored private var backgrounded = false
+    private var backgrounded = false
     @ObservationIgnored private var interruption = Interruption.none
     @ObservationIgnored private var hasAppliedContext = false
 
