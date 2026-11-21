@@ -17,6 +17,7 @@
 		5A000000000000000000002F /* Matching in Frameworks */ = {isa = PBXBuildFile; productRef = 5A0000000000000000000030 /* Matching */; };
 		5A0000000000000000000031 /* Playback in Frameworks */ = {isa = PBXBuildFile; productRef = 5A0000000000000000000032 /* Playback */; };
 		5A0000000000000000000033 /* SpotterSearch in Frameworks */ = {isa = PBXBuildFile; productRef = 5A0000000000000000000034 /* SpotterSearch */; };
+		5A0000000000000000000035 /* SpotterAbout in Frameworks */ = {isa = PBXBuildFile; productRef = 5A0000000000000000000036 /* SpotterAbout */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -83,6 +84,7 @@
 				5A000000000000000000002F /* Matching in Frameworks */,
 				5A0000000000000000000031 /* Playback in Frameworks */,
 				5A0000000000000000000033 /* SpotterSearch in Frameworks */,
+				5A0000000000000000000035 /* SpotterAbout in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -144,6 +146,7 @@
 				5A0000000000000000000030 /* Matching */,
 				5A0000000000000000000032 /* Playback */,
 				5A0000000000000000000034 /* SpotterSearch */,
+				5A0000000000000000000036 /* SpotterAbout */,
 			);
 			productName = Spotter;
 			productReference = 5A0000000000000000000003 /* Spotter.app */;
@@ -475,6 +478,10 @@
 		5A0000000000000000000034 /* SpotterSearch */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = SpotterSearch;
+		};
+		5A0000000000000000000036 /* SpotterAbout */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SpotterAbout;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
