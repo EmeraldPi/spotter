@@ -23,6 +23,7 @@ struct PlayerStatusOverlay: View {
             case .idle, .playing, .paused:
                 EmptyView()
             }
+            AudioSessionNotice()
             if let notice = controller.notice {
                 Text(notice)
                     .font(.footnote)

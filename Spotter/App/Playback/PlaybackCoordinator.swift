@@ -16,6 +16,9 @@ final class PlaybackCoordinator {
     let multiview: MultiviewSession
     private(set) var pendingAddition: MultiviewAddition?
     private(set) var problem: PlaybackProblem?
+
+    /// The fixed audio-session failure message (no URL or error text), or nil when audio is not failing.
+    var audioSessionMessage: String? { problem == .audioSession ? PlaybackProblem.audioSession.message : nil }
     private(set) var multiviewNavigationID: UUID?
     /// A tile the user chose "Swap stream" on; Task 10's picker consumes and clears it.
     private(set) var pendingSwapTileID: UUID?

@@ -428,6 +428,31 @@ import Testing
         #expect(env.runtime.demands.count == 2)
     }
 
+    @Test func audioSessionFailureMessageIsVisibleToPlayerAndMultiviewAndClearsOnRecovery() async {
+        let env = PlaybackEnv()
+        env.ready()
+        #expect(env.coordinator.audioSessionMessage == nil)
+        env.runtime.failure = PlaybackProblem.audioSession
+        await env.coordinator.play(F.request("s1"))
+        await settle(200)
+        // Both the player overlay and Multiview read this one fixed message.
+        #expect(env.coordinator.audioSessionMessage == "Audio couldn't be started. Try again.")
+        env.runtime.failure = nil
+        env.coordinator.retryAudio()
+        await settle(200)
+        #expect(env.coordinator.audioSessionMessage == nil)
+    }
+
+    @Test func audioSessionFailureMessageShowsForMultiviewAddition() async {
+        let env = PlaybackEnv()
+        env.ready()
+        env.context(.multiview, limit: 2)
+        env.runtime.failure = PlaybackProblem.audioSession
+        await env.coordinator.addToMultiview(F.request("m1"))
+        await settle(200)
+        #expect(env.coordinator.audioSessionMessage == PlaybackProblem.audioSession.message)
+    }
+
     @Test func replaceStopsTargetThenSingleThenAdds() async {
         let env = PlaybackEnv()
         env.ready()

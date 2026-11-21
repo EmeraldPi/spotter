@@ -23,6 +23,7 @@ struct MultiviewView: View {
                     }
                 }
             }
+            .safeAreaInset(edge: .top) { AudioSessionNotice() }
             .navigationTitle("Multiview")
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
