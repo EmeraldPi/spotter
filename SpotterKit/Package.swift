@@ -13,6 +13,7 @@ let package = Package(
         .library(name: "IPTVKit", targets: ["IPTVKit"]),
         .library(name: "Matching", targets: ["Matching"]),
         .library(name: "Playback", targets: ["Playback"]),
+        .library(name: "SpotterSearch", targets: ["SpotterSearch"]),
     ],
     dependencies: [
         .package(url: "https://github.com/superuser404notfound/AetherEngine", exact: "7.70.0"),
@@ -28,6 +29,7 @@ let package = Package(
         .target(
             name: "Playback",
             dependencies: ["SpotterModels", .product(name: "AetherEngine", package: "AetherEngine")]),
+        .target(name: "SpotterSearch", dependencies: ["SpotterModels", "Matching", "SpotterFeed"]),
         .testTarget(name: "SpotterModelsTests", dependencies: ["SpotterModels"]),
         .testTarget(name: "SpotterNetworkingTests", dependencies: ["SpotterNetworking"]),
         .testTarget(name: "ESPNClientTests", dependencies: ["ESPNClient", "SpotterNetworking"], resources: [.copy("Fixtures")]),
@@ -35,6 +37,7 @@ let package = Package(
         .testTarget(name: "StorageTests", dependencies: ["Storage", "SpotterModels"]),
         .testTarget(name: "IPTVKitTests", dependencies: ["IPTVKit", "SpotterModels"], resources: [.copy("Fixtures")]),
         .testTarget(name: "MatchingTests", dependencies: ["Matching", "SpotterModels", "ESPNClient"]),
+        .testTarget(name: "SpotterSearchTests", dependencies: ["SpotterSearch", "SpotterModels", "Matching"]),
         .testTarget(
             name: "PlaybackTests",
             dependencies: ["Playback", "SpotterModels", .product(name: "AetherEngine", package: "AetherEngine")]),
