@@ -73,7 +73,7 @@ public enum SearchEngine {
         let window = windowGames(games, now: now, calendar: calendar)
         try Task.checkCancellation()
 
-        let teams = try rankedTeams(window, matcher: matcher)
+        let teams = try rankedTeams(window, matcher: matcher, now: now)
         try Task.checkCancellation()
         let matchedGames = try rankedGames(window, matcher: matcher)
 
@@ -107,7 +107,7 @@ public enum SearchEngine {
         var earliest: (game: Game, competitor: Competitor)
     }
 
-    private static func rankedTeams(_ window: [Game], matcher: QueryMatcher) throws -> [TeamSearchResult] {
+    private static func rankedTeams(_ window: [Game], matcher: QueryMatcher, now: Date) throws -> [TeamSearchResult] {
         var accumulators: [TeamKey: TeamAccumulator] = [:]
         for (index, game) in window.enumerated() {
             if index % cancellationStride == 0 { try Task.checkCancellation() }
@@ -115,11 +115,11 @@ public enum SearchEngine {
                 let candidate = (game: game, competitor: competitor)
                 guard var accumulator = accumulators[competitor.key] else {
                     accumulators[competitor.key] = TeamAccumulator(
-                        next: isUpcomingOrLive(game) ? candidate : nil, earliest: candidate)
+                        next: isNextGameEligible(game, now: now) ? candidate : nil, earliest: candidate)
                     continue
                 }
                 if byStart(game, accumulator.earliest.game) { accumulator.earliest = candidate }
-                if isUpcomingOrLive(game) {
+                if isNextGameEligible(game, now: now) {
                     if let current = accumulator.next {
                         if isBetterNext(game, than: current.game) { accumulator.next = candidate }
                     } else {
@@ -153,8 +153,13 @@ public enum SearchEngine {
         }.map(\.result)
     }
 
-    private static func isUpcomingOrLive(_ game: Game) -> Bool {
-        game.status.state == .live || game.status.state == .scheduled
+    /// Live games, and scheduled games that have not started yet. Final and unknown states never qualify.
+    private static func isNextGameEligible(_ game: Game, now: Date) -> Bool {
+        switch game.status.state {
+        case .live: true
+        case .scheduled: game.startDate >= now
+        case .final, .unknown: false
+        }
     }
 
     /// Live beats scheduled; ties by `(startDate, id)`.

@@ -63,6 +63,22 @@ import Testing
         #expect(results.teams.first?.nextGame?.id == "live")
     }
 
+    @Test func stalePastScheduledGameIsNeverNextGame() throws {
+        let a = F.competitor(id: "a", name: "Alpha Hawks"), b = F.competitor(id: "b", name: "Beta Foxes")
+        let c = F.competitor(id: "c", name: "Gamma Owls")
+        let stale = F.game(id: "stale", start: F.hours(-4), away: a, home: b)
+        let future = F.game(id: "future", start: F.hours(3), away: a, home: c)
+        var results = try SearchEngine.searchSchedule("alpha", games: [stale, future], now: F.now, calendar: F.calendar)
+        #expect(results.teams.first?.nextGame?.id == "future")
+        results = try SearchEngine.searchSchedule("alpha", games: [stale], now: F.now, calendar: F.calendar)
+        #expect(results.teams.count == 1)
+        #expect(results.teams.first?.nextGame == nil)
+        // An unknown state is not a next game either.
+        let unknown = F.game(id: "u", start: F.hours(2), state: .unknown, away: a, home: b)
+        results = try SearchEngine.searchSchedule("alpha", games: [unknown], now: F.now, calendar: F.calendar)
+        #expect(results.teams.first?.nextGame == nil)
+    }
+
     @Test func teamMetadataUsesNextGameOrEarliestWindowGame() throws {
         let other = F.competitor(id: "o", name: "Other Team")
         let oldLabel = F.competitor(id: "a", name: "Alpha Old", abbr: "OLD")
