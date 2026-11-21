@@ -32,6 +32,19 @@ public final class AutoHidingVisibility {
         }
     }
 
+    /// Hides immediately and cancels the pending timer.
+    public func hideNow() {
+        hideTask?.cancel()
+        hideTask = nil
+        generation += 1
+        if isVisible { isVisible = false }
+    }
+
+    /// Hides when visible, otherwise shows (and starts the quiet window).
+    public func toggle() {
+        if isVisible { hideNow() } else { interact() }
+    }
+
     /// Reveal-first gating: counts as an interaction either way, but runs `action` only when the content was
     /// already visible, so the tap that reveals hidden controls never triggers one. Returns whether it ran.
     @discardableResult

@@ -15,14 +15,14 @@ struct MultiviewCanvas: View {
         let arrangement = layout == .grid ? AnyLayout(MultiviewGridLayout()) : AnyLayout(MultiviewFocusLayout())
         arrangement {
             ForEach(tiles) { tile in
-                MultiviewTileView(tile: tile, isAudible: tile.id == audibleTileID, showsChrome: chrome.isVisible)
+                MultiviewTileView(tile: tile, isAudible: tile.id == audibleTileID, showsChrome: chrome.isVisible,
+                    onTap: { chrome.interact() })
                     .layoutValue(key: MultiviewFocusKey.self, value: tile.id == audibleTileID)
             }
         }
-        .background(.black)
+        // Empty canvas (the gaps between tiles) sits under the tiles, so only taps no tile claims reach it.
+        .background { Color.black.contentShape(.rect).onTapGesture { chrome.hideNow() } }
         .animation(reduceMotion ? nil : .smooth, value: chrome.isVisible)
-        .contentShape(.rect)
-        .simultaneousGesture(TapGesture().onEnded { chrome.interact() })
         .onAppear { chrome.interact() }
         .onDisappear { chrome.cancel() }
     }

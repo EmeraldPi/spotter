@@ -7,6 +7,8 @@ struct MultiviewTileView: View {
     let tile: MultiviewTile
     let isAudible: Bool
     let showsChrome: Bool
+    /// Called on a tap, so the owner can show the chrome and restart its quiet window.
+    var onTap: () -> Void = {}
     @Environment(PlaybackCoordinator.self) private var coordinator
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -37,7 +39,10 @@ struct MultiviewTileView: View {
             }
         }
         .contentShape(.rect)
-        .onTapGesture { select() }
+        .onTapGesture {
+            onTap()
+            select()
+        }
         .contextMenu {
             if !isAudible {
                 Button("Play audio", systemImage: "speaker.wave.2") { select() }

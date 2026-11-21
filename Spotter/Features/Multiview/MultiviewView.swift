@@ -7,6 +7,7 @@ struct MultiviewView: View {
     @State private var confirmsStopAll = false
     @State private var chrome = AutoHidingVisibility()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
 
     var body: some View {
         @Bindable var session = coordinator.multiview
@@ -52,6 +53,13 @@ struct MultiviewView: View {
                     .sharedBackgroundVisibility(.hidden)
                 }
             }
+            // Scoped to this tab's content: other tabs apply their own bar visibility, so leaving never strands it.
+            .toolbarVisibility(
+                MultiviewChromePolicy.showsTabBar(
+                    hasTiles: !session.tiles.isEmpty, chromeVisible: chrome.isVisible,
+                    voiceOverEnabled: voiceOverEnabled) ? .visible : .hidden,
+                for: .tabBar
+            )
             .animation(reduceMotion ? nil : .smooth, value: chrome.isVisible)
             .onAppear { chrome.interact() }
             .onDisappear { chrome.cancel() }

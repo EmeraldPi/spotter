@@ -2,25 +2,30 @@ import Playback
 import SwiftUI
 
 /// Close and Info/Add on top, Play/Pause and Mute at the bottom. `PlayerView` fades them after a quiet window (a tap
-/// on the video restores them); the status overlay never fades. Starts go through the coordinator.
+/// on the video toggles them); the status overlay never fades. Starts go through the coordinator.
 struct PlayerControls: View {
     let controller: PlaybackController
     let onClose: () -> Void
     let onAdd: () -> Void
+    /// A control was used: the owner restarts its quiet window.
+    var onInteract: () -> Void = {}
     @Environment(PlaybackCoordinator.self) private var coordinator
     @State private var showsInfo = false
 
     var body: some View {
         VStack {
             HStack(spacing: 12) {
-                PlayerControlButton(title: "Close player", systemImage: "xmark", action: onClose)
+                PlayerControlButton(title: "Close player", systemImage: "xmark") { onInteract(); onClose() }
                 Text(controller.currentCandidate.channel.name)
                     .font(.headline)
                     .lineLimit(1)
                     .foregroundStyle(.white)
                 Spacer()
-                PlayerControlButton(title: "Stream information", systemImage: "info.circle") { showsInfo = true }
-                PlayerControlButton(title: "Add to Multiview", systemImage: "plus.rectangle.on.rectangle", action: onAdd)
+                PlayerControlButton(title: "Stream information", systemImage: "info.circle") { onInteract(); showsInfo = true }
+                PlayerControlButton(title: "Add to Multiview", systemImage: "plus.rectangle.on.rectangle") {
+                    onInteract()
+                    onAdd()
+                }
             }
             Spacer()
             HStack(spacing: 16) {
@@ -29,6 +34,7 @@ struct PlayerControls: View {
                     systemImage: controller.wantsToPlay ? "pause.fill" : "play.fill",
                     value: controller.wantsToPlay ? "Playing" : "Paused"
                 ) {
+                    onInteract()
                     let id = controller.id
                     let play = !controller.wantsToPlay
                     Task { await coordinator.setPlaying(singleID: id, playing: play) }
@@ -38,6 +44,7 @@ struct PlayerControls: View {
                     systemImage: controller.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
                     value: controller.isMuted ? "Muted" : "Sound on"
                 ) {
+                    onInteract()
                     controller.setVolume(controller.isMuted ? 1 : 0)
                 }
             }

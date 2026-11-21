@@ -1,7 +1,7 @@
 import Playback
 import SwiftUI
 
-/// The full-screen player: black aspect-fit video, status overlay (always visible) and controls that fade after 4 s; a tap on the video brings them back. Closing and
+/// The full-screen player: black aspect-fit video, status overlay (always visible) and controls that fade after 4 s; a tap on the video toggles them. Closing and
 /// Add-to-Multiview are coordinator actions keyed by this controller's ID, so a stale view can never affect a newer
 /// player; there is no blind `onDisappear` stop.
 struct PlayerView: View {
@@ -26,7 +26,8 @@ struct PlayerView: View {
                     let id = controller.id
                     let request = controller.request
                     Task { await coordinator.addToMultiview(request, fromSingleID: id) }
-                }
+                },
+                onInteract: { chrome.interact() }
             )
             .opacity(showsControls ? 1 : 0)
             // Hidden controls take no touches: the first tap reaches the video and only reveals them.
@@ -34,7 +35,9 @@ struct PlayerView: View {
             .accessibilityHidden(!showsControls)
         }
         .contentShape(.rect)
-        .simultaneousGesture(TapGesture().onEnded { chrome.interact() })
+        // Hidden controls take no touches, so only taps on the video (or on empty overlay space) reach this; taps on
+        // a visible control are handled by the control and do not toggle.
+        .onTapGesture { chrome.toggle() }
         .animation(reduceMotion ? nil : .smooth, value: showsControls)
         .onAppear { chrome.interact() }
         .onDisappear { chrome.cancel() }
