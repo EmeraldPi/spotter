@@ -28,19 +28,23 @@ struct SearchView: View {
 
         NavigationStack(path: $navigation.path) {
             Group {
-                if isBlank {
+                switch SearchPresentation.resolve(
+                    isBlank: isBlank, results: visible, isSearching: store.isSearching, problem: store.problem)
+                {
+                case .prompt:
                     ContentUnavailableView("Search teams, games, channels", systemImage: "magnifyingglass")
-                } else if visible.teams.isEmpty && visible.games.isEmpty && visible.channels.isEmpty {
-                    if store.isSearching {
-                        ProgressView("Searching…").frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else {
-                        ContentUnavailableView {
-                            Label("No Results", systemImage: "magnifyingglass")
-                        } description: {
-                            Text(emptyDescription(hasSources: sourcesStore.hasLoaded && sourcesStore.hasEnabledSources))
-                        }
+                case .problem(let message):
+                    ContentUnavailableView(
+                        "Search Failed", systemImage: "exclamationmark.triangle", description: Text(message))
+                case .searching:
+                    ProgressView("Searching…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                case .noResults:
+                    ContentUnavailableView {
+                        Label("No Results", systemImage: "magnifyingglass")
+                    } description: {
+                        Text(emptyDescription(hasSources: sourcesStore.hasLoaded && sourcesStore.hasEnabledSources))
                     }
-                } else {
+                case .results:
                     SearchResultsList(
                         results: visible, sourceNotice: sourceNotice, channelsProblem: store.problem,
                         saveProblem: preferencesStore.saveProblem
