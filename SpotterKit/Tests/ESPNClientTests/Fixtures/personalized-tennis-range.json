@@ -1,0 +1,59 @@
+{
+  "sports": [
+    {
+      "slug": "tennis",
+      "leagues": [
+        {
+          "slug": "atp",
+          "name": "ATP Tour",
+          "abbreviation": "ATP",
+          "events": [
+            {
+              "id": "7000",
+              "competitionId": "7000-a",
+              "date": "2026-11-22T10:00:00Z",
+              "name": "Court One: Alvarez vs Brandt",
+              "fullStatus": { "type": { "state": "post", "shortDetail": "Final", "detail": "Final" } },
+              "competitors": [
+                { "id": "61", "homeAway": "away", "displayName": "Carlos Alvarez", "abbreviation": "ALV", "score": "2" },
+                { "id": "62", "homeAway": "home", "displayName": "Jonas Brandt", "abbreviation": "BRA", "score": "1" }
+              ]
+            },
+            {
+              "id": "7000",
+              "competitionId": 7000002,
+              "date": "2026-11-22T13:00:00Z",
+              "name": "Court One: Chen vs Dumont",
+              "fullStatus": { "type": { "state": "in", "shortDetail": "Set 2", "detail": "Set 2" } },
+              "competitors": [
+                { "id": "63", "homeAway": "away", "displayName": "Wei Chen", "abbreviation": "CHE", "score": "1" },
+                { "id": "64", "homeAway": "home", "displayName": "Luc Dumont", "abbreviation": "DUM", "score": "0" }
+              ]
+            },
+            {
+              "id": "7000",
+              "competitionId": "7000-c",
+              "date": "2026-11-23T10:00:00Z",
+              "name": "Court Two: Ekstrom vs Fujita",
+              "fullStatus": { "type": { "state": "pre", "shortDetail": "10:00 AM", "detail": "Mon at 10:00 AM" } },
+              "competitors": [
+                { "id": "65", "homeAway": "away", "displayName": "Nils Ekstrom", "abbreviation": "EKS" },
+                { "id": "66", "homeAway": "home", "displayName": "Ken Fujita", "abbreviation": "FUJ" }
+              ]
+            },
+            {
+              "id": "7000",
+              "date": "2026-11-23T12:00:00Z",
+              "name": "No Competition Id",
+              "fullStatus": { "type": { "state": "pre" } },
+              "competitors": [
+                { "id": "67", "homeAway": "away", "displayName": "Ghost One", "abbreviation": "GH1" },
+                { "id": "68", "homeAway": "home", "displayName": "Ghost Two", "abbreviation": "GH2" }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

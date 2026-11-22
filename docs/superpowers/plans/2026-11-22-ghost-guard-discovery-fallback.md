@@ -261,7 +261,7 @@ Run `strings` on the Release `Spotter.app/Spotter` to confirm there is no `-Spot
   - for tennis, use `tennisGameID`, and drop the row when it returns nil;
   - finish with `mergeDuplicates`.
 
-- [ ] **Step 1: Hand-author the synthetic fixtures.** Use placeholder logo URLs on `example.invalid` and invented team names (no copied ESPN bodies):
+- [x] **Step 1: Hand-author the synthetic fixtures.** Use placeholder logo URLs on `example.invalid` and invented team names (no copied ESPN bodies):
   - `personalized-soccer-mixed.json`:
     - `usa.usl.1` "USL Championship", `eng.1` and `mex.1` leagues under one `soccer` sport entry, plus one league without a slug;
     - a second `hockey` sport entry, which must be ignored;
@@ -272,7 +272,7 @@ Run `strings` on the Release `Spotter.app/Spotter` to confirm there is no `-Spot
   - `personalized-mma-card.json`: one UFC event id across three bout rows with different dates (earliest prelim first, main event last).
   - `personalized-baseball-offseason.json`: `{"sports":[{"slug":"baseball","leagues":[{"slug":"mlb","name":"MLB","events":[]}]}]}`.
   - Inline test bodies: `{}` (throws) and `{"sports":[]}` (empty).
-- [ ] **Step 2: Write failing tests** in `ESPNPersonalizedDecoderTests`:
+- [x] **Step 2: Write failing tests** in `ESPNPersonalizedDecoderTests`:
   - `mixedLeaguesKeepPayloadSlugsAndNames`: three distinct `League` values with id `soccer/usa.usl.1` and the name "USL Championship" (etc.). Every competitor's `TeamKey.leagueID` equals its game's league id.
   - `flatCompetitorWithoutShortNameUsesShortDisplayName`: the short name comes from `shortDisplayName`, otherwise `abbreviation`. The display name, location, hex colours (without `#`), logo and score come through.
   - `statusPrefersFullStatusThenTopLevelString`: each `GameState` (unknown included), and the fallback from top-level `status`/`summary`. Details are empty when absent, never invented.
@@ -282,13 +282,13 @@ Run `strings` on the Release `Spotter.app/Spotter` to confirm there is no `-Spot
   - `foreignSportEntriesSkipped`: a soccer decode contains no hockey games.
   - `offseasonEmptyEnvelopeIsValidMissingSportsThrows`: the baseball fixture and `{"sports":[]}` give `[]`, and `{}`/non-JSON throw `badResponse`.
   - `headerDecoderUnchangedAfterBroadcastHoist`: the existing `ESPNHeaderDecoderTests` suite reruns green with no edits. This is a suite-run check, not a new test body.
-- [ ] **Step 3: RED.** `swift test --package-path SpotterKit --filter ESPNPersonalizedDecoderTests`. Expect missing-type compile errors, never a zero-test pass.
-- [ ] **Step 4: GREEN.**
+- [x] **Step 3: RED.** `swift test --package-path SpotterKit --filter ESPNPersonalizedDecoderTests`. Expect missing-type compile errors, never a zero-test pass.
+- [x] **Step 4: GREEN.**
   - Implement the three DTO files and the decoder.
   - Hoist `makeBroadcast`/`tennisGameID` into `ESPNGameBuilder` and point `ESPNHeaderDecoder` at them.
   - Rerun the focused suite plus `ESPNHeaderDecoderTests` and `ESPNScoreboardDecoderTests`. Both existing suites must be unmodified and green.
   - `git diff --stat` must show no change to `ESPNScoreboardDecoder.swift` or `Scoreboard*DTO.swift`.
-- [ ] **Step 5: Verify + commit.** Run **P** (package-only task; B/A not required). AGENTS gotcha:
+- [x] **Step 5: Verify + commit.** Run **P** (package-only task; B/A not required). AGENTS gotcha:
   - the personalized envelope `sports[].leagues[].events[]`, with slugs and names taken from the payload;
   - flat competitors without `shortName`/`name`;
   - a top-level `status` string plus `fullStatus`;

@@ -90,6 +90,28 @@ enum ESPNGameBuilder {
             isHome: isHome)
     }
 
+    /// Tennis: ESPN reuses one event id for every match of a tournament day; each row is its own match.
+    static func tennisGameID(eventID: String?, competitionID: String?) -> String? {
+        guard let base = nonEmpty(eventID), let competition = nonEmpty(competitionID) else { return nil }
+        return "\(base)~\(competition)"
+    }
+
+    static func makeBroadcast(_ dto: HeaderBroadcastDTO) -> Broadcast? {
+        let name = nonEmpty(dto.name) ?? nonEmpty(dto.shortName) ?? nonEmpty(dto.callLetters)
+        guard let name else { return nil }
+        let medium: BroadcastMedium =
+            switch dto.type?.lowercased() {
+            case "tv": .tv
+            case "streaming": .streaming
+            case "web": .web
+            default: .unknown
+            }
+        return Broadcast(
+            name: name, shortName: nonEmpty(dto.shortName) ?? name,
+            callLetters: dto.callLetters, slug: dto.slug, medium: medium, isNational: dto.isNational ?? false,
+            priority: dto.priority ?? Int.max)
+    }
+
     static func nonEmpty(_ string: String?) -> String? {
         guard let string, !string.isEmpty else { return nil }
         return string

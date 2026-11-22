@@ -1,0 +1,49 @@
+{
+  "sports": [
+    {
+      "slug": "mma",
+      "leagues": [
+        {
+          "slug": "ufc",
+          "name": "UFC",
+          "abbreviation": "UFC",
+          "events": [
+            {
+              "id": "8000",
+              "date": "2026-11-22T23:00:00Z",
+              "name": "UFC Night: Prelim Bout",
+              "shortName": "PRELIM",
+              "fullStatus": { "type": { "state": "pre", "shortDetail": "6:00 PM", "detail": "Sat at 6:00 PM" } },
+              "competitors": [
+                { "id": "71", "homeAway": "away", "displayName": "Prelim Red", "abbreviation": "PRR" },
+                { "id": "72", "homeAway": "home", "displayName": "Prelim Blue", "abbreviation": "PRB" }
+              ]
+            },
+            {
+              "id": "8000",
+              "date": "2026-11-23T01:00:00Z",
+              "name": "UFC Night: Co-Main",
+              "shortName": "CO-MAIN",
+              "fullStatus": { "type": { "state": "pre", "shortDetail": "8:00 PM", "detail": "Sat at 8:00 PM" } },
+              "competitors": [
+                { "id": "73", "homeAway": "away", "displayName": "Co Red", "abbreviation": "COR" },
+                { "id": "74", "homeAway": "home", "displayName": "Co Blue", "abbreviation": "COB" }
+              ]
+            },
+            {
+              "id": "8000",
+              "date": "2026-11-23T03:00:00Z",
+              "name": "UFC Night: Main Event",
+              "shortName": "MAIN",
+              "fullStatus": { "type": { "state": "pre", "shortDetail": "10:00 PM", "detail": "Sat at 10:00 PM" } },
+              "competitors": [
+                { "id": "75", "homeAway": "away", "displayName": "Main Red", "abbreviation": "MNR" },
+                { "id": "76", "homeAway": "home", "displayName": "Main Blue", "abbreviation": "MNB" }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

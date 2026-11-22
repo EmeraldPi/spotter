@@ -1,0 +1,147 @@
+{
+  "sports": [
+    {
+      "slug": "soccer",
+      "leagues": [
+        {
+          "slug": "usa.usl.1",
+          "name": "USL Championship",
+          "abbreviation": "USLC",
+          "events": [
+            {
+              "id": "9001",
+              "date": "2026-11-22T20:00:00Z",
+              "name": "Summit United at Harbor FC",
+              "shortName": "SUM @ HAR",
+              "status": "pre",
+              "summary": "11/22 - 3:00 PM EST",
+              "fullStatus": { "type": { "state": "pre", "shortDetail": "11/22 - 3:00 PM EST", "detail": "Sun, November 22nd at 3:00 PM EST" } },
+              "broadcasts": [
+                { "name": "ESPN", "shortName": "ESPN", "callLetters": "ESPN", "slug": "espn", "type": "TV", "isNational": true, "priority": 1 },
+                { "name": "ESPN+", "shortName": "ESPN+", "slug": "espn-plus", "type": "Streaming", "isNational": false, "priority": 2 }
+              ],
+              "competitors": [
+                { "id": "12", "homeAway": "away", "displayName": "Summit United", "abbreviation": "SUM", "location": "Summit", "color": "#0033aa", "alternateColor": "ffffff", "logo": "https://example.invalid/logo/summit.png", "score": "0", "winner": false },
+                { "id": "11", "homeAway": "home", "displayName": "Harbor FC", "shortDisplayName": "Harbor", "abbreviation": "HAR", "location": "Harbor", "color": "aa0000", "alternateColor": "#000000", "logo": "https://example.invalid/logo/harbor.png", "logoDark": "https://example.invalid/logo/harbor-dark.png", "score": "0", "winner": false }
+              ]
+            }
+          ]
+        },
+        {
+          "slug": "eng.1",
+          "name": "English Premier League",
+          "abbreviation": "EPL",
+          "events": [
+            {
+              "id": "9002",
+              "date": "2026-11-22T17:30:00Z",
+              "name": "Rivermouth at Oakfield",
+              "shortName": "RIV @ OAK",
+              "status": "in",
+              "fullStatus": { "type": { "state": "in", "shortDetail": "67'", "detail": "67' - 2nd Half" } },
+              "competitors": [
+                { "id": "21", "homeAway": "away", "displayName": "Rivermouth", "shortDisplayName": "Rivermouth", "abbreviation": "RIV", "score": "1", "winner": false },
+                { "id": "22", "homeAway": "home", "displayName": "Oakfield Town", "abbreviation": "OAK", "score": "2", "winner": true }
+              ]
+            },
+            {
+              "id": "9003",
+              "date": "2026-11-21T15:00:00Z",
+              "name": "Stonebridge at Eastgate",
+              "status": "post",
+              "fullStatus": { "type": { "state": "post", "shortDetail": "FT", "detail": "Full Time" } },
+              "competitors": [
+                { "id": "23", "homeAway": "away", "displayName": "Stonebridge", "abbreviation": "STO", "score": "3" },
+                { "id": "24", "homeAway": "home", "displayName": "Eastgate", "abbreviation": "EAS", "score": "1" }
+              ]
+            },
+            {
+              "id": "9004",
+              "date": "2026-11-22T12:00:00Z",
+              "name": "Marlow at Pinehurst",
+              "fullStatus": { "type": { "state": "suspended-ish" } },
+              "competitors": [
+                { "id": "25", "homeAway": "away", "displayName": "Marlow", "abbreviation": "MAR" },
+                { "id": "26", "homeAway": "home", "displayName": "Pinehurst", "abbreviation": "PIN" }
+              ]
+            },
+            {
+              "id": "9005",
+              "date": "2026-11-22T14:00:00Z",
+              "name": "Ashford at Brookside",
+              "status": "in",
+              "summary": "Halftime",
+              "competitors": [
+                { "id": "27", "homeAway": "away", "displayName": "Ashford", "abbreviation": "ASH", "score": "0" },
+                { "id": "28", "homeAway": "home", "displayName": "Brookside", "abbreviation": "BRK", "score": "0" }
+              ]
+            },
+            {
+              "id": "9006",
+              "date": "2026-11-22T14:00:00Z",
+              "name": "Lonely Row",
+              "status": "pre",
+              "competitors": [
+                { "id": "29", "homeAway": "home", "displayName": "Solo FC", "abbreviation": "SOL" }
+              ]
+            }
+          ]
+        },
+        {
+          "slug": "mex.1",
+          "name": "Liga MX",
+          "abbreviation": "MEX",
+          "events": [
+            {
+              "id": "9007",
+              "date": "2026-11-23T01:00:00Z",
+              "name": "Costa at Sierra",
+              "fullStatus": { "type": { "state": "pre", "shortDetail": "8:00 PM", "detail": "Sun at 8:00 PM" } },
+              "broadcasts": [],
+              "competitors": [
+                { "id": "31", "homeAway": "away", "displayName": "Costa", "abbreviation": "COS" },
+                { "id": "32", "homeAway": "home", "displayName": "Sierra", "abbreviation": "SIE" }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "League Without Slug",
+          "events": [
+            {
+              "id": "9008",
+              "date": "2026-11-22T18:00:00Z",
+              "name": "Nowhere at Elsewhere",
+              "competitors": [
+                { "id": "41", "homeAway": "away", "displayName": "Nowhere" },
+                { "id": "42", "homeAway": "home", "displayName": "Elsewhere" }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "hockey",
+      "leagues": [
+        {
+          "slug": "nhl",
+          "name": "NHL",
+          "abbreviation": "NHL",
+          "events": [
+            {
+              "id": "9100",
+              "date": "2026-11-22T00:00:00Z",
+              "name": "Glaciers at Frost",
+              "fullStatus": { "type": { "state": "pre" } },
+              "competitors": [
+                { "id": "51", "homeAway": "away", "displayName": "Glaciers" },
+                { "id": "52", "homeAway": "home", "displayName": "Frost" }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

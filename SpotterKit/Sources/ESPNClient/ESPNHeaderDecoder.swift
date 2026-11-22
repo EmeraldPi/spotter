@@ -32,35 +32,19 @@ public enum ESPNHeaderDecoder {
                 logoDark: dto.logoDark)
         }
         let type = event.fullStatus?.type
-        let broadcasts = (event.broadcasts?.elements ?? []).compactMap(makeBroadcast)
+        let broadcasts = (event.broadcasts?.elements ?? []).compactMap(ESPNGameBuilder.makeBroadcast)
         var gameID = event.id?.value
-        // Tennis: ESPN reuses one event id for every match of a tournament day; each row is its own match.
-        if league.sport == .tennis, let base = ESPNGameBuilder.nonEmpty(gameID),
-            let competition = ESPNGameBuilder.nonEmpty(event.competitionId?.value)
+        // Tennis: each row is its own match; a row without a competition id keeps the plain event id.
+        if league.sport == .tennis,
+            let tennisID = ESPNGameBuilder.tennisGameID(
+                eventID: gameID, competitionID: event.competitionId?.value)
         {
-            gameID = "\(base)~\(competition)"
+            gameID = tennisID
         }
         return ESPNGameBuilder.makeGame(
             id: gameID, league: league, date: event.date, name: event.name, shortName: event.shortName,
             state: type?.state ?? event.status,
             shortDetail: type?.shortDetail ?? event.summary, detail: type?.detail ?? event.summary,
             competitors: competitors, broadcasts: broadcasts)
-    }
-
-    private static func makeBroadcast(_ dto: HeaderBroadcastDTO) -> Broadcast? {
-        let name = ESPNGameBuilder.nonEmpty(dto.name) ?? ESPNGameBuilder.nonEmpty(dto.shortName)
-            ?? ESPNGameBuilder.nonEmpty(dto.callLetters)
-        guard let name else { return nil }
-        let medium: BroadcastMedium =
-            switch dto.type?.lowercased() {
-            case "tv": .tv
-            case "streaming": .streaming
-            case "web": .web
-            default: .unknown
-            }
-        return Broadcast(
-            name: name, shortName: ESPNGameBuilder.nonEmpty(dto.shortName) ?? name,
-            callLetters: dto.callLetters, slug: dto.slug, medium: medium, isNational: dto.isNational ?? false,
-            priority: dto.priority ?? Int.max)
     }
 }
