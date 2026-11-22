@@ -36,6 +36,26 @@ import Testing
 
     private let atp = league(.tennis, "atp")
 
+    @Test func freshFetchStillHealsExpiredGhost() {
+        let query = LeagueQuery(sport: .soccer, leagueSlug: nil)
+        let ghost = Game(
+            id: "ghost", league: epl, startDate: Date(timeIntervalSince1970: 0), name: "g", shortName: "g",
+            status: GameStatus(state: .live, shortDetail: "PEN", detail: "Penalties"),
+            away: Self.competitor("a", home: false), home: Self.competitor("h", home: true), broadcasts: [])
+        let healed = Game(
+            id: "ghost", league: epl, startDate: ghost.startDate, name: "g", shortName: "g",
+            status: GameStatus(state: .final, shortDetail: "FT", detail: "Full Time"),
+            away: ghost.away, home: ghost.home, broadcasts: [])
+        // The query still fails: the cached ghost is kept untouched (interpretation only), and nothing is rewritten.
+        let kept = ScheduleMerge.mergingPartialResult(cached: [ghost], result: result([], failed: [query]))
+        #expect(kept == [ghost])
+        #expect(kept[0].status.state == .live)
+        // A fresh copy replaces it.
+        let merged = ScheduleMerge.mergingPartialResult(cached: [ghost], result: result([healed], failed: [query]))
+        #expect(merged == [healed])
+        #expect(merged[0].status.state == .final)
+    }
+
     @Test func pollDropsPreSplitTennisEntryWhenCompositeIdsArrive() {
         let cached = [Self.game("339-2026", atp, start: 1), Self.game("n1", nba, start: 2)]
         let polled = [Self.game("339-2026~1", atp, start: 3), Self.game("339-2026~2", atp, start: 4)]

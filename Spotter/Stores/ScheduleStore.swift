@@ -109,7 +109,7 @@ final class ScheduleStore {
     func refreshLive() async {
         guard !isRefreshing else { return }
         let now = Date()
-        let queries = Set(pollLeagues(now: now).map(LeagueCatalog.pollQuery(for:)))
+        let queries = Set(Self.pollLeagues(in: games, now: now).map(LeagueCatalog.pollQuery(for:)))
         guard !queries.isEmpty else { return }
 
         let generation = fullRefreshGeneration
@@ -208,12 +208,14 @@ final class ScheduleStore {
         games.first { $0.id == id }
     }
 
-    private func pollLeagues(now: Date) -> [League] {
+    /// Leagues worth a live poll at `now`: games believed live (`isLive(at:)`), or scheduled to start within
+    /// 15 minutes (or up to 6 h ago, not yet reported live). Pure, so hosted tests pass an explicit `now`.
+    nonisolated static func pollLeagues(in games: [Game], now: Date) -> [League] {
         let soon = now.addingTimeInterval(15 * 60)
         let stale = now.addingTimeInterval(-6 * 3600)
         return games.compactMap { game in
             switch game.status.state {
-            case .live:
+            case .live where game.isLive(at: now):
                 game.league
             case .scheduled where game.startDate <= soon && game.startDate >= stale:
                 game.league

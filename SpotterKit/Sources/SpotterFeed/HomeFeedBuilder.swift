@@ -12,9 +12,9 @@ public enum HomeFeedBuilder {
         return games.filter { game in
             switch day {
             case .today:
-                return (game.startDate >= startOfToday && game.startDate < startOfTomorrow) || game.isLive
+                return (game.startDate >= startOfToday && game.startDate < startOfTomorrow) || game.isLive(at: now)
             case .tomorrow:
-                return game.startDate >= startOfTomorrow && game.startDate < startOfAfter && !game.isLive
+                return game.startDate >= startOfTomorrow && game.startDate < startOfAfter && !game.isLive(at: now)
             }
         }
     }
@@ -27,7 +27,7 @@ public enum HomeFeedBuilder {
         let availableSports = Sport.allCases.filter(present.contains)
 
         let filtered = dayGames.filter { game in
-            (!filter.liveOnly || game.isLive) && (filter.sport.map { $0 == game.league.sport } ?? true)
+            (!filter.liveOnly || game.isLive(at: now)) && (filter.sport.map { $0 == game.league.sport } ?? true)
         }
 
         func involvesFavorite(_ g: Game) -> Bool {
@@ -36,13 +36,13 @@ public enum HomeFeedBuilder {
         func byStart(_ a: Game, _ b: Game) -> Bool { (a.startDate, a.id) < (b.startDate, b.id) }
 
         let candidates = filtered.filter { game in
-            guard game.isLive || (game.status.state == .scheduled && involvesFavorite(game)) else { return false }
+            guard game.isLive(at: now) || (game.status.state == .scheduled && involvesFavorite(game)) else { return false }
             return !preferences.hiddenLeagueIDs.contains(game.league.id) || involvesFavorite(game)
         }
-        let live = candidates.filter(\.isLive)
+        let live = candidates.filter { $0.isLive(at: now) }
         let liveFavorites = live.filter(involvesFavorite).sorted(by: byStart)
         let liveOthers = live.filter { !involvesFavorite($0) }.sorted(by: byStart)
-        let scheduled = candidates.filter { !$0.isLive }.sorted(by: byStart)
+        let scheduled = candidates.filter { !$0.isLive(at: now) }.sorted(by: byStart)
         let featured = Array((liveFavorites + liveOthers + scheduled).prefix(featuredLimit))
 
         let grouped = Dictionary(

@@ -27,7 +27,11 @@ public struct Game: Identifiable, Codable, Sendable, Hashable {
         self.broadcasts = broadcasts
     }
 
-    public var isLive: Bool { status.state == .live }
+    /// Raw live state that has not outlived its sport's age ceiling at `now` (see `LiveGameValidity`).
+    public func isLive(at now: Date) -> Bool { LiveGameValidity.isLive(self, at: now) }
+
+    /// UI convenience; pure code must call `isLive(at:)`.
+    public var isLive: Bool { isLive(at: .now) }
 
     /// National broadcasts, ascending by priority (stable for ties).
     public var nationalBroadcasts: [Broadcast] { sortedBroadcasts(national: true) }

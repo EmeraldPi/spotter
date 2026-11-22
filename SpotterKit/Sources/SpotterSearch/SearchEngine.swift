@@ -75,7 +75,7 @@ public enum SearchEngine {
 
         let teams = try rankedTeams(window, matcher: matcher, now: now)
         try Task.checkCancellation()
-        let matchedGames = try rankedGames(window, matcher: matcher)
+        let matchedGames = try rankedGames(window, matcher: matcher, now: now)
 
         return SearchResults(
             teams: Array(teams.prefix(teamLimit)), games: Array(matchedGames.prefix(gameLimit)),
@@ -93,9 +93,10 @@ public enum SearchEngine {
 
     private static func byStart(_ a: Game, _ b: Game) -> Bool { (a.startDate, a.id) < (b.startDate, b.id) }
 
-    private static func stateRank(_ game: Game) -> Int {
+    /// An expired raw-live game ranks with `.unknown`: it is no longer believed to be in progress.
+    private static func stateRank(_ game: Game, now: Date) -> Int {
         switch game.status.state {
-        case .live: 0
+        case .live: game.isLive(at: now) ? 0 : 3
         case .scheduled: 1
         case .final: 2
         case .unknown: 3
@@ -121,7 +122,7 @@ public enum SearchEngine {
                 if byStart(game, accumulator.earliest.game) { accumulator.earliest = candidate }
                 if isNextGameEligible(game, now: now) {
                     if let current = accumulator.next {
-                        if isBetterNext(game, than: current.game) { accumulator.next = candidate }
+                        if isBetterNext(game, than: current.game, now: now) { accumulator.next = candidate }
                     } else {
                         accumulator.next = candidate
                     }
@@ -156,19 +157,19 @@ public enum SearchEngine {
     /// Live games, and scheduled games that have not started yet. Final and unknown states never qualify.
     private static func isNextGameEligible(_ game: Game, now: Date) -> Bool {
         switch game.status.state {
-        case .live: true
+        case .live: game.isLive(at: now)
         case .scheduled: game.startDate >= now
         case .final, .unknown: false
         }
     }
 
     /// Live beats scheduled; ties by `(startDate, id)`.
-    private static func isBetterNext(_ game: Game, than other: Game) -> Bool {
-        let a = stateRank(game), b = stateRank(other)
+    private static func isBetterNext(_ game: Game, than other: Game, now: Date) -> Bool {
+        let a = stateRank(game, now: now), b = stateRank(other, now: now)
         return a != b ? a < b : byStart(game, other)
     }
 
-    private static func rankedGames(_ window: [Game], matcher: QueryMatcher) throws -> [Game] {
+    private static func rankedGames(_ window: [Game], matcher: QueryMatcher, now: Date) throws -> [Game] {
         var hits: [(tier: Int, game: Game)] = []
         for (index, game) in window.enumerated() {
             if index % cancellationStride == 0 { try Task.checkCancellation() }
@@ -187,7 +188,7 @@ public enum SearchEngine {
         }
         return hits.sorted { a, b in
             if a.tier != b.tier { return a.tier < b.tier }
-            let ra = stateRank(a.game), rb = stateRank(b.game)
+            let ra = stateRank(a.game, now: now), rb = stateRank(b.game, now: now)
             if ra != rb { return ra < rb }
             return byStart(a.game, b.game)
         }.map(\.game)

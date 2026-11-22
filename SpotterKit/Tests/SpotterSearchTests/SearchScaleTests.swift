@@ -14,11 +14,15 @@ import Testing
         calendar.timeZone = TimeZone(identifier: "America/New_York")!  // now = 07:00 local Nov 21
         let a = F.competitor(id: "a", name: "Alpha Hawks"), b = F.competitor(id: "b", name: "Beta Hawks")
         let c = F.competitor(id: "c", name: "Gamma Hawks"), d = F.competitor(id: "d", name: "Delta Hawks")
+        let ufc = League(id: "mma/ufc", sport: .mma, slug: "ufc", name: "UFC", abbreviation: "UFC")
         let startOfToday = calendar.startOfDay(for: F.now)
         let dayAfter = calendar.date(byAdding: .day, value: 2, to: startOfToday)!
         let games = [
             F.game(id: "yesterday-final", start: startOfToday.addingTimeInterval(-60), state: .final, away: a, home: b),
-            F.game(id: "carryover-live", start: startOfToday.addingTimeInterval(-3600), state: .live, away: c, home: d),
+            // 8 h before `now`: an MMA card (9 h window) is still validly live; most sports' windows are shorter.
+            F.game(
+                id: "carryover-live", league: ufc, start: startOfToday.addingTimeInterval(-3600), state: .live,
+                away: c, home: d),
             F.game(id: "tonight", start: startOfToday.addingTimeInterval(23 * 3600 + 1800), away: a, home: c),
             F.game(id: "last-minute-tomorrow", start: dayAfter.addingTimeInterval(-60), away: b, home: d),
             F.game(id: "day-after", start: dayAfter, away: b, home: d),

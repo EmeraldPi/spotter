@@ -41,5 +41,7 @@ private func makeGame(state: GameState = .scheduled, broadcasts: [Broadcast] = [
 
 @Test func isLiveReflectsState() {
     #expect(!makeGame().isLive)
-    #expect(makeGame(state: .live).isLive)
+    // The fixture starts at the epoch, so evaluate inside its window with an explicit instant.
+    #expect(!makeGame().isLive(at: Date(timeIntervalSince1970: 60)))
+    #expect(makeGame(state: .live).isLive(at: Date(timeIntervalSince1970: 60)))
 }

@@ -42,6 +42,6 @@ struct CompactGameCard: View {
     }
 
     private var footerText: String {
-        game.showsScore ? game.status.shortDetail : game.startTimeText
+        game.showsScore ? game.liveDetailText(abbreviated: true) : game.startTimeText
     }
 }

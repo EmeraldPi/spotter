@@ -23,14 +23,27 @@ extension Game {
         preferences.isFavorite(home.key) || preferences.isFavorite(away.key)
     }
 
-    var accessibilitySummary: String {
+    /// Live clock/period text. An expired raw-live game (frozen past its sport's ceiling) keeps its cached scores
+    /// elsewhere but shows no live detail, so this is `""` for it.
+    func liveDetailText(at now: Date = .now, abbreviated: Bool) -> String {
+        if status.state == .live && !isLive(at: now) { return "" }
+        return abbreviated ? status.shortDetail : status.detail
+    }
+
+    var accessibilitySummary: String { accessibilitySummary(at: .now) }
+
+    func accessibilitySummary(at now: Date) -> String {
+        let scores = "\(away.shortName) \(away.scoreText), \(home.shortName) \(home.scoreText)"
         switch status.state {
+        case .live where isLive(at: now):
+            return "\(scores), live, \(status.detail)"
         case .live:
-            "\(away.shortName) \(away.scoreText), \(home.shortName) \(home.scoreText), live, \(status.detail)"
+            // Expired: cached scores only, no "live" and no frozen detail.
+            return scores
         case .final:
-            "\(away.shortName) \(away.scoreText), \(home.shortName) \(home.scoreText), \(status.detail)"
+            return "\(scores), \(status.detail)"
         case .scheduled, .unknown:
-            "\(away.shortName) at \(home.shortName), \(startTimeText)"
+            return "\(away.shortName) at \(home.shortName), \(startTimeText)"
         }
     }
 }

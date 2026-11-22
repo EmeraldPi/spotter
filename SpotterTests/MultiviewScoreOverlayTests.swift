@@ -27,7 +27,8 @@ import Testing
     }
 
     private func text(_ game: Game?, zone: TimeZone? = nil) -> String {
-        MultiviewScoreOverlay.text(game: game, timeZone: zone ?? utc, locale: posix)
+        // Explicit fixture instant one hour into the game (never wall time).
+        MultiviewScoreOverlay.text(game: game, now: start.addingTimeInterval(3600), timeZone: zone ?? utc, locale: posix)
     }
 
     @Test func nilGameIsLiveChannel() {

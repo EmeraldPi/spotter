@@ -213,7 +213,7 @@ Run `strings` on the Release `Spotter.app/Spotter` to confirm there is no `-Spot
 - `ScheduleStore`: `pollLeagues(now:)` becomes `static func pollLeagues(in games: [Game], now: Date) -> [League]` (internal, for hosted tests). Its live branch is `game.isLive(at: now)`. The scheduled −6 h…+15 min rule and the 30 s loop are unchanged.
 - `Game+Display` (app): `func liveDetailText(at now: Date = .now, abbreviated: Bool) -> String` returns `""` when `status.state == .live && !isLive(at: now)`, otherwise `abbreviated ? status.shortDetail : status.detail`. `accessibilitySummary(at now: Date = .now)` puts expired raw-live in the final-style score branch, without "live" and without detail (the convenience property delegates). `CompactGameCard:45` and `GameHeaderView:25` use the helper. `MultiviewScoreOverlay.text(game:now: Date = .now, timeZone:locale:)` puts expired raw-live on the score line without detail. `showsScore` is unchanged.
 
-- [ ] **Step 1: Write failing package tests.**
+- [x] **Step 1: Write failing package tests.**
   - `LiveGameValidityTests`: parameterize all 7 sports at cutoff −1 s, cutoff and cutoff +1 s with explicit fixed dates, and pin each `maximumAge` value (4/5/6/6/6/8/9 h). Also: `nonLiveStatesNeverPromoted` (scheduled/final/unknown at age 0), `futureStartRawLiveUnchanged` (start in 1 h, raw live, so live), `mmaMainEventStillLiveSevenAndHalfHoursAfterPrelims`, `lateTennisMatchStillLiveSevenHoursAfterListedStart`, and `evaluationDoesNotMutate` (JSON-encode before/after, equal bytes, `status.state == .live`).
   - `HomeFeedBuilderTests` plus `frozenPenaltiesExpiresAtBoundary`: soccer, kickoff 22:30 yesterday, raw live, shortDetail "PEN", fixed scores.
     - At kickoff + 4 h − 1 s it is in Today carryover, live-only and Featured.
@@ -229,16 +229,16 @@ Run `strings` on the Release `Spotter.app/Spotter` to confirm there is no `-Spot
   #expect(!game.isLive(at: cutoff))
   #expect(game.status.state == .live) // interpretation only, cached state untouched
   ```
-- [ ] **Step 2: Write failing hosted tests** in `SpotterTests/GhostGuardTests`:
+- [x] **Step 2: Write failing hosted tests** in `SpotterTests/GhostGuardTests`:
   - `expiredGameIsNotPollEligible`: `ScheduleStore.pollLeagues(in:now:)` drops the expired soccer league at the cutoff, keeps a valid MMA card at 7.5 h, and keeps the scheduled rule unchanged.
   - `expiredDetailHidden`: `liveDetailText`, `accessibilitySummary(at:)` and `MultiviewScoreOverlay.text(game:now:)` for the same expired game show cached scores and no "live"/"PEN".
   - `validLiveDetailUnchanged`: inside the window the strings are identical to today's output.
 
   These prove helpers, not rendering.
-- [ ] **Step 3: RED.** `swift test --package-path SpotterKit --filter 'LiveGameValidityTests|HomeFeedBuilderTests|SearchEngineTests|ScheduleMergeTests'`, then **B + A** (`GhostGuardTests`). Expect missing-API compile errors or semantic failures, with nonzero counts. Mirror the hosted RED build.
-- [ ] **Step 4: Implement.** Add the policy and delegation and update the consumers listed above. Audit with `grep -rn "isLive\|case .live\|== .live" Spotter SpotterKit/Sources`: the only raw-state matches left are inside `LiveGameValidity`, `showsScore`, `liveDetailText`'s expiry test, `SourcesStore.isLive` and the playback options. Existing tests with fixture-era raw-live games that call the `.isLive` convenience must switch to `isLive(at: fixtureNow)`. Never move fixtures to wall time.
-- [ ] **Step 5: Verify.** Focused suites, then **P + B + A** (`GhostGuardTests`, `ScheduleStoreTests`, `ScheduleLeaseTests`, `ScreenLiveLeaseTests`, `PlaybackScoreDemandTests`, `MultiviewScoreOverlayTests`, `SearchStoreTests`). Confirm by grep that no hour literal exists outside `LiveGameValidity.swift`.
-- [ ] **Step 6: AGENTS + commit.** Decision-log entry: the table and its reasons, the exclusive cutoff, the `isLive(at:)` choke point and `.now` convenience, re-evaluation on the next render (no clock driver), stored state/poll cadence unchanged, cached scores kept and live detail hidden. Gotcha: "pure code must call `Game.isLive(at:)`, never the `.now` convenience." Check this task's boxes. `git commit -m "fix(schedule): expire stale live treatment through one per-sport policy"`.
+- [x] **Step 3: RED.** `swift test --package-path SpotterKit --filter 'LiveGameValidityTests|HomeFeedBuilderTests|SearchEngineTests|ScheduleMergeTests'`, then **B + A** (`GhostGuardTests`). Expect missing-API compile errors or semantic failures, with nonzero counts. Mirror the hosted RED build.
+- [x] **Step 4: Implement.** Add the policy and delegation and update the consumers listed above. Audit with `grep -rn "isLive\|case .live\|== .live" Spotter SpotterKit/Sources`: the only raw-state matches left are inside `LiveGameValidity`, `showsScore`, `liveDetailText`'s expiry test, `SourcesStore.isLive` and the playback options. Existing tests with fixture-era raw-live games that call the `.isLive` convenience must switch to `isLive(at: fixtureNow)`. Never move fixtures to wall time.
+- [x] **Step 5: Verify.** Focused suites, then **P + B + A** (`GhostGuardTests`, `ScheduleStoreTests`, `ScheduleLeaseTests`, `ScreenLiveLeaseTests`, `PlaybackScoreDemandTests`, `MultiviewScoreOverlayTests`, `SearchStoreTests`). Confirm by grep that no hour literal exists outside `LiveGameValidity.swift`.
+- [x] **Step 6: AGENTS + commit.** Decision-log entry: the table and its reasons, the exclusive cutoff, the `isLive(at:)` choke point and `.now` convenience, re-evaluation on the next render (no clock driver), stored state/poll cadence unchanged, cached scores kept and live detail hidden. Gotcha: "pure code must call `Game.isLive(at:)`, never the `.now` convenience." Check this task's boxes. `git commit -m "fix(schedule): expire stale live treatment through one per-sport policy"`.
 
 ### Task 2: Personalized DTO and decoder (run first)
 

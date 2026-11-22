@@ -22,7 +22,7 @@ struct GameHeaderView: View {
                 GameHeaderTeam(competitor: game.home)
             }
             if game.status.state == .final {
-                Text(game.status.detail).font(.subheadline)
+                Text(game.liveDetailText(abbreviated: false)).font(.subheadline)
             }
             VStack(spacing: 4) {
                 if !game.nationalBroadcasts.isEmpty {

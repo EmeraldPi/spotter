@@ -12,8 +12,10 @@ struct HomeFeedBuilderTests {
 
     @Test func lateLiveGameFromYesterdayIsToday() {
         let g = makeGame(id: "1", start: local(2026, 11, 16, 23, 30), state: .live)
-        #expect(HomeFeedBuilder.games([g], on: .today, now: now, calendar: nyCalendar).count == 1)
-        #expect(HomeFeedBuilder.games([g], on: .tomorrow, now: now, calendar: nyCalendar).isEmpty)
+        // 1:00 am local: 1.5 h into the game (basketball window is 5 h), so it is still validly live.
+        let early = local(2026, 11, 17, 1, 0)
+        #expect(HomeFeedBuilder.games([g], on: .today, now: early, calendar: nyCalendar).count == 1)
+        #expect(HomeFeedBuilder.games([g], on: .tomorrow, now: early, calendar: nyCalendar).isEmpty)
     }
 
     @Test func gameAfterMidnightOfDayAfterTomorrowIsExcluded() {
@@ -30,7 +32,7 @@ struct HomeFeedBuilderTests {
         games += (0..<3).map { makeGame(id: "F\($0)", league: lg, start: now.addingTimeInterval(3600 * Double($0 + 1)), home: "fav") }
         let feed = build(games, prefs: prefs)
         #expect(feed.featured.count == 10)
-        #expect(feed.featured.allSatisfy { $0.isLive })
+        #expect(feed.featured.allSatisfy { $0.isLive(at: now) })
 
         let few = [
             makeGame(id: "F2", league: lg, start: now.addingTimeInterval(7200), home: "fav"),
@@ -103,6 +105,48 @@ struct HomeFeedBuilderTests {
         #expect(feed.rows.last?.games.map(\.id) == ["6", "5"])
         let none = build(games)
         #expect(none.rows.map(\.id) == [b.id, d.id, a.id, c.id])
+    }
+
+    func frozenSoccer(id: String, start: Date) -> Game {
+        let base = makeGame(id: id, league: makeLeague("eng.1", sport: .soccer), start: start, state: .live)
+        return Game(
+            id: base.id, league: base.league, startDate: base.startDate, name: base.name, shortName: base.shortName,
+            status: GameStatus(state: .live, shortDetail: "PEN", detail: "Penalties"),
+            away: scored(base.away, "2"), home: scored(base.home, "2"), broadcasts: [])
+    }
+
+    func scored(_ c: Competitor, _ score: String) -> Competitor {
+        Competitor(
+            key: c.key, displayName: c.displayName, shortName: c.shortName, abbreviation: c.abbreviation,
+            location: nil, colorHex: nil, alternateColorHex: nil, logoURL: nil, logoDarkURL: nil, score: score,
+            isHome: c.isHome)
+    }
+
+    func build(_ games: [Game], filter: FeedFilter = FeedFilter(), at instant: Date) -> HomeFeed {
+        HomeFeedBuilder.build(
+            games: games, day: .today, filter: filter, preferences: Preferences(), now: instant, calendar: nyCalendar)
+    }
+
+    @Test func frozenPenaltiesExpiresAtBoundary() {
+        let ghost = frozenSoccer(id: "ghost", start: local(2026, 11, 16, 22, 30))
+        let cutoff = local(2026, 11, 17, 2, 30)
+        let justBefore = cutoff.addingTimeInterval(-1)
+
+        #expect(HomeFeedBuilder.games([ghost], on: .today, now: justBefore, calendar: nyCalendar).map(\.id) == ["ghost"])
+        #expect(build([ghost], filter: FeedFilter(liveOnly: true), at: justBefore).rows.flatMap(\.games).map(\.id) == ["ghost"])
+        #expect(build([ghost], at: justBefore).featured.map(\.id) == ["ghost"])
+
+        #expect(HomeFeedBuilder.games([ghost], on: .today, now: cutoff, calendar: nyCalendar).isEmpty)
+        #expect(build([ghost], filter: FeedFilter(liveOnly: true), at: cutoff).rows.isEmpty)
+        #expect(build([ghost], at: cutoff).featured.isEmpty)
+
+        // Same-day expired: still in Today's league row with its scores, but neither live-only nor Featured.
+        let sameDay = frozenSoccer(id: "sameDay", start: local(2026, 11, 17, 0, 30))
+        let feed = build([sameDay], at: now)
+        #expect(feed.rows.flatMap(\.games).map(\.id) == ["sameDay"])
+        #expect(feed.rows.first?.games.first?.home.score == "2")
+        #expect(feed.featured.isEmpty)
+        #expect(build([sameDay], filter: FeedFilter(liveOnly: true), at: now).rows.isEmpty)
     }
 
     @Test func availableSportsIgnoresFilters() {

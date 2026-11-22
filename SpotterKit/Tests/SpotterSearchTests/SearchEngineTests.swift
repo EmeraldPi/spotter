@@ -132,6 +132,34 @@ import Testing
         #expect(Set(results.channels.map(\.id)).count == 2)
     }
 
+    @Test func expiredRawLiveGameIsNotNextGameOverLaterScheduledGame() throws {
+        let celtics = F.competitor(id: "bos", name: "Boston Celtics", abbr: "BOS")
+        let lakers = F.competitor(id: "lal", name: "Los Angeles Lakers", abbr: "LAL")
+        let knicks = F.competitor(id: "nyk", name: "New York Knicks", abbr: "NYK")
+        // NBA window is 5 h: started 6 h ago, still raw live.
+        let ghost = F.game(id: "ghost", start: F.hours(-6), state: .live, away: celtics, home: lakers)
+        let later = F.game(id: "later", start: F.hours(3), away: knicks, home: celtics)
+        let results = try SearchEngine.searchSchedule("Celtics", games: [ghost, later], now: F.now, calendar: F.calendar)
+        #expect(results.teams.first?.nextGame?.id == "later")
+
+        // An in-window live game still wins as before.
+        let fresh = F.game(id: "fresh", start: F.hours(-1), state: .live, away: celtics, home: lakers)
+        let live = try SearchEngine.searchSchedule("Celtics", games: [fresh, later], now: F.now, calendar: F.calendar)
+        #expect(live.teams.first?.nextGame?.id == "fresh")
+    }
+
+    @Test func expiredRawLiveGameRanksWithUnknownNotLive() throws {
+        let celtics = F.competitor(id: "bos", name: "Boston Celtics", abbr: "BOS")
+        let lakers = F.competitor(id: "lal", name: "Los Angeles Lakers", abbr: "LAL")
+        let ghost = F.game(id: "ghost", start: F.hours(-6), state: .live, away: celtics, home: lakers)
+        let scheduled = F.game(id: "sched", start: F.hours(3), away: celtics, home: lakers)
+        let final = F.game(id: "final", start: F.hours(-8), state: .final, away: celtics, home: lakers)
+        let results = try SearchEngine.searchSchedule(
+            "Celtics Lakers", games: [ghost, final, scheduled], now: F.now, calendar: F.calendar)
+        // scheduled (1) < final (2) < expired raw-live (3, same as unknown).
+        #expect(results.games.map(\.id) == ["sched", "final", "ghost"])
+    }
+
     @Test func normalizedQueryPreservesRankingSignificantPunctuation() {
         #expect(SearchEngine.normalizedQuery("  Montréal  Canadiens \n") == "montreal  canadiens")
         #expect(SearchEngine.normalizedQuery("ESPN+") == "espn+")
