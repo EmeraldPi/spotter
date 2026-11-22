@@ -33,9 +33,65 @@ public actor ESPNScheduleClient {
         let timestamp = timestamp
         let elapsed = elapsed
         let fetchStart = await elapsed()
+        let phaseOne = await Self.runPhase(
+            queries, now: now, calendar: calendar, loader: loader, sleep: sleep, timestamp: timestamp,
+            elapsed: elapsed, onDiagnostic: onDiagnostic)
+
+        // Phase 2: one personalized fallback per finally-failed slug-less header discovery. It never recurses and
+        // never starts once the task is cancelled.
+        var fallbackQueries: [LeagueQuery] = []
+        if !Task.isCancelled {
+            let failedIndexes = Set(phaseOne.loads.filter { $0.value.games == nil }.map(\.key.query))
+            for index in queries.indices where failedIndexes.contains(index) {
+                let query = queries[index]
+                guard query.endpoint == .header, query.leagueSlug == nil,
+                    phaseOne.diagnostics[index]?.outcome != .cancelled
+                else { continue }
+                let fallback = LeagueQuery(sport: query.sport, leagueSlug: nil, endpoint: .personalized, dates: .range)
+                if !fallbackQueries.contains(fallback) { fallbackQueries.append(fallback) }
+            }
+        }
+        let phaseTwo =
+            fallbackQueries.isEmpty
+            ? (loads: [:], diagnostics: [ScheduleQueryDiagnostic?]())
+            : await Self.runPhase(
+                fallbackQueries, now: now, calendar: calendar, loader: loader, sleep: sleep, timestamp: timestamp,
+                elapsed: elapsed, onDiagnostic: onDiagnostic)
+
+        // Merge phase 1 then phase 2, each in catalog order then URL order, so "first occurrence wins" is
+        // deterministic and a primary game beats a fallback copy. Failure accounting comes from phase 1 only.
+        var seen: Set<String> = []
+        var merged: [Game] = []
+        var failed: Set<Int> = []
+        for (key, load) in phaseOne.loads where load.games == nil { failed.insert(key.query) }
+        for loads in [phaseOne.loads, phaseTwo.loads] {
+            for key in loads.keys.sorted(by: { ($0.query, $0.url) < ($1.query, $1.url) }) {
+                for game in loads[key]?.games ?? [] where seen.insert(game.id).inserted { merged.append(game) }
+            }
+        }
+        merged.sort { $0.startDate < $1.startDate }
+        let failedQueries = queries.indices.filter { failed.contains($0) }.map { queries[$0] }
+        let report = ScheduleFetchReport(
+            queries: (phaseOne.diagnostics + phaseTwo.diagnostics).compactMap { $0 }, timestamp: timestamp(),
+            duration: await elapsed() - fetchStart)
+        return ScheduleFetchResult(
+            games: merged, failedQueries: failedQueries, attemptedQueryCount: queries.count, report: report)
+    }
+
+    private struct Key: Hashable {
+        let query: Int
+        let url: Int
+    }
+
+    /// Runs one set of queries through the shared retry worker: one task per URL, a diagnostic as each query finishes.
+    private static func runPhase(
+        _ queries: [LeagueQuery], now: Date, calendar: Calendar, loader: any HTTPDataLoading,
+        sleep: @escaping @Sendable (Duration) async throws -> Void, timestamp: @escaping @Sendable () -> Date,
+        elapsed: @escaping @Sendable () async -> Duration,
+        onDiagnostic: @escaping @Sendable (ScheduleFetchEvent) async -> Void
+    ) async -> (loads: [Key: URLLoad], diagnostics: [ScheduleQueryDiagnostic?]) {
         let plans = queries.map { ScheduleRequestBuilder.urls(for: $0, now: now, calendar: calendar) }
-        struct Key: Hashable { let query: Int; let url: Int }
-        let collected = await withTaskGroup(of: (Key, URLLoad).self) { group in
+        return await withTaskGroup(of: (Key, URLLoad).self) { group in
             var pending = plans.map(\.count)
             var loads: [Key: URLLoad] = [:]
             var diagnostics: [ScheduleQueryDiagnostic?] = Array(repeating: nil, count: queries.count)
@@ -65,21 +121,6 @@ public actor ESPNScheduleClient {
             }
             return (loads, diagnostics)
         }
-
-        // Merge in catalog order, then URL order, so "first occurrence wins" is deterministic.
-        var seen: Set<String> = []
-        var merged: [Game] = []
-        var failed: Set<Int> = []
-        for (key, load) in collected.0 where load.games == nil { failed.insert(key.query) }
-        for key in collected.0.keys.sorted(by: { ($0.query, $0.url) < ($1.query, $1.url) }) {
-            for game in collected.0[key]?.games ?? [] where seen.insert(game.id).inserted { merged.append(game) }
-        }
-        merged.sort { $0.startDate < $1.startDate }
-        let failedQueries = queries.indices.filter { failed.contains($0) }.map { queries[$0] }
-        let report = ScheduleFetchReport(
-            queries: collected.1.compactMap { $0 }, timestamp: timestamp(), duration: await elapsed() - fetchStart)
-        return ScheduleFetchResult(
-            games: merged, failedQueries: failedQueries, attemptedQueryCount: queries.count, report: report)
     }
 
     /// Total attempts per URL (the first request plus one retry).
@@ -165,6 +206,7 @@ public actor ESPNScheduleClient {
                     switch query.endpoint {
                     case .header: games = try ESPNHeaderDecoder.decode(data)
                     case .siteScoreboard: games = try ESPNScoreboardDecoder.decode(data, sport: query.sport)
+                    case .personalized: games = try ESPNPersonalizedDecoder.decode(data, sport: query.sport)
                     }
                 } catch {
                     await record(.decode, began: began, games: 0)

@@ -242,10 +242,11 @@ import Testing
         let perURL = Dictionary(grouping: requests, by: { $0.url! }).mapValues(\.count)
         #expect(result.failedQueries.count == 11)
         #expect(result.failedQueries == queries)
-        #expect(requests.count == 26)
-        #expect(perURL.count == 13)
+        // 13 primary URLs (26 attempts) plus the five personalized fallback URLs (10 attempts), one per failed discovery.
+        #expect(requests.count == 26 + 10)
+        #expect(perURL.count == 13 + 5)
         #expect(perURL.values.allSatisfy { $0 == 2 })
-        #expect(await clock.sleeps.count == 13)
+        #expect(await clock.sleeps.count == 13 + 5)
         #expect(await clock.sleeps.allSatisfy { $0 == .seconds(2) })
     }
 

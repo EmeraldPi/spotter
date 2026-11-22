@@ -35,10 +35,14 @@ enum ScheduleDiagnosticsPresentation {
     static func logLine(for entry: ScheduleDiagnosticLogEntry, locale: Locale, timeZone: TimeZone) -> String {
         switch entry.event {
         case .queryFinished(let query):
-            return [
-                queryName(query.query), outcomeText(query.outcome), "Games: \(query.gameCount)",
-                "Attempts per URL: \(query.attemptsUsed)", durationText(query.duration, locale: locale),
-            ].joined(separator: " · ")
+            // Only the fallback leg names its endpoint, so the two "All leagues" lines differ; other lines are unchanged.
+            var parts = [queryName(query.query)]
+            if query.query.endpoint == .personalized { parts.append(endpointName(.personalized)) }
+            parts += [
+                outcomeText(query.outcome), "Games: \(query.gameCount)", "Attempts per URL: \(query.attemptsUsed)",
+                durationText(query.duration, locale: locale),
+            ]
+            return parts.joined(separator: " · ")
         case .attemptFinished(let attempt):
             return [
                 queryName(attempt.query), "Request \(attempt.urlIndex + 1)", "Attempt \(attempt.attempt)",
@@ -75,6 +79,7 @@ enum ScheduleDiagnosticsPresentation {
         switch endpoint {
         case .header: "Header"
         case .siteScoreboard: "Scoreboard"
+        case .personalized: "Personalized fallback"
         }
     }
 

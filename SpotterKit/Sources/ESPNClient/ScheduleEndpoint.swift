@@ -3,4 +3,6 @@ public enum ScheduleEndpoint: Sendable, Hashable {
     case header
     /// `site.api.espn.com/apis/site/v2/sports/{sport}/{league}/scoreboard`
     case siteScoreboard
+    /// `site.api.espn.com/apis/personalized/v2/scoreboard/header` (fallback only; always with sport)
+    case personalized
 }

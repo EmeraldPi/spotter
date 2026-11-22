@@ -70,6 +70,23 @@ import Testing
             ])
     }
 
+    @Test func personalizedURLIsOneRange() {
+        let expected = { (sport: String) in
+            ["https://site.api.espn.com/apis/personalized/v2/scoreboard/header?sport=\(sport)&dates=20261116-20261119&limit=500"]
+        }
+        #expect(Self.strings(LeagueQuery(sport: .soccer, leagueSlug: nil, endpoint: .personalized)) == expected("soccer"))
+        // `.perDay` can never produce two personalized URLs.
+        #expect(
+            Self.strings(LeagueQuery(sport: .tennis, leagueSlug: nil, endpoint: .personalized, dates: .perDay))
+                == expected("tennis"))
+    }
+
+    @Test func personalizedWithSlugBuildsNothing() {
+        #expect(Self.strings(LeagueQuery(sport: .soccer, leagueSlug: "eng.1", endpoint: .personalized)).isEmpty)
+        #expect(
+            Self.strings(LeagueQuery(sport: .tennis, leagueSlug: "atp", endpoint: .personalized, dates: .perDay)).isEmpty)
+    }
+
     @Test func usesDeviceTimeZoneForDates() {
         let instant = Date(timeIntervalSince1970: 1_794_889_800)  // 2026-11-17T04:30:00Z
         let query = LeagueQuery(sport: .basketball, leagueSlug: "nba")

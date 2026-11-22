@@ -2,6 +2,12 @@ import Foundation
 
 public enum ScheduleRequestBuilder {
     public static func urls(for query: LeagueQuery, now: Date, calendar: Calendar) -> [URL] {
+        // Personalized is a fallback: always one range URL with `sport`, never league-scoped, never per day.
+        if query.endpoint == .personalized {
+            guard query.leagueSlug == nil else { return [] }
+            let range = "\(format(now, offset: -1, calendar))-\(format(now, offset: 2, calendar))"
+            return [url(for: query, dates: range)].compactMap { $0 }
+        }
         let dateStrings: [String]
         switch query.dates {
         case .range:
@@ -25,6 +31,14 @@ public enum ScheduleRequestBuilder {
             if query.sport == .basketball, let groups = query.groups { items.append(URLQueryItem(name: "groups", value: groups)) }
             items.append(URLQueryItem(name: "limit", value: "500"))
             components.queryItems = items
+        case .personalized:
+            components.host = "site.api.espn.com"
+            components.path = "/apis/personalized/v2/scoreboard/header"
+            components.queryItems = [
+                URLQueryItem(name: "sport", value: query.sport.rawValue),
+                URLQueryItem(name: "dates", value: dates),
+                URLQueryItem(name: "limit", value: "500"),
+            ]
         case .siteScoreboard:
             guard let league = query.leagueSlug else { return nil }
             components.host = "site.api.espn.com"

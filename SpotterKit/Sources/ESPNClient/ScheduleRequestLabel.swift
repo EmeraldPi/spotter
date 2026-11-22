@@ -36,6 +36,16 @@ public struct ScheduleRequestLabel: Sendable, Equatable {
             default: return nil
             }
             canonical = text + "&dates=\(dates)"
+        case .personalized:
+            guard host == "site.api.espn.com", path == "/apis/personalized/v2/scoreboard/header",
+                  query.leagueSlug == nil, !items.contains(where: { $0.name == "league" }),
+                  let sport = Self.single("sport", in: items), sport == query.sport.rawValue,
+                  let dates = Self.single("dates", in: items), Self.isValidDates(dates),
+                  let limit = Self.single("limit", in: items), (1...3).contains(limit.unicodeScalars.count),
+                  Self.isDigits(limit, count: limit.unicodeScalars.count)
+            else { return nil }
+            canonical =
+                "site.api.espn.com/apis/personalized/v2/scoreboard/header?sport=\(sport)&dates=\(dates)&limit=\(limit)"
         case .siteScoreboard:
             guard host == "site.api.espn.com", let slug = query.leagueSlug,
                   path == "/apis/site/v2/sports/\(query.sport.rawValue)/\(slug)/scoreboard",

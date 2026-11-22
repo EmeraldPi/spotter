@@ -59,6 +59,8 @@ private actor ModeLoader: HTTPDataLoading {
 @MainActor
 struct ScheduleDiagnosticsTests {
     private let owner = UUID()
+    /// A blanket failure also fails every slug-less discovery, each of which adds one personalized fallback row/line.
+    private static let fallbackRows = 5
     private let payload = ScheduleLeaseHarness.fixture("header-nba")
 
     private func store(
@@ -90,9 +92,9 @@ struct ScheduleDiagnosticsTests {
         await store.start()
 
         let report = try #require(store.lastFetchReport)
-        #expect(report.queries.count == LeagueCatalog.defaultQueries.count)
+        #expect(report.queries.count == LeagueCatalog.defaultQueries.count + Self.fallbackRows)
         #expect(report.queries.allSatisfy { $0.outcome == .httpStatus(404) && $0.attemptsUsed == 1 })
-        #expect(report.queries.map(\.query) == LeagueCatalog.defaultQueries)
+        #expect(report.queries.prefix(LeagueCatalog.defaultQueries.count).map(\.query) == LeagueCatalog.defaultQueries)
         #expect(store.games.map(\.id) == saved.games.map(\.id))
         #expect(store.refreshProblem?.hasPrefix("Couldn't reach ESPN. Showing schedule from") == true)
         #expect(try Data(contentsOf: file) == before)
@@ -145,7 +147,7 @@ struct ScheduleDiagnosticsTests {
         await loader.stopHolding()
         await store.refresh()
         let full = try #require(store.lastFetchReport)
-        #expect(full.queries.count == LeagueCatalog.defaultQueries.count)
+        #expect(full.queries.count == LeagueCatalog.defaultQueries.count + Self.fallbackRows)
 
         await loader.releaseHeld()
         await settle(400)
@@ -252,7 +254,7 @@ struct ScheduleDiagnosticsTests {
         let store = store(loader)
         await store.refresh()
         let entries = store.diagnosticLogEntries
-        #expect(entries.count == LeagueCatalog.defaultQueries.count)
+        #expect(entries.count == LeagueCatalog.defaultQueries.count + Self.fallbackRows)
         #expect(entries.allSatisfy(isSummary))
     }
 
@@ -262,7 +264,7 @@ struct ScheduleDiagnosticsTests {
         store.setVerboseRequestLogging(true)
         await store.refresh()
         let all = store.diagnosticLogEntries
-        let queries = LeagueCatalog.defaultQueries.count
+        let queries = LeagueCatalog.defaultQueries.count + Self.fallbackRows
         #expect(all.count > queries)
         #expect(all.filter(\.isRequestDetail).contains { if case .retryScheduled = $0.event { true } else { false } })
         #expect(all.filter(\.isRequestDetail).contains { if case .attemptFinished = $0.event { true } else { false } })
@@ -307,7 +309,7 @@ struct ScheduleDiagnosticsTests {
         await loader.stopHolding()
         await loader.releaseHeld()
         await task.value
-        #expect(store.diagnosticLogEntries.count == LeagueCatalog.defaultQueries.count)
+        #expect(store.diagnosticLogEntries.count == LeagueCatalog.defaultQueries.count + Self.fallbackRows)
         #expect(store.lastFetchReport != nil)
     }
 

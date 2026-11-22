@@ -322,7 +322,7 @@ Run `strings` on the Release `Spotter.app/Spotter` to confirm there is no `-Spot
   - The `.queryFinished` log line inserts `endpointName` after `queryName` **only** when the endpoint is `.personalized`, so the two "Soccer / All leagues" lines differ in summary mode. Existing header/scoreboard lines stay byte-identical.
   - Attempt and retry lines already include the redacted label.
 
-- [ ] **Step 1: Write failing package tests** in `DiscoveryFallbackTests`, `PersonalizedLabelTests` and `ScheduleRequestBuilderTests`, using `ScriptedScheduleLoader` + `ScheduleTestClock` and the Task 2 fixtures:
+- [x] **Step 1: Write failing package tests** in `DiscoveryFallbackTests`, `PersonalizedLabelTests` and `ScheduleRequestBuilderTests`, using `ScriptedScheduleLoader` + `ScheduleTestClock` and the Task 2 fixtures:
   - Builder:
     - `personalizedURLIsOneRange`: soccer and tennis (`.perDay`) each give exactly one URL with `sport`, the −1…+2 range and `limit=500`;
     - `personalizedWithSlugBuildsNothing`.
@@ -340,16 +340,16 @@ Run `strings` on the Release `Spotter.app/Spotter` to confirm there is no `-Spot
   - `reportListsFallbackAfterPrimary`: there are 11 + N rows, the fallback rows have endpoint `.personalized`, `requestCount` 1, and the decoded `gameCount`.
   - `personalizedLabelRejectsSpoofs`: foreign host, `site.api.espn.com.evil`, `site.web.api.espn.com`, http, userinfo, port, other or extra path segments, a missing `sport` (curated variant), a mismatched sport, duplicate `sport`/`dates`/`limit`, any `league` item, a non-digit or 4+ digit `limit`, and malformed dates.
   - `personalizedLabelDropsExtraParameters`.
-- [ ] **Step 2: Write failing hosted tests** in `DiscoveryFallbackStoreTests`. Use an offline scripted loader through the existing `ScheduleStore` test init (as `ScheduleDiagnosticsTests` does), with no real services:
+- [x] **Step 2: Write failing hosted tests** in `DiscoveryFallbackStoreTests`. Use an offline scripted loader through the existing `ScheduleStore` test init (as `ScheduleDiagnosticsTests` does), with no real services:
   - `fallbackGamesPublishOnFullRefresh`: a cached soccer game is replaced by its fallback copy, and a cached game absent from the fallback stays.
   - `bannerUnchangedAfterRecovery`: `refreshProblem` is still "Some leagues couldn't load." and the games are updated.
   - `personalizedLegDistinctInSummaryLog`: with verbose off, the two `queryFinished` lines differ and the second contains "Personalized fallback".
   - `personalizedSecretsNeverReachPresenter`: plant hostile values the same way as the existing diagnostics secrecy test (read it first, and reuse its seeding approach rather than inventing a new client seam). The values are userinfo, token parameters and extra path segments on personalized-shaped URLs, sent through the real label → store sink → presenter path. The label is unavailable or the parameter is dropped, and no planted string appears in any row or log line.
   - Existing stale/cancelled report regressions still pass.
-- [ ] **Step 3: RED.** `swift test --package-path SpotterKit --filter 'DiscoveryFallbackTests|PersonalizedLabelTests|ScheduleRequestBuilderTests|ScheduleFetchDiagnosticsTests'`, then **B + A** (`DiscoveryFallbackStoreTests`). Expect nonzero counts and real failures. Mirror the hosted RED build.
-- [ ] **Step 4: Implement** exactly the interfaces above. Do not change `ScheduleMerge`, `ScheduleRefreshOutcome`, `LeagueCatalog`, the retry constants, `request(_:loader:)` or `ScheduleStore`.
-- [ ] **Step 5: Verify.** Focused suites, then **P + B + A** (`DiscoveryFallbackStoreTests`, `ScheduleDiagnosticsTests`, `ScheduleDiagnosticsPresentationTests`, `ScheduleStoreTests`, `ScheduleLeaseTests`). The existing `ESPNRetryTests`, `ESPNScheduleClientTests`, `ScheduleMergeTests` and label tests stay green **unmodified**. A test that expects an exact request count for a failed discovery may need its expectation raised by the fallback URL; record any such edit in the commit body.
-- [ ] **Step 6: AGENTS + commit.** Decision-log entry:
+- [x] **Step 3: RED.** `swift test --package-path SpotterKit --filter 'DiscoveryFallbackTests|PersonalizedLabelTests|ScheduleRequestBuilderTests|ScheduleFetchDiagnosticsTests'`, then **B + A** (`DiscoveryFallbackStoreTests`). Expect nonzero counts and real failures. Mirror the hosted RED build.
+- [x] **Step 4: Implement** exactly the interfaces above. Do not change `ScheduleMerge`, `ScheduleRefreshOutcome`, `LeagueCatalog`, the retry constants, `request(_:loader:)` or `ScheduleStore`.
+- [x] **Step 5: Verify.** Focused suites, then **P + B + A** (`DiscoveryFallbackStoreTests`, `ScheduleDiagnosticsTests`, `ScheduleDiagnosticsPresentationTests`, `ScheduleStoreTests`, `ScheduleLeaseTests`). The existing `ESPNRetryTests`, `ESPNScheduleClientTests`, `ScheduleMergeTests` and label tests stay green **unmodified**. A test that expects an exact request count for a failed discovery may need its expectation raised by the fallback URL; record any such edit in the commit body.
+- [x] **Step 6: AGENTS + commit.** Decision-log entry:
   - the trigger scope (failed slug-less header query, not cancelled, one personalized range URL per query, no recursion, explicit-league queries unchanged, and the tennis live poll included);
   - the URL shape, and that the no-sport variant is never used;
   - retained failed coverage and the banner consequence;
