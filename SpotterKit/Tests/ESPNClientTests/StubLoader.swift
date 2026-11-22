@@ -16,10 +16,6 @@ actor StubLoader: HTTPDataLoading {
         self.rules = rules.map { (substring: $0.0, reply: $0.1) }
     }
 
-    func download(for request: URLRequest) async throws -> (URL, HTTPURLResponse) {
-        throw URLError(.unsupportedURL)
-    }
-
     func bytes(for request: URLRequest) async throws -> (HTTPByteStream, HTTPURLResponse) {
         throw URLError(.unsupportedURL)
     }

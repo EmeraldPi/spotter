@@ -29,7 +29,6 @@ actor GatedScheduleLoader: HTTPDataLoading {
         return (answer, response)
     }
 
-    func download(for request: URLRequest) async throws -> (URL, HTTPURLResponse) { throw URLError(.unsupportedURL) }
     func bytes(for request: URLRequest) async throws -> (HTTPByteStream, HTTPURLResponse) {
         throw URLError(.unsupportedURL)
     }

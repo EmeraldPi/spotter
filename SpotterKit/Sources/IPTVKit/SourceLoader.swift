@@ -15,7 +15,7 @@ public struct SourceLoader: Sendable {
         Self.sweep(workDirectory)
     }
 
-    /// Deletes anything a crashed run left behind. Only guide downloads use this directory.
+    /// Deletes anything a crashed run left behind. Only guide bodies use this directory.
     private static func sweep(_ directory: URL) {
         let fileManager = FileManager.default
         guard let names = try? fileManager.contentsOfDirectory(atPath: directory.path(percentEncoded: false)) else { return }
@@ -70,7 +70,7 @@ public struct SourceLoader: Sendable {
             try Task.checkCancellation()
             let file: URL
             do {
-                file = try await download(url, into: directory)
+                file = try await streamToFile(url, into: directory)
             } catch is CancellationError {
                 throw CancellationError()
             } catch SourceProblem.storage {
@@ -127,25 +127,38 @@ public struct SourceLoader: Sendable {
         return directory
     }
 
-    /// Downloads and moves the file into `directory`. Throws `.unreachable` (transport/non-2xx), `.storage` (local file failure) or `CancellationError`.
-    private func download(_ url: URL, into directory: URL) async throws -> URL {
-        let temporary: URL
+    /// Streams the body into `directory/download` through `bytes(for:)` (the guide URL may carry credentials; the body
+    /// doesn't). Throws `.unreachable` (transport/non-2xx/mid-body drop), `.storage` (local file failure) or
+    /// `CancellationError`. The stream is cancelled on every thrown exit and the handle is always closed.
+    private func streamToFile(_ url: URL, into directory: URL) async throws -> URL {
+        let stream: HTTPByteStream
         let response: HTTPURLResponse
         do {
-            (temporary, response) = try await loader.download(for: .spotter(url, timeout: 120))
+            (stream, response) = try await loader.bytes(for: .spotter(url, timeout: 120))
         } catch {
-            if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
+            if Self.isCancellation(error) { throw CancellationError() }
             throw SourceProblem.unreachable
         }
-        defer { try? FileManager.default.removeItem(at: temporary) }
-        guard (200..<300).contains(response.statusCode) else { throw SourceProblem.unreachable }
         let destination = directory.appending(path: "download")
+        var handle: FileHandle?
+        defer { try? handle?.close() }
         do {
-            try FileManager.default.moveItem(at: temporary, to: destination)
+            guard (200..<300).contains(response.statusCode) else { throw SourceProblem.unreachable }
+            guard FileManager.default.createFile(atPath: destination.path(percentEncoded: false), contents: nil) else {
+                throw SourceProblem.storage
+            }
+            do { handle = try FileHandle(forWritingTo: destination) } catch { throw SourceProblem.storage }
+            for try await chunk in stream {
+                do { try handle?.write(contentsOf: chunk) } catch { throw SourceProblem.storage }
+                try Task.checkCancellation()
+            }
+            return destination
         } catch {
-            throw SourceProblem.storage
+            stream.cancel()
+            if let problem = error as? SourceProblem { throw problem }
+            if Self.isCancellation(error) { throw CancellationError() }
+            throw SourceProblem.unreachable
         }
-        return destination
     }
 
     @concurrent

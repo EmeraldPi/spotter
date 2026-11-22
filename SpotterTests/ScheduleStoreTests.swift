@@ -16,10 +16,6 @@ private actor SuspendingLoader: HTTPDataLoading {
         await gate.pass()
         throw URLError(.notConnectedToInternet)
     }
-    func download(for request: URLRequest) async throws -> (URL, HTTPURLResponse) {
-        await gate.pass()
-        throw URLError(.notConnectedToInternet)
-    }
     func bytes(for request: URLRequest) async throws -> (HTTPByteStream, HTTPURLResponse) {
         await gate.pass()
         throw URLError(.notConnectedToInternet)

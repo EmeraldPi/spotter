@@ -1,13 +1,15 @@
 import Foundation
 import SpotterNetworking
 
-/// Serves fixture files for `download(for:)` and bodies for `data(for:)`; first URL-substring match wins.
+/// Serves fixture files and bodies through `bytes(for:)` (7 KB chunks) and `data(for:)`; first URL-substring match wins.
 actor FileStubLoader: HTTPDataLoading {
     enum Reply: Sendable {
         case file(URL, status: Int)
         case body(Data, status: Int)
         /// Like `.body`, with response headers (and a Content-Length that need not match the body).
         case bodyWithHeaders(Data, status: Int, headers: [String: String])
+        /// Streams `chunks`, then throws `failure` mid-body (via `bytes` only).
+        case stream([Data], failure: URLError)
         case failure
     }
 
@@ -27,22 +29,6 @@ actor FileStubLoader: HTTPDataLoading {
         return (url, rule.reply)
     }
 
-    func download(for request: URLRequest) async throws -> (URL, HTTPURLResponse) {
-        let (url, reply) = try reply(for: request)
-        switch reply {
-        case .failure:
-            throw URLError(.notConnectedToInternet)
-        case .file(let source, let status):
-            let owned = FileManager.default.temporaryDirectory.appending(path: "stub-\(UUID().uuidString).download")
-            try FileManager.default.copyItem(at: source, to: owned)
-            return (owned, HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!)
-        case .body(let data, let status), .bodyWithHeaders(let data, let status, _):
-            let owned = FileManager.default.temporaryDirectory.appending(path: "stub-\(UUID().uuidString).download")
-            try data.write(to: owned)
-            return (owned, HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!)
-        }
-    }
-
     /// Streams the reply in 7 KB chunks; never writes a file.
     func bytes(for request: URLRequest) async throws -> (HTTPByteStream, HTTPURLResponse) {
         let (url, reply) = try reply(for: request)
@@ -50,6 +36,8 @@ actor FileStubLoader: HTTPDataLoading {
         let status: Int
         switch reply {
         case .failure: throw URLError(.notConnectedToInternet)
+        case .stream(let chunks, let failure):
+            return (HTTPByteStream(chunks: chunks, failure: failure), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
         case .file(let source, let code): data = try Data(contentsOf: source); status = code
         case .body(let body, let code): data = body; status = code
         case .bodyWithHeaders(let body, let code, let headers):
@@ -63,7 +51,7 @@ actor FileStubLoader: HTTPDataLoading {
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let (url, reply) = try reply(for: request)
         switch reply {
-        case .failure:
+        case .failure, .stream:
             throw URLError(.notConnectedToInternet)
         case .file(let source, let status):
             return (try Data(contentsOf: source), HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!)

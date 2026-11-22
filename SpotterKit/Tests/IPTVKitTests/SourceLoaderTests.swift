@@ -183,13 +183,97 @@ import SpotterModels
         #expect(try leftovers(work).isEmpty)
     }
 
-    @Test func missingDownloadedFileIsStorageProblem() async throws {
+    @Test func unwritableWorkFileIsStorageProblem() async throws {
         let work = try workDirectory()
-        let missing = FileManager.default.temporaryDirectory.appending(path: "nope-\(UUID().uuidString)")
-        let sut = SourceLoader(loader: MissingFileLoader(file: missing), workDirectory: work)
+        let loader = try WorkDirectoryRemovingLoader(work: work, body: Data(contentsOf: fixture("xmltv-basic", "xml")))
+        let sut = SourceLoader(loader: loader, workDirectory: work)
         await #expect(throws: SourceProblem.storage) {
             try await sut.loadGuide(urls: [URL(string: "http://g.example.com/1.xml")!, URL(string: "http://g.example.com/2.xml")!], window: window)
         }
+        #expect(loader.cancelCount == 1)
+        #expect(try leftovers(work).isEmpty)
+    }
+
+    @Test func guideLoadStreamsThroughBytes() async throws {
+        let work = try workDirectory()
+        let loader = try ProbeLoader(body: Data(contentsOf: fixture("xmltv-basic", "xml")), probing: work)
+        let load = try await SourceLoader(loader: loader, workDirectory: work)
+            .loadGuide(urls: [URL(string: "http://g.example.com/g.xml")!], window: window)
+        #expect(load.guide.channels.map(\.id) == ["espn.us", "cnn.us"])
+        #expect(try leftovers(work).isEmpty)
+    }
+
+    @Test func guideStreamIsWrittenByteIdenticalAcrossManyChunks() async throws {
+        let work = try workDirectory()
+        let programme = """
+          <programme start="20261118190000 +0000" stop="20261118220000 +0000" channel="espn.us">
+            <title lang="en">NBA: Lakers at Celtics</title>
+            <desc lang="en">Lakers visit Boston. Tip-off at seven.</desc>
+          </programme>
+
+        """
+        let count = 6_000
+        var xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<tv>\n  <channel id=\"espn.us\"><display-name>ESPN</display-name></channel>\n"
+        for _ in 0..<count { xml += programme }
+        xml += "</tv>\n"
+        let body = Data(xml.utf8)
+        #expect(body.count > 1_000_000)
+        #expect(body.count / 7_000 > 150)
+        let loader = FileStubLoader([("g.xml", .body(body, status: 200))])
+        let load = try await SourceLoader(loader: loader, workDirectory: work)
+            .loadGuide(urls: [URL(string: "http://g.example.com/g.xml")!], window: window)
+        #expect(load.guide.programmes.count == count)
+        #expect(try leftovers(work).isEmpty)
+    }
+
+    @Test func midBodyFailureFallsThroughToNextGuideURL() async throws {
+        let work = try workDirectory()
+        let loader = try FileStubLoader([
+            ("one.xml", .stream([Data("<tv>".utf8)], failure: URLError(.networkConnectionLost))),
+            ("two.xml", .file(fixture("xmltv-basic", "xml"), status: 200)),
+        ])
+        let load = try await SourceLoader(loader: loader, workDirectory: work).loadGuide(
+            urls: [URL(string: "http://g.example.com/one.xml")!, URL(string: "http://g.example.com/two.xml")!], window: window
+        )
+        #expect(load.guide.channels.map(\.id) == ["espn.us", "cnn.us"])
+        #expect(try leftovers(work).isEmpty)
+    }
+
+    @Test func guideNon2xxCancelsStream() async throws {
+        let work = try workDirectory()
+        let loader = CancelRecordingLoader([("g.xml", [.init(chunks: [Data("x".utf8)], status: 404)])])
+        let sut = SourceLoader(loader: loader, workDirectory: work)
+        await #expect(throws: SourceProblem.guideUnavailable) {
+            try await sut.loadGuide(urls: [URL(string: "http://g.example.com/g.xml")!], window: window)
+        }
+        #expect(loader.cancelCount == 1)
+    }
+
+    @Test func midBodyFailureCancelsStream() async throws {
+        let work = try workDirectory()
+        let loader = CancelRecordingLoader([("g.xml", [.init(chunks: [Data("<tv>".utf8)], failure: URLError(.networkConnectionLost))])])
+        let sut = SourceLoader(loader: loader, workDirectory: work)
+        await #expect(throws: SourceProblem.guideUnavailable) {
+            try await sut.loadGuide(urls: [URL(string: "http://g.example.com/g.xml")!], window: window)
+        }
+        #expect(loader.cancelCount == 1)
+        #expect(try leftovers(work).isEmpty)
+    }
+
+    @Test func cancellationMidStreamCancelsStream() async throws {
+        let work = try workDirectory()
+        let (hung, hungSignal) = AsyncStream<Void>.makeStream()
+        let loader = CancelRecordingLoader([("g.xml", [.init(
+            chunks: [Data("<tv>".utf8)], hangs: true, onHang: { hungSignal.yield() }
+        )])])
+        let sut = SourceLoader(loader: loader, workDirectory: work)
+        let window = self.window
+        let task = Task { try await sut.loadGuide(urls: [URL(string: "http://g.example.com/g.xml")!], window: window) }
+        // The second pull only starts after the first chunk was written.
+        for await _ in hung { break }
+        task.cancel()
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(loader.cancelCount >= 1)
         #expect(try leftovers(work).isEmpty)
     }
 
@@ -200,7 +284,6 @@ import SpotterModels
         let load = try await SourceLoader(loader: loader, workDirectory: work)
             .loadChannels(.m3u(url: URL(string: "http://x.example.com/playlist.m3u?token=S3cretTok")!, guideOverride: nil), sourceID: sourceID)
         #expect(load.channels.count == 2)
-        #expect(await loader.downloadCalled == false)
         let listings = await loader.listings
         #expect(listings.count > 2)
         #expect(listings.allSatisfy { $0.isEmpty })

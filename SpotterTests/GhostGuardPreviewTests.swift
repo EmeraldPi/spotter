@@ -13,10 +13,6 @@ private actor CountingLoader: HTTPDataLoading {
         count += 1
         throw URLError(.notConnectedToInternet)
     }
-    func download(for request: URLRequest) async throws -> (URL, HTTPURLResponse) {
-        count += 1
-        throw URLError(.unsupportedURL)
-    }
     func bytes(for request: URLRequest) async throws -> (HTTPByteStream, HTTPURLResponse) {
         count += 1
         throw URLError(.unsupportedURL)

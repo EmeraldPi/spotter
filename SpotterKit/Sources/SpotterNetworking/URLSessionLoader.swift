@@ -30,18 +30,6 @@ public struct URLSessionLoader: HTTPDataLoading {
         return (data, http)
     }
 
-    public func download(for request: URLRequest) async throws -> (URL, HTTPURLResponse) {
-        let (tempURL, response) = try await session.download(for: prepared(request))
-        // The system deletes its file once this call returns; move it somewhere we own.
-        let owned = FileManager.default.temporaryDirectory.appending(path: "spotter-\(UUID().uuidString).download")
-        try FileManager.default.moveItem(at: tempURL, to: owned)
-        guard let http = response as? HTTPURLResponse else {
-            try? FileManager.default.removeItem(at: owned)
-            throw HTTPError.notHTTP
-        }
-        return (owned, http)
-    }
-
     public func bytes(for request: URLRequest) async throws -> (HTTPByteStream, HTTPURLResponse) {
         let (bytes, response) = try await session.bytes(for: prepared(request))
         guard let http = response as? HTTPURLResponse else { throw HTTPError.notHTTP }

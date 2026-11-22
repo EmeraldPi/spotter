@@ -9,7 +9,6 @@ actor HeldBodyLoader: HTTPDataLoading {
     func feed(_ data: Data) { continuation?.yield(data) }
     func finish() { continuation?.finish() }
 
-    func download(for request: URLRequest) async throws -> (URL, HTTPURLResponse) { throw URLError(.badURL) }
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) { throw URLError(.badURL) }
 
     func bytes(for request: URLRequest) async throws -> (HTTPByteStream, HTTPURLResponse) {

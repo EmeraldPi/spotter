@@ -8,6 +8,11 @@ final class CancelRecordingLoader: HTTPDataLoading, Sendable {
     struct Reply: Sendable {
         var chunks: [Data]
         var status = 200
+        /// Thrown after the last chunk (when not `hangs`).
+        var failure: (any Error)?
+        /// After the chunks, the next pull calls `onHang` and then suspends until the task is cancelled.
+        var hangs = false
+        var onHang: (@Sendable () -> Void)?
     }
 
     private struct State {
@@ -23,7 +28,6 @@ final class CancelRecordingLoader: HTTPDataLoading, Sendable {
     var cancelledURLs: [String] { state.withLock { $0.cancelled } }
     var cancelCount: Int { cancelledURLs.count }
 
-    func download(for request: URLRequest) async throws -> (URL, HTTPURLResponse) { throw URLError(.unsupportedURL) }
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) { throw URLError(.unsupportedURL) }
 
     func bytes(for request: URLRequest) async throws -> (HTTPByteStream, HTTPURLResponse) {
@@ -36,7 +40,22 @@ final class CancelRecordingLoader: HTTPDataLoading, Sendable {
             return reply
         }
         let key = url.absoluteString
-        let stream = HTTPByteStream(chunks: reply.chunks, onCancel: { [self] in state.withLock { $0.cancelled.append(key) } })
+        let onCancel: @Sendable () -> Void = { [self] in state.withLock { $0.cancelled.append(key) } }
+        let stream: HTTPByteStream
+        if reply.hangs {
+            let index = Mutex(0)
+            let chunks = reply.chunks
+            let onHang = reply.onHang
+            stream = HTTPByteStream(AsyncThrowingStream<Data, any Error> {
+                let next = index.withLock { value -> Int in defer { value += 1 }; return value }
+                if next < chunks.count { return chunks[next] }
+                onHang?()
+                try await Task.sleep(for: .seconds(60))
+                return nil
+            }, onCancel: onCancel)
+        } else {
+            stream = HTTPByteStream(chunks: reply.chunks, failure: reply.failure, onCancel: onCancel)
+        }
         return (stream, HTTPURLResponse(url: url, statusCode: reply.status, httpVersion: nil, headerFields: nil)!)
     }
 }

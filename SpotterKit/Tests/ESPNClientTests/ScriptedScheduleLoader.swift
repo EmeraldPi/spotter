@@ -29,10 +29,6 @@ actor ScriptedScheduleLoader: HTTPDataLoading {
     /// Number of requests whose URL matched the given rule substring.
     func attempts(matching substring: String) -> Int { attemptsBySubstring[substring, default: 0] }
 
-    func download(for request: URLRequest) async throws -> (URL, HTTPURLResponse) {
-        throw URLError(.unsupportedURL)
-    }
-
     func bytes(for request: URLRequest) async throws -> (HTTPByteStream, HTTPURLResponse) {
         throw URLError(.unsupportedURL)
     }

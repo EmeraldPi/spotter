@@ -1,12 +1,11 @@
 import Foundation
 import SpotterNetworking
 
-/// Serves one playlist body via `bytes` only; records whether `download` was used and the work directory's
+/// Serves one playlist body via `bytes` only; records the work directory's
 /// contents while the body streams.
 actor ProbeLoader: HTTPDataLoading {
     private let body: Data
     private let probe: URL
-    private(set) var downloadCalled = false
     private(set) var listings: [[String]] = []
 
     init(body: Data, probing probe: URL) {
@@ -16,11 +15,6 @@ actor ProbeLoader: HTTPDataLoading {
 
     private func list() {
         listings.append((try? FileManager.default.contentsOfDirectory(atPath: probe.path(percentEncoded: false))) ?? ["<unreadable>"])
-    }
-
-    func download(for request: URLRequest) async throws -> (URL, HTTPURLResponse) {
-        downloadCalled = true
-        throw URLError(.unsupportedURL)
     }
 
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) { throw URLError(.badURL) }

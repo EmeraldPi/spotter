@@ -41,8 +41,6 @@ private actor StubLogoLoader: HTTPDataLoading {
     }()
 
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) { throw HTTPError.notHTTP }
-    func download(for request: URLRequest) async throws -> (URL, HTTPURLResponse) { throw HTTPError.notHTTP }
-
     func bytes(for request: URLRequest) async throws -> (HTTPByteStream, HTTPURLResponse) {
         guard let url = request.url else { throw HTTPError.notHTTP }
         requested.append(url)

@@ -49,15 +49,6 @@ import Testing
         #expect(URLSessionLoader.defaultUserAgent.hasPrefix("Spotter/"))
     }
 
-    @Test func downloadMovesFileToCallerOwnedURL() async throws {
-        let loader = makeLoader()
-        let (file, response) = try await loader.download(for: .spotter(url, timeout: 10))
-        defer { try? FileManager.default.removeItem(at: file) }
-        #expect(response.statusCode == 200)
-        #expect(FileManager.default.fileExists(atPath: file.path))
-        #expect(try Data(contentsOf: file) == CapturingProtocol.body)
-    }
-
     @Test func bytesStreamsBodyWithPreparedRequestAndNoFile() async throws {
         let loader = makeLoader()
         let (stream, response) = try await loader.bytes(for: .spotter(url, timeout: 10))

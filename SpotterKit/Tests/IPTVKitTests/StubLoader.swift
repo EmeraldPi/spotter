@@ -19,10 +19,6 @@ actor StubLoader: HTTPDataLoading {
         self.chunkSize = chunkSize
     }
 
-    func download(for request: URLRequest) async throws -> (URL, HTTPURLResponse) {
-        throw URLError(.unsupportedURL)
-    }
-
     private func nextReply(for request: URLRequest) throws -> (URL, Reply) {
         guard let url = request.url else { throw URLError(.badURL) }
         requested.append(url)

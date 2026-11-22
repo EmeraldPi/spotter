@@ -21,7 +21,6 @@ private struct ClockedLoader: HTTPDataLoading {
             throw error
         }
     }
-    func download(for request: URLRequest) async throws -> (URL, HTTPURLResponse) { throw URLError(.unsupportedURL) }
     func bytes(for request: URLRequest) async throws -> (HTTPByteStream, HTTPURLResponse) {
         throw URLError(.unsupportedURL)
     }

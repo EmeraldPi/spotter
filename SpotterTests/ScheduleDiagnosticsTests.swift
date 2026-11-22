@@ -50,7 +50,6 @@ private actor ModeLoader: HTTPDataLoading {
         return (body, HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
     }
 
-    func download(for request: URLRequest) async throws -> (URL, HTTPURLResponse) { throw URLError(.unsupportedURL) }
     func bytes(for request: URLRequest) async throws -> (HTTPByteStream, HTTPURLResponse) {
         throw URLError(.unsupportedURL)
     }
