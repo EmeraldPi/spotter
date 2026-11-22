@@ -19,6 +19,15 @@ final class PlaybackCoordinator {
 
     /// The fixed audio-session failure message (no URL or error text), or nil when audio is not failing.
     var audioSessionMessage: String? { problem == .audioSession ? PlaybackProblem.audioSession.message : nil }
+    /// Root alert text for a refused disabled-source request. Nil while a full-screen player is up (it covers the
+    /// root and shows its own reconciled state); `closeSingle` clears the refusal so it never pops late.
+    var sourceRefusalMessage: String? {
+        problem == .sourceUnavailable && singlePlayer == nil ? PlaybackProblem.sourceUnavailable.message : nil
+    }
+
+    func acknowledgeSourceRefusal() {
+        if problem == .sourceUnavailable { problem = nil }
+    }
     private(set) var multiviewNavigationID: UUID?
     /// A tile the user chose "Swap stream" on; Task 10's picker consumes and clears it.
     private(set) var pendingSwapTileID: UUID?
@@ -296,6 +305,7 @@ final class PlaybackCoordinator {
         single.onAvailabilityChange = nil
         single.stop()
         singlePlayer = nil
+        if problem == .sourceUnavailable { problem = nil }
         syncEngines()
     }
 
@@ -343,7 +353,11 @@ final class PlaybackCoordinator {
     // MARK: Multiview
 
     func addToMultiview(_ request: PlaybackRequest, fromSingleID: UUID? = nil) async {
-        guard admits(request), isForegroundEligible else { return }
+        guard admits(request) else {
+            problem = .sourceUnavailable
+            return
+        }
+        guard isForegroundEligible else { return }
         var origin: PlaybackController?
         if let fromSingleID {
             guard let single = singlePlayer, single.id == fromSingleID else { return }  // stale origin
@@ -472,7 +486,11 @@ final class PlaybackCoordinator {
 
     /// Swaps the stream in a Multiview tile, keeping its position and audio selection.
     func replace(tileID: UUID, with request: PlaybackRequest) async -> Bool {
-        guard admits(request), isForegroundEligible, multiview.tile(id: tileID) != nil else { return false }
+        guard admits(request) else {
+            problem = .sourceUnavailable
+            return false
+        }
+        guard isForegroundEligible, multiview.tile(id: tileID) != nil else { return false }
         return await transfer(request, origin: nil, target: .replace(tileID: tileID), selectsAudio: false)
     }
 
@@ -502,13 +520,20 @@ final class PlaybackCoordinator {
         let incoming = request.queue.current.channel
         while requiresValidation, validated[incoming.id] == nil {
             await withCheckedContinuation { validationWaiters.append($0) }
-            guard isCurrent() else { return false }
+            guard isCurrent() else {
+                if !admits(request) { problem = .sourceUnavailable }
+                return false
+            }
             if rejectedTransfers.contains(token) {
                 problem = .sourceUnavailable
                 return false
             }
         }
-        guard await waitForAudio(), isCurrent() else { return false }
+        guard await waitForAudio() else { return false }
+        guard isCurrent() else {
+            if !admits(request) { problem = .sourceUnavailable }
+            return false
+        }
 
         let selectAudio = selectsAudio ?? (origin != nil || { if case .replace = target { true } else { false } }())
         // Everything below runs without suspending.

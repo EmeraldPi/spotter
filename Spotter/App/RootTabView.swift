@@ -52,6 +52,11 @@ struct RootTabView: View {
         .sheet(item: MultiviewPresentation.admission(coordinator: coordinator, presenter: .root)) { addition in
             MultiviewReplacementChooser(addition: addition).id(addition.id)
         }
+        .alert("Stream unavailable", isPresented: SourceRefusalPresentation.isPresented(coordinator: coordinator)) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(coordinator.sourceRefusalMessage ?? "")
+        }
         .environment(\.openTab, OpenTabAction { selection = $0 })
         .environment(\.openSearch, OpenSearchAction { query in
             searchNavigation.open(query)
