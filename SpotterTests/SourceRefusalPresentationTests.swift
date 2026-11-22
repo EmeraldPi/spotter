@@ -34,6 +34,18 @@ import Testing
         await env.coordinator.play(F.request("c1"))
         await settle()
         env.coordinator.restrictSources(to: [])
+        #expect(env.coordinator.problem != .sourceUnavailable)
+        #expect(env.coordinator.sourceRefusalMessage == nil)
+    }
+
+    @Test func disablingAMultiviewOnlySourceRaisesNoRefusalAlert() async {
+        let env = env()
+        env.context(.multiview)
+        await env.coordinator.addToMultiview(F.request("c1"))
+        await settle()
+        #expect(env.coordinator.singlePlayer == nil)
+        env.coordinator.restrictSources(to: [])
+        #expect(env.coordinator.problem != .sourceUnavailable)
         #expect(env.coordinator.sourceRefusalMessage == nil)
     }
 

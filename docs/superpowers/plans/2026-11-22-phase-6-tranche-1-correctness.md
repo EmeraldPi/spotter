@@ -79,7 +79,7 @@
 - Consumes: none.
 - Produces: the bundled `PrivacyInfo.xcprivacy` at the root of `Spotter.app` (Task 3's script checks for it).
 
-- [ ] **Step 1: Write the failing tests** in `SpotterTests/PrivacyManifestTests.swift` (`@Suite struct PrivacyManifestTests`). Load the plist with `PropertyListSerialization` from `Bundle.main`.
+- [x] **Step 1: Write the failing tests** in `SpotterTests/PrivacyManifestTests.swift` (`@Suite struct PrivacyManifestTests`). Load the plist with `PropertyListSerialization` from `Bundle.main`.
 
 ```swift
 @Test func appManifestDeclaresNoTrackingAndOnlyBootTimeReason() throws {
@@ -99,20 +99,20 @@
 }
 ```
 
-- [ ] **Step 2: Run them to verify they fail**
+- [x] **Step 2: Run them to verify they fail**
 
 Run: the focused hosted command with `-only-testing:SpotterTests/PrivacyManifestTests`.
 Expected: `appManifestDeclaresNoTrackingAndOnlyBootTimeReason` FAILS (the `#require` on the URL). `engineManifestIsBundled` passes.
 
-- [ ] **Step 3: Create `Spotter/PrivacyInfo.xcprivacy`**
+- [x] **Step 3: Create `Spotter/PrivacyInfo.xcprivacy`**
 
 It is a plist with `NSPrivacyTracking` false, empty `NSPrivacyTrackingDomains`, empty `NSPrivacyCollectedDataTypes`, and one `NSPrivacyAccessedAPITypes` entry: `NSPrivacyAccessedAPICategorySystemBootTime` with reasons `["35F9.1"]`. Use the same plist layout as AetherEngine's manifest. Run `plutil -lint Spotter/PrivacyInfo.xcprivacy` and expect `OK`. The synchronized group copies it as a resource; do not touch the pbxproj.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: the same focused command. Expected: 2 tests passed.
 
-- [ ] **Step 5: Run the audit commands and paste their output into the commit body**
+- [x] **Step 5: Run the audit commands and paste their output into the commit body**
 
 Expected results:
 - `grep -rn "systemUptime\|mach_absolute_time\|UserDefaults\|AppStorage\|attributesOfItem\|resourceValues\|volumeAvailableCapacity\|activeInputModes" Spotter SpotterKit/Sources --include=*.swift | grep -v "Preview Content"` finds only `ESPNScheduleClient.swift:17` (systemUptime).
@@ -120,7 +120,7 @@ Expected results:
 - Existing proofs pass inside `swift test --package-path SpotterKit`: `URLSessionLoaderTests.defaultSessionHasNoCacheOrCookies`, `plainRequestGetsNoCachePolicy`. Inside the hosted `ChannelLogoCacheTests`: the memory-only and limit tests.
 - Recorded observation (not a fix): ESPN team logos load through `AsyncImage` (`TeamLogoView.swift:21`), so the shared `URLCache` may cache them. ESPN logo URLs are allowed traffic and not source traffic, so the rule holds. Record this for the Task 10 evidence.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add Spotter/PrivacyInfo.xcprivacy SpotterTests/PrivacyManifestTests.swift AGENTS.md
@@ -145,7 +145,7 @@ Why: the Xtream guide URL is `xmltv.php?username=…&password=…` (`XtreamClien
 - Consumes: `HTTPDataLoading.bytes(for:) async throws -> (HTTPByteStream, HTTPURLResponse)`, `HTTPByteStream.cancel()`, `URLRequest.spotter(_:timeout:)`.
 - Produces: `HTTPDataLoading` with only `data(for:)` and `bytes(for:)`. `SourceLoader.loadGuide(urls:window:)` keeps its signature and error contract: `.guideUnavailable` when nothing arrived, `.guideUnreadable` when something arrived but nothing parsed, `.storage` for a local file failure, and `CancellationError`.
 
-- [ ] **Step 1: Write the failing tests** in `SourceLoaderTests`. `FileStubLoader`, `ProbeLoader` and `CancelRecordingLoader` already serve `bytes(for:)`.
+- [x] **Step 1: Write the failing tests** in `SourceLoaderTests`. `FileStubLoader`, `ProbeLoader` and `CancelRecordingLoader` already serve `bytes(for:)`.
   - `guideLoadStreamsThroughBytes`: `ProbeLoader(body: Data(contentsOf: fixture("xmltv-basic","xml")), probing: work)` (its `download` throws). `loadGuide(urls: [http://g.example.com/g.xml])` returns channels `["espn.us", "cnn.us"]`, and there are no leftovers.
   - `guideStreamIsWrittenByteIdenticalAcrossManyChunks`: build an XMLTV body above 1 MB by repeating the `<programme>` elements of `xmltv-basic` with in-window times (more than 150 chunks of 7 KB through `FileStubLoader .body`). The load parses, and the programme count equals the number written.
   - `midBodyFailureFallsThroughToNextGuideURL`: add `case stream([Data], failure: URLError)` to `FileStubLoader.Reply`; `bytes` returns `HTTPByteStream(chunks:failure:)` and `download`/`data` throw. URL 1 replies `.stream([Data("<tv>".utf8)], failure: URLError(.networkConnectionLost))`; URL 2 replies `.file(xmltv-basic)`. The load succeeds from URL 2, and there are no leftovers.
@@ -155,12 +155,12 @@ Why: the Xtream guide URL is `xmltv.php?username=…&password=…` (`XtreamClien
   - `cancellationMidStreamCancelsStream`: a `CancelRecordingLoader` stream that yields one chunk and then suspends on a gate (no wall-clock sleep); the test cancels the loading task once the first chunk has been written. The load throws `CancellationError`, `cancelCount >= 1` (the iterator's `onCancel` may also fire; at least one is required, double-cancel is safe), and there are no leftovers.
   - The existing `cancellationIsRethrownAndCleansUp` keeps passing (`SuspendingLoader.bytes` already suspends).
 
-- [ ] **Step 2: Run them to verify they fail**
+- [x] **Step 2: Run them to verify they fail**
 
 Run: `swift test --package-path SpotterKit --filter SourceLoaderTests`
 Expected: `guideLoadStreamsThroughBytes` fails with `.guideUnavailable`, because today's path calls `download`. `midBodyFailure…` (download throws for `.stream`), `guideNon2xx…` (cancelCount 0), `unwritableWorkFile…`, `midBodyFailureCancelsStream` and `cancellationMidStreamCancelsStream` (cancelCount 0) also fail.
 
-- [ ] **Step 3: Implement in `SourceLoader.swift`**
+- [x] **Step 3: Implement in `SourceLoader.swift`**
 
 Replace `private func download(_ url: URL, into directory: URL) async throws -> URL` with `private func streamToFile(_ url: URL, into directory: URL) async throws -> URL`. It keeps the same destination `directory.appending(path: "download")` and the same request timeout of 120 s.
 - A transport error before the response, a non-2xx status, or an error thrown while iterating the stream becomes `SourceProblem.unreachable`.
@@ -172,16 +172,16 @@ Replace `private func download(_ url: URL, into directory: URL) async throws -> 
 
 `loadGuide`'s loop is unchanged apart from the call name: `.storage` and cancellation propagate, and anything else continues to the next URL.
 
-- [ ] **Step 4: Remove `download(for:)` from `HTTPDataLoading` and `URLSessionLoader`.** Also remove it from every conformer, delete `MissingFileLoader`, `ProbeLoader.downloadCalled`, the `downloadCalled` assertion and `URLSessionLoaderTests.downloadMovesFileToCallerOwnedURL`. Update the doc comment on `bytes(for:)` to: "Streams the body in chunks; the only way to fetch a body whose URL or content may carry credentials."
+- [x] **Step 4: Remove `download(for:)` from `HTTPDataLoading` and `URLSessionLoader`.** Also remove it from every conformer, delete `MissingFileLoader`, `ProbeLoader.downloadCalled`, the `downloadCalled` assertion and `URLSessionLoaderTests.downloadMovesFileToCallerOwnedURL`. Update the doc comment on `bytes(for:)` to: "Streams the body in chunks; the only way to fetch a body whose URL or content may carry credentials."
 
 Check: `grep -rn 'download(for' SpotterKit Spotter SpotterTests` returns nothing.
 
-- [ ] **Step 5: Run the tests to verify they pass**
+- [x] **Step 5: Run the tests to verify they pass**
 
 Run: `swift test --package-path SpotterKit` (all suites). Then build the app: `xcodebuild -project Spotter.xcodeproj -scheme Spotter -destination 'platform=iOS Simulator,id=0F9489BB-B851-4084-BD4B-AD441DFB84C5' -derivedDataPath "$D" build`.
 Expected: 0 failures and `BUILD SUCCEEDED`.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git commit -am "fix(privacy): stream guides via bytes(for:) and remove download(for:)"
@@ -205,7 +205,7 @@ Accepted risk to record for Task 10: `HTTPByteStream(batching:)` iterates `URLSe
 - Consumes: Task 1's `PrivacyInfo.xcprivacy`.
 - Produces: `scripts/release-check.sh [derived-data-dir]`, which exits 0 only when every check prints `PASS`. Task 10 runs it.
 
-- [ ] **Step 1: Write `scripts/release-check.sh`.** Use `set -euo pipefail`. `D="${1:-$(mktemp -d …)}"`. It builds `-configuration Release` for the agent UDID destination into `$D` and sets `APP=$D/Build/Products/Release-iphonesimulator/Spotter.app`. Each check prints `PASS <name>` or `FAIL <name>` and records failure; the script exits 1 if any check failed. Checks:
+- [x] **Step 1: Write `scripts/release-check.sh`.** Use `set -euo pipefail`. `D="${1:-$(mktemp -d …)}"`. It builds `-configuration Release` for the agent UDID destination into `$D` and sets `APP=$D/Build/Products/Release-iphonesimulator/Spotter.app`. Each check prints `PASS <name>` or `FAIL <name>` and records failure; the script exits 1 if any check failed. Checks:
   1. `fixtures`: `find "$APP" \( -name header-nba.json -o -name header-soccer-discovery.json \)` prints nothing.
   2. `manifests`: `$APP/PrivacyInfo.xcprivacy` passes `plutil -lint`, and `$APP/AetherEngine_AetherEngine.bundle/PrivacyInfo.xcprivacy` exists.
   3. `demo-strings`: no `*.debug.dylib` in `$APP`, and `strings -a "$APP/Spotter" | grep -E 'SpotterDemoContent|SpotterUnitTestHost|SpotterInitialTab|SpotterInitialDay|SpotterOpenGame|SpotterOpenSourceEditor|SpotterInitialStreamKind|SpotterPhase5Demo|SpotterPlaybackDemo|SpotterMultiviewDemo|SpotterProgressDemo|SpotterChromeRevealDemo|Phase5PreviewData|GhostGuardPreview'` finds nothing. These are every `-Spotter*` launch flag in the tree (all `#if DEBUG`-guarded as of this plan; `-SpotterOpenSourceEditor` is included too). Also cross-check the list: `grep -rhoE '"-Spotter[A-Za-z0-9]+"' Spotter | sort -u` must be a subset of the pattern; if a new flag appears, the check prints `FAIL demo-strings-list` naming it.
@@ -214,18 +214,18 @@ Accepted risk to record for Task 10: `HTTPByteStream(batching:)` iterates `URLSe
   6. `lockfiles`: `python3 -I` (stdlib `json`) compares the `(identity, location, version, revision)` sets of `SpotterKit/Package.resolved` and `Spotter.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`, and asserts AetherEngine 7.70.0/3cfe848…, FFmpegBuild 3.15.0/d445e6d…, LibDovi 2.2.0/caff700…, SMBClient 0.3.1/e636c2b… (full revisions are in the ghost-guard verification record).
   7. `no-debug-parsers`: **execute** an assertion program, as the Phase 5 and ghost-guard records did (not just `-typecheck`). The script writes a `main.swift` into a fresh `mktemp -d` directory (never inside the repo) that, for each pair (`InitialPhase5Argument`+`Phase5DemoScenario`, `InitialPlaybackArgument`+`PlaybackDemoScenario`, `InitialMultiviewArgument`+`MultiviewDemoScenario`, all in `Spotter/App/`), calls the parser with both flags present and a valid scenario for **every** case (`["-SpotterDemoContent", "-SpotterPhase5Demo", "<case>"]` over `Phase5DemoScenario.allCases`, and likewise for Playback/Multiview; use the parsers' real argument-taking entry point, reading its exact signature from the files) and counts non-nil results. Compile it with the host toolchain (`xcrun swiftc -o "$T/check" "$T/main.swift" <pair files…>`, no `-D DEBUG`; the files are Foundation-only, so a macOS build is valid; if one needs UIKit/SwiftUI, compile for the simulator and run with `xcrun simctl spawn 0F9489BB-B851-4084-BD4B-AD441DFB84C5`) and run it. PASS requires the program to print `failures: 0` with a non-zero case count. Sanity leg: the same program compiled **with** `-D DEBUG` must report every case non-nil, otherwise `FAIL no-debug-parsers-sanity` (the check would be meaningless).
 
-- [ ] **Step 2: Run it to verify it fails**
+- [x] **Step 2: Run it to verify it fails**
 
 Run: `scripts/release-check.sh`
 Expected: `FAIL fixtures`, with every other check `PASS`. If any other check fails, stop and report it; that would be a pre-existing regression.
 
-- [ ] **Step 3: Add `EXCLUDED_SOURCE_FILE_NAMES = "header-nba.json header-soccer-discovery.json";` to the Spotter target's Release build settings only.** Debug is unchanged, so previews and hosted tests (`ScheduleLeaseHarness.fixture`) keep `Bundle.main` access in Debug. If the setting does not remove the resources from a synchronized group, stop and report BLOCKED with the build log. Do not improvise a run-script phase.
+- [x] **Step 3: Add `EXCLUDED_SOURCE_FILE_NAMES = "header-nba.json header-soccer-discovery.json";` to the Spotter target's Release build settings only.** Debug is unchanged, so previews and hosted tests (`ScheduleLeaseHarness.fixture`) keep `Bundle.main` access in Debug. If the setting does not remove the resources from a synchronized group, stop and report BLOCKED with the build log. Do not improvise a run-script phase.
 
-- [ ] **Step 4: Run it to verify it passes**
+- [x] **Step 4: Run it to verify it passes**
 
 Run: `scripts/release-check.sh`. Expected: 7 `PASS` lines (plus the passing sanity leg of check 7), exit 0. Then run `SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test.sh` and expect exit 0. That proves Debug still bundles the fixtures (the hosted fixture tests pass) and mirrors the build to the owner's iPhone in place.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add scripts/release-check.sh Spotter.xcodeproj/project.pbxproj AGENTS.md
@@ -252,7 +252,7 @@ Coordinator refusal is already pinned by `SearchPlaybackEntryTests.disabledSearc
 - Consumes: `SearchStore.update(query:games:gamesRevision:contentRevision:enabledSourceIDs:loadContent:) async`, `SearchStore.cancel()`, `results`, `isSearching`. Also `SearchTestGate.close()/open()/untilEntered(_:)` and `SearchTestCounter.value`.
 - Produces: no API change.
 
-- [ ] **Step 1: Write the tests**
+- [x] **Step 1: Write the tests**
 
 ```swift
 @Test func disablingSourceDuringInFlightScanNeverPublishesItsRows() async {
@@ -302,12 +302,12 @@ Coordinator refusal is already pinned by `SearchPlaybackEntryTests.disabledSearc
 
 Notes on the race tests: `rig.start` returns an unstructured `Task`, so the test must never open `channelGate` until `second` has provably entered it (`untilEntered(2)`); otherwise `first` could finish and publish before `second` starts and the test would prove nothing. `second` uses a different enabled set, so it is a different channel key and runs its own scan (entry 2). If `second`'s `applyEnabledChange` cancels `first` and `first`'s gate wait throws, `first` simply ends unpublished; the `swallowCancellation` variant covers the case where the scan ignores cancellation and returns `{A,B}` rows, which only the `channelWork?.id == id` / generation fence can stop. If `untilEntered(2)` never returns (i.e. `second` reused `first`'s in-flight work), that is itself a spec violation (different keys must not share work): fix it under Step 2.
 
-- [ ] **Step 2: Run them**
+- [x] **Step 2: Run them**
 
 Run: the focused hosted command with `-only-testing:SpotterTests/SearchStoreTests`.
 Expected: PASS (the suite is under its existing time limit, so a hang fails rather than stalls). These are characterization tests of shipped code. If either fails, fix `SearchStore` so it matches the spec bullets above (no API change, no new behavior), rerun, and say in the commit body which bullet was broken.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git commit -am "test(search): pin source-disable during in-flight scan and pushed detail"
@@ -333,28 +333,28 @@ Rules:
 - Join away then home with one space. If the two picks are equal case-insensitively, use one.
 - If both sides are blank, use `game.name` trimmed. If that is blank too, return `""`.
 
-- [ ] **Step 1: Write the failing tests** in `SpotterTests/SearchPrefillTests.swift`. Use a local `game(away:home:name:)` builder like the one in `SearchStoreTests` that sets all three competitor name fields.
+- [x] **Step 1: Write the failing tests** in `SpotterTests/SearchPrefillTests.swift`. Use a local `game(away:home:name:)` builder like the one in `SearchStoreTests` that sets all three competitor name fields.
   - `usesBothShortNames`: "Grizzlies" / "Cavaliers" gives `"Grizzlies Cavaliers"` (the same string the Phase 5 `prefill` demo produced).
   - `blankShortNameFallsBackToDisplayNameThenAbbreviation`: away shortName `"  "` with displayName "Memphis Grizzlies" gives `"Memphis Grizzlies Cavaliers"`. Away shortName and displayName `""` with abbreviation "MEM" gives `"MEM Cavaliers"`.
   - `identicalNamesAppearOnce`: "TBD" / "tbd" gives `"TBD"`.
   - `allBlankFallsBackToGameNameThenEmpty`: blank competitors with name "UFC 300: Main Card" give `"UFC 300: Main Card"`. All blank gives `""`.
   - `trimsWhitespaceAndNewlines`: " Lakers\n" / "\tCeltics " gives `"Lakers Celtics"`.
 
-- [ ] **Step 2: Run them to verify they fail**
+- [x] **Step 2: Run them to verify they fail**
 
 Run: the focused hosted command with `-only-testing:SpotterTests/SearchPrefillTests`. Expected: compile failure, because `SearchPrefill` is not defined.
 
-- [ ] **Step 3: Implement `SearchPrefill.query(for:)` and use it in `StreamsStatusView`.** In `.noStreams`, compute `let query = SearchPrefill.query(for: game)`. Show the existing `Button("Search Channels")` only when `!query.isEmpty`; it calls `openSearch(query)`. The title and description copy are unchanged.
+- [x] **Step 3: Implement `SearchPrefill.query(for:)` and use it in `StreamsStatusView`.** In `.noStreams`, compute `let query = SearchPrefill.query(for: game)`. Show the existing `Button("Search Channels")` only when `!query.isEmpty`; it calls `openSearch(query)`. The title and description copy are unchanged.
 
-- [ ] **Step 4: Add the reopen tests to `SearchStoreTests`**
+- [x] **Step 4: Add the reopen tests to `SearchStoreTests`**
   - `sameQueryReopenAfterPushedDetailReusesCachedChannels`: `settle("lakers", sources: [content(["Lakers HD"])])`, record the `sleeps`/`loads`/`channelScans` values, call `store.cancel()`, then `start("lakers", same revisions).value`. All three counters are unchanged, the results are still `["Lakers HD"]`, and `isSearching == false`.
   - `sameQueryReopenAfterCancelledDebounceCompletes`: with `sleepGate` closed, `start("lakers")`, `untilEntered(1)`, `store.cancel()`, and expect `isSearching == false`. Then `sleepGate.open()` and `start("lakers").value`. The results are `["Lakers HD"]` and `isSearching == false` (no stuck spinner).
 
-- [ ] **Step 5: Run the tests to verify they pass**
+- [x] **Step 5: Run the tests to verify they pass**
 
 Run: the focused command with `-only-testing:SpotterTests/SearchPrefillTests -only-testing:SpotterTests/SearchStoreTests`. Expected: all pass, and the count includes the 5 + 2 new tests.
 
-- [ ] **Step 6: Interaction proof on the agent simulator only** (plain demo mode)
+- [x] **Step 6: Interaction proof on the agent simulator only** (plain demo mode)
 
 Do a clean install of the Debug app from `$D`: `xcrun simctl terminate`/`uninstall`/`install` on `0F9489BB-…`. Launch with `-SpotterDemoContent -SpotterInitialTab games`, wait at least 4 s, and use `idb ui describe-all` to find the game whose page shows "No streams found" (`PreviewData.noMatchGame`).
   1. Tap it, then tap `--match-key AXLabel "Search Channels"`. `describe-all` shows the Search tab selected with the field value equal to that game's two short names. Save `docs/screenshots/phase-6-tranche-1/prefill-plain-demo.png`.
@@ -362,7 +362,7 @@ Do a clean install of the Debug app from `$D`: `xcrun simctl terminate`/`uninsta
 
 Mirror in place: `xcrun simctl install E4622C39-E9F0-40EE-A185-74893B668F50 "$D/Build/Products/Debug-iphonesimulator/Spotter.app"`. If idb taps fail, follow the AGENTS idb gotcha (check `idb list-targets`, retry) and record any fallback honestly.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add Spotter/Features/Streams/SearchPrefill.swift SpotterTests/SearchPrefillTests.swift docs/screenshots/phase-6-tranche-1
@@ -403,7 +403,7 @@ Order of the rules:
 
 `hasFetched` means `lastFullFetch != nil`; a cache load sets it.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - `neverFetchedAndFailingIsUnavailableNotEmpty`: `(false, false, "Couldn't reach ESPN.", FeedFilter())` gives `.unavailable("Couldn't reach ESPN.")`.
   - `neverFetchedWhileRefreshingOrBeforeStartIsLoading`: `(false, true, "x", .init())` gives `.loading`. `(false, false, nil, .init())` gives `.loading`.
   - `fetchedWithFiltersIsFiltered`: `FeedFilter(liveOnly: true)` gives `.filtered`, and `FeedFilter(sport: .soccer)` gives `.filtered`.
@@ -411,11 +411,11 @@ Order of the rules:
   - `hidesInlineProblemFootnote`: `.loading` and `.unavailable("x")` are `true`; `.filtered` and `.empty` are `false`. Also the Retry-in-flight case: `resolve(false, true, "Couldn't reach ESPN.", .init())` is `.loading` and hides the footnote (`ScheduleStore.refresh()` keeps the old `refreshProblem` until the fetch finishes, so the stale "Couldn't reach ESPN." must not reappear above "Loading games…").
   - `offlineFirstLaunchResolvesToUnavailable` (`@MainActor`): `ScheduleStore(client: ESPNScheduleClient(loader: OfflineScheduleLoader(), sleep: { _ in }), cache: JSONFileStore(fileURL: URL.temporaryDirectory.appending(path: "p6t1-\(UUID()).json")), sleep: { _ in })`, then `await store.start()`. Resolving from the store's three properties with `FeedFilter()` gives `.unavailable("Couldn't reach ESPN.")`.
 
-- [ ] **Step 2: Run them to verify they fail**
+- [x] **Step 2: Run them to verify they fail**
 
 Run: the focused command with `-only-testing:SpotterTests/GamesEmptyPresentationTests`. Expected: compile failure.
 
-- [ ] **Step 3: Implement `resolve`, then render it**
+- [x] **Step 3: Implement `resolve`, then render it** _(Owner check pending: previews not rendered; copy review of "Couldn't load games"/"Retry".)_
 
 - `GamesEmptyState` becomes `GamesEmptyState(presentation: GamesEmptyPresentation, day: ScheduleDay, filter: Binding<FeedFilter>, retry: @escaping () async -> Void)`.
 - `.loading`: the existing `ProgressView("Loading games…")`.
@@ -425,11 +425,11 @@ Run: the focused command with `-only-testing:SpotterTests/GamesEmptyPresentation
 - In `GamesView`, compute the presentation once. Hide the inline `refreshProblem` footnote when `feed.isEmpty && presentation.hidesInlineProblemFootnote` (i.e. `.loading` or `.unavailable`, whenever `!hasFetched`). A fetched-but-empty feed (`.filtered`/`.empty`, e.g. "Some leagues couldn't load." with 0 games) keeps the footnote. Pass `retry: { await scheduleStore.refresh() }`.
 - Update the `#Preview("Empty – live filter")` call. Add `#Preview("Empty – couldn't load")` built from `.unavailable("Couldn't reach ESPN.")`, inside `#if DEBUG`.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: the same focused command. Expected: 6 passed.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add Spotter/Features/Games/GamesEmptyPresentation.swift SpotterTests/GamesEmptyPresentationTests.swift
@@ -462,7 +462,7 @@ All of them must record the refusal.
   - `func acknowledgeSourceRefusal()`: clears `problem` only when it is `.sourceUnavailable`.
   - `enum SourceRefusalPresentation { @MainActor static func isPresented(coordinator: PlaybackCoordinator) -> Binding<Bool> }`: get is `sourceRefusalMessage != nil`; setting it to false calls `acknowledgeSourceRefusal()`.
 
-- [ ] **Step 1: Write the failing tests** (`@MainActor @Suite(.timeLimit(.minutes(1)))`; a coordinator over `PreviewPlaybackRuntime()` and `FakePlaybackEngine`, context `.search`/`.active`/2, restricted to `[sourceA]`)
+- [x] **Step 1: Write the failing tests** (`@MainActor @Suite(.timeLimit(.minutes(1)))`; a coordinator over `PreviewPlaybackRuntime()` and `FakePlaybackEngine`, context `.search`/`.active`/2, restricted to `[sourceA]`)
   - `refusedDisabledSourcePresentsAndAcknowledgeClears`: `await play(F.request("c1", source: F.sourceB))`. Then `sourceRefusalMessage == PlaybackProblem.sourceUnavailable.message`, `isPresented(...).wrappedValue == true`, and `singlePlayer == nil`. Setting `.wrappedValue = false` leaves `problem == nil` and the message nil.
   - `disablingAPlayingSourceRaisesNoRefusalAlert`: `requiresValidation: false`; play `F.request("c1")` from sourceA; `restrictSources(to: [])`. Then `sourceRefusalMessage == nil`.
   - `acknowledgeIsNoOpWithoutRefusal`: on a fresh coordinator, `acknowledgeSourceRefusal()` leaves `problem == nil`.
@@ -473,20 +473,20 @@ All of them must record the refusal.
   - `replaceDisabledWhileAwaitingValidationIsRefusedVisibly`: the same shape through `replace(tileID:with:)`; the result is `false`, the original tile is unchanged.
   - `refusalWhileSinglePlayerIsUpIsNotAlertedAndCloseClearsIt`: `requiresValidation: false`, play `F.request("c1")` (sourceA) so `singlePlayer != nil`, `restrictSources(to: [])`, then `await addToMultiview(F.request("c1"), fromSingleID: single.id)`. `problem == .sourceUnavailable`, `sourceRefusalMessage == nil`, no tile. Then `closeSingle(id: single.id)`: `problem == nil` and `sourceRefusalMessage == nil` (no late alert).
 
-- [ ] **Step 2: Run them to verify they fail**
+- [x] **Step 2: Run them to verify they fail**
 
 Run: the focused command with `-only-testing:SpotterTests/SourceRefusalPresentationTests`. Expected: compile failure.
 
-- [ ] **Step 3: Implement** the coordinator fixes, the two coordinator members and `SourceRefusalPresentation`.
+- [x] **Step 3: Implement** the coordinator fixes, the two coordinator members and `SourceRefusalPresentation`.
   - `addToMultiview(_:fromSingleID:)` and `replace(tileID:with:)`: split the first guard as `play` does — `guard admits(request) else { problem = .sourceUnavailable; return /* false for replace */ }` **before** `guard isForegroundEligible …`.
   - `transfer(...)`: at both post-`await` checks (inside the validation loop and after `waitForAudio()`), if `isCurrent()` fails and `!admits(request)`, set `problem = .sourceUnavailable` before `return false`. Other `isCurrent()` failures (stale token, background, origin changed, addition withdrawn) stay silent, as today.
   - `closeSingle(id:)`: after `singlePlayer = nil`, `if problem == .sourceUnavailable { problem = nil }`. In `RootTabView`, add `.alert("Stream unavailable", isPresented: SourceRefusalPresentation.isPresented(coordinator: coordinator)) { Button("OK", role: .cancel) {} } message: { Text(coordinator.sourceRefusalMessage ?? "") }`. The message is the existing string "This stream is no longer available from an enabled source."
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: the same focused command, plus `-only-testing:SpotterTests/PlaybackCoordinatorTests -only-testing:SpotterTests/SearchPlaybackEntryTests -only-testing:SpotterTests/PlaybackReconciliationTests`. Expected: all pass, and the count includes the 9 `SourceRefusalPresentationTests`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add Spotter/Features/Player/SourceRefusalPresentation.swift SpotterTests/SourceRefusalPresentationTests.swift
@@ -507,7 +507,7 @@ Existing proof: `DiscoveryFallbackTests` (16 package tests) and `DiscoveryFallba
 - Consumes: `ScheduleStore(previewGames:client:sleep:)`, `refresh() async`, `refreshProblem`, `games`, `lastFetchReport`, `diagnosticLogEntries`, `setVerboseRequestLogging(_:)`. Also `ScheduleDiagnosticsPresentation.rows(for:locale:timeZone:)` and `logLine(for:locale:timeZone:)`, `LeagueCatalog.defaultQueries`, `ScheduleQueryDiagnostic.attempts[].request?.text`.
 - Produces: none.
 
-- [ ] **Step 1: Write the tests**
+- [x] **Step 1: Write the tests**
   - `sustainedOutageKeepsBannerAndGamesAcrossRefreshes`, three refreshes on one store:
     1. `soccerRules(fallback: .body(personalizedSoccer))` gives `refreshProblem == "Some leagues couldn't load."` and game `9002` present.
     2. `setRules([("espn.com", .status(502))])` gives `refreshProblem?.hasPrefix("Couldn't reach ESPN. Showing schedule from") == true` and `9002` still present.
@@ -519,11 +519,11 @@ Existing proof: `DiscoveryFallbackTests` (16 package tests) and `DiscoveryFallba
     - `refreshProblem?.hasPrefix("Couldn't reach ESPN.") == true` (complete failure; the preview store's `lastFullFetch = .now` adds the relative suffix).
   - `repeatedOutageRefreshesKeepLogBoundedAndNewestFirst`: verbose off, total outage, 13 sequential refreshes (16 summaries each). Then `diagnosticLogEntries.count == 200`, and the first 5 log lines (newest first) each contain "Personalized fallback".
 
-- [ ] **Step 2: Run them**
+- [x] **Step 2: Run them**
 
 Run: the focused command with `-only-testing:SpotterTests/DiscoveryFallbackStoreTests`. Expected: PASS (characterization; 8 tests). A failure is a correctness bug against the 2026-11-22 Task 3 decision. Fix it in `ESPNScheduleClient`/`ScheduleStore` without changing any API, and say so in the commit.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git commit -am "test(schedule): offline proof of sustained discovery outage, both legs and bounded log"
@@ -545,22 +545,22 @@ Gaps that only a real outage can prove (carry them into Task 10's record, not ga
 - Consumes: `Game.isLive(at:)`, `LiveGameValidity.maximumAge(for:)`, `PreviewData.liveGame`.
 - Produces: `init(owner: UUID, now: @escaping @MainActor () -> Date = Date.init, setVisibility: @escaping @MainActor (Bool, UUID) -> Void)`. The `PlaybackDriver` call site is unchanged because `now` has a default and `setVisibility` stays the trailing closure.
 
-- [ ] **Step 1: Write the failing test** `expiredLiveGameNeverLeasesAtTheCutoff`. Let `age = TimeInterval(LiveGameValidity.maximumAge(for: live.league.sport).components.seconds)`. A demand whose `now` is `live.startDate + age − 1` records one `(true, owner)` call for `update(single: live, rendersSingle: true)`. A second demand whose `now` is `live.startDate + age` records no calls.
+- [x] **Step 1: Write the failing test** `expiredLiveGameNeverLeasesAtTheCutoff`. Let `age = TimeInterval(LiveGameValidity.maximumAge(for: live.league.sport).components.seconds)`. A demand whose `now` is `live.startDate + age − 1` records one `(true, owner)` call for `update(single: live, rendersSingle: true)`. A second demand whose `now` is `live.startDate + age` records no calls.
 
-- [ ] **Step 2: Run it to verify it fails**
+- [x] **Step 2: Run it to verify it fails**
 
 Run: the focused command with `-only-testing:SpotterTests/PlaybackScoreDemandTests`. Expected: compile failure (no `now:` parameter).
 
-- [ ] **Step 3: Implement.** Store `now`. In `update(singleGame:…)`, evaluate `let date = now()` once and use `singleGame?.isLive(at: date) == true` and `multiviewGames.contains { $0.isLive(at: date) }`.
+- [x] **Step 3: Implement.** Store `now`. In `update(singleGame:…)`, evaluate `let date = now()` once and use `singleGame?.isLive(at: date) == true` and `multiviewGames.contains { $0.isLive(at: date) }`.
 
-- [ ] **Step 4: Run it to verify it passes** (the whole suite, 9 tests).
+- [x] **Step 4: Run it to verify it passes** (the whole suite, 9 tests).
 
-- [ ] **Step 5: Run the discipline audit and paste it into the commit body**
+- [x] **Step 5: Run the discipline audit and paste it into the commit body**
 
 `grep -rnE '\.isLive\b' SpotterKit/Sources Spotter --include=*.swift | grep -v 'isLive(at:' | grep -v 'Preview Content'`
 Expected: only `Game.swift` (the definition), `PlaybackLoadOptions.swift` (`options.isLive`, an engine option, not `Game`), and view files under `Spotter/Features/`. Views may use the `.now` convenience; no `Stores/`, `App/` or `SpotterKit` match is allowed. Also confirm that no Tranche 1 file (Tasks 4–8) calls `.isLive`.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git commit -am "fix(playback): score-demand policy uses isLive(at:) with an injected clock"
@@ -580,17 +580,17 @@ Decision-log line, including the accepted risks: (a) a lightning delay plus extr
 - Consumes: everything above, plus `scripts/release-check.sh` and `scripts/test.sh`.
 - Produces: the record the owner accepts.
 
-- [ ] **Step 1: Full runs**
+- [x] **Step 1: Full runs**
 
 Run `SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test.sh`. Expected: exit 0, the package and hosted totals (record both counts and compare them with the 647 / 416 ghost-guard baseline plus the new tests), and the owner mirror succeeds.
 
 Then run `scripts/release-check.sh $(mktemp -d)`. Expected: 7 `PASS` lines. Do not install the Release build anywhere.
 
-- [ ] **Step 2: Capture on the agent simulator**
+- [x] **Step 2: Capture on the agent simulator**
 
 Clean install (fresh derived data, terminate + uninstall + install), launch with `-SpotterDemoContent -SpotterPlaybackDemo connection-limit`, wait at least 4 s, and capture. The image should show the `.connectionLimit` message "Your IPTV provider's connection limit was reached. Remove another stream or wait, then retry." Mirror in place to the owner's iPhone.
 
-- [ ] **Step 3: Write the record.** Follow the Phase 5 and ghost-guard pattern:
+- [x] **Step 3: Write the record.** Follow the Phase 5 and ghost-guard pattern:
   - a command table (commands, derived-data paths, exit codes, counts)
   - a Release table (the 7 checks)
   - a screenshot table (only images actually inspected, with what each shows)
@@ -622,7 +622,7 @@ Clean install (fresh derived data, terminate + uninstall + install), launch with
     - check iPad, VoiceOver and About link taps (Tranche 2 scope)
   - The tranche is **not Done** until the owner accepts.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add docs/superpowers/verification/2026-11-22-phase-6-tranche-1.md docs/screenshots/phase-6-tranche-1 AGENTS.md
