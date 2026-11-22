@@ -337,6 +337,7 @@
 				DEVELOPMENT_ASSET_PATHS = "\"Spotter/Preview Content\"";
 				DEVELOPMENT_TEAM = 36A3B5W6RS;
 				ENABLE_PREVIEWS = YES;
+				EXCLUDED_SOURCE_FILE_NAMES = "header-nba.json header-soccer-discovery.json";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Spotter/Info.plist;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
