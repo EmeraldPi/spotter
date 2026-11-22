@@ -21,11 +21,15 @@ struct GamesView: View {
             preferences: preferencesStore.preferences, now: .now, calendar: .current)
         let hasLive = feed.featured.contains(where: \.isLive) || feed.rows.contains { $0.games.contains(where: \.isLive) }
 
+        let presentation = GamesEmptyPresentation.resolve(
+            hasFetched: scheduleStore.lastFullFetch != nil, isRefreshing: scheduleStore.isRefreshing,
+            problem: scheduleStore.refreshProblem, filter: filter)
+
         NavigationStack(path: $path) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 20) {
                     FilterChipRow(filter: $filter, availableSports: feed.availableSports)
-                    if let problem = scheduleStore.refreshProblem {
+                    if let problem = scheduleStore.refreshProblem, !(feed.isEmpty && presentation.hidesInlineProblemFootnote) {
                         Text(problem)
                             .font(.footnote)
                             .foregroundStyle(.secondary)
@@ -36,7 +40,9 @@ struct GamesView: View {
                             .padding(.horizontal)
                     }
                     if feed.isEmpty {
-                        GamesEmptyState(day: day, filter: $filter, isLoading: scheduleStore.lastFullFetch == nil && scheduleStore.isRefreshing)
+                        GamesEmptyState(
+                            presentation: presentation, day: day, filter: $filter,
+                            retry: { await scheduleStore.refresh() })
                             .padding(.horizontal)
                     } else {
                         if !feed.featured.isEmpty {
