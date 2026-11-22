@@ -1,6 +1,6 @@
 # Ghost guard + discovery fallback verification record (2026-11-22)
 
-Baseline commit `62a0455` (Tasks 1–3 landed); Task 4 evidence. Agent simulator `0F9489BB-B851-4084-BD4B-AD441DFB84C5` (dark appearance) was the only clean-install target. The owner iPhone `E4622C39-E9F0-40EE-A185-74893B668F50` received only in-place `simctl install` mirrors of the identical Debug build (no uninstall/terminate/erase/launch/demo arguments). No idb taps were used or claimed. No live ESPN or IPTV request was made by any step in this task.
+Baseline commit `62a0455` (Tasks 1–3 landed); Task 4 evidence. Agent simulator `0F9489BB-B851-4084-BD4B-AD441DFB84C5` (dark appearance) was the only clean-install target. The owner iPhone `E4622C39-E9F0-40EE-A185-74893B668F50` received only in-place `simctl install` mirrors of the identical Debug build (no uninstall/terminate/erase/launch/demo arguments). No idb taps were used or claimed. No live ESPN schedule/IPTV requests were made by any step in this task (demo-mode ESPN logo loads are the only network traffic).
 
 Plan: `docs/superpowers/plans/2026-11-22-ghost-guard-discovery-fallback.md`.
 
