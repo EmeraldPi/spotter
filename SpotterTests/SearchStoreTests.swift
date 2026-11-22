@@ -491,6 +491,35 @@ struct SearchStoreTests {
         #expect(names(rig.store.results) == ["Lakers A"])
         #expect(await rig.loads.value == 2)
     }
+
+    @Test func sameQueryReopenAfterPushedDetailReusesCachedChannels() async {
+        let rig = Rig()
+        let sources = [content(["Lakers HD"])]
+        await rig.settle("lakers", sources: sources)
+        let sleeps = await rig.sleeps.items.count
+        let loads = await rig.loads.value
+        let scans = await rig.channelScans.value
+        rig.store.cancel()
+        await rig.start("lakers", sources: sources).value
+        #expect(await rig.sleeps.items.count == sleeps)
+        #expect(await rig.loads.value == loads)
+        #expect(await rig.channelScans.value == scans)
+        #expect(names(rig.store.results) == ["Lakers HD"])
+        #expect(rig.store.isSearching == false)
+    }
+
+    @Test func sameQueryReopenAfterCancelledDebounceCompletes() async {
+        let rig = Rig()
+        let sources = [content(["Lakers HD"])]
+        rig.start("lakers", sources: sources)
+        await rig.sleepGate.untilEntered(1)
+        rig.store.cancel()
+        #expect(rig.store.isSearching == false)
+        await rig.sleepGate.open()
+        await rig.start("lakers", sources: sources).value
+        #expect(names(rig.store.results) == ["Lakers HD"])
+        #expect(rig.store.isSearching == false)
+    }
 }
 
 extension Rig {
