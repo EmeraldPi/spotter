@@ -13,10 +13,12 @@ private actor RoutingLoader: HTTPDataLoading {
         case failure(URLError)
     }
 
-    private let rules: [(String, Reply)]
+    private var rules: [(String, Reply)]
     private(set) var requests: [String] = []
 
     init(_ rules: [(String, Reply)]) { self.rules = rules }
+
+    func setRules(_ rules: [(String, Reply)]) { self.rules = rules }
 
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let address = request.url?.absoluteString ?? ""
@@ -124,6 +126,65 @@ struct DiscoveryFallbackStoreTests {
         #expect(primary.contains("HTTP 502"))
         // Existing lines keep their exact shape (no endpoint name).
         #expect(!lines.filter { !$0.contains("Personalized fallback") }.contains { $0.contains("Header") })
+    }
+
+    @Test func sustainedOutageKeepsBannerAndGamesAcrossRefreshes() async throws {
+        let loader = RoutingLoader(soccerRules(fallback: .body(Self.personalizedSoccer)))
+        let store = store(loader)
+        await store.refresh()
+        #expect(store.refreshProblem == "Some leagues couldn't load.")
+        #expect(store.games.contains { $0.id == "9002" })
+
+        await loader.setRules([("espn.com", .status(502))])
+        await store.refresh()
+        #expect(store.refreshProblem?.hasPrefix("Couldn't reach ESPN. Showing schedule from") == true)
+        #expect(store.games.contains { $0.id == "9002" })
+
+        await loader.setRules([
+            ("apis/site/v2", .body(#"{"events":[],"leagues":[{"slug":"college-football","name":"College Football"}]}"#)),
+            ("espn.com", .body(#"{"sports":[]}"#)),
+        ])
+        await store.refresh()
+        #expect(store.refreshProblem == nil)
+        let report = try #require(store.lastFetchReport)
+        #expect(!report.queries.contains { $0.query.endpoint == .personalized })
+    }
+
+    @Test func totalOutageReportShowsBothLegsWithRedactedLabels() async throws {
+        let loader = RoutingLoader([("espn.com", .status(502))])
+        let store = store(loader)
+        store.setVerboseRequestLogging(true)
+        await store.refresh()
+        let report = try #require(store.lastFetchReport)
+        #expect(report.queries.count == LeagueCatalog.defaultQueries.count + 5)
+        let personalized = report.queries.filter { $0.query.endpoint == .personalized }
+        #expect(personalized.count == 5)
+
+        let rows = ScheduleDiagnosticsPresentation.rows(for: report, locale: Locale(identifier: "en_US"), timeZone: .gmt)
+        #expect(rows.count == report.queries.count)
+        #expect(rows.filter { ([$0.title] + $0.details).contains { $0.contains("Personalized fallback") } }.count == 5)
+
+        let attempts = personalized.flatMap(\.attempts)
+        #expect(!attempts.isEmpty)
+        for attempt in attempts {
+            let text = try #require(attempt.request?.text)
+            #expect(text.contains("/apis/personalized/v2/scoreboard/header?sport="))
+            #expect(!text.contains("league="))
+        }
+        #expect(store.refreshProblem?.hasPrefix("Couldn't reach ESPN.") == true)
+    }
+
+    @Test func repeatedOutageRefreshesKeepLogBoundedAndNewestFirst() async throws {
+        let loader = RoutingLoader([("espn.com", .status(502))])
+        let store = store(loader)
+        #expect(store.verboseRequestLogging == false)
+        for _ in 0..<13 { await store.refresh() }
+        #expect(store.diagnosticLogEntries.count == 200)
+        let lines = store.diagnosticLogEntries.prefix(5).map {
+            ScheduleDiagnosticsPresentation.logLine(for: $0, locale: Locale(identifier: "en_US"), timeZone: .gmt)
+        }
+        #expect(lines.count == 5)
+        for line in lines { #expect(line.contains("Personalized fallback")) }
     }
 
     @Test func presenterNamesPersonalizedEndpointOnlyInRowsAndFallbackLine() {
