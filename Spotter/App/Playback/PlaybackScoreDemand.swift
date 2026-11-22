@@ -8,10 +8,15 @@ import SpotterModels
 final class PlaybackScoreDemand {
     private let owner: UUID
     private let setVisibility: @MainActor (Bool, UUID) -> Void
+    private let now: @MainActor () -> Date
     private var isLeased = false
 
-    init(owner: UUID, setVisibility: @escaping @MainActor (Bool, UUID) -> Void) {
+    init(
+        owner: UUID, now: @escaping @MainActor () -> Date = Date.init,
+        setVisibility: @escaping @MainActor (Bool, UUID) -> Void
+    ) {
         self.owner = owner
+        self.now = now
         self.setVisibility = setVisibility
     }
 
@@ -25,12 +30,13 @@ final class PlaybackScoreDemand {
         singleGame: Game?, multiviewGames: [Game], rendersSingle: Bool, rendersMultiview: Bool, isForeground: Bool
     ) {
         let wanted: Bool
+        let date = now()
         if !isForeground {
             wanted = false
         } else if rendersSingle {
-            wanted = singleGame?.isLive == true
+            wanted = singleGame?.isLive(at: date) == true
         } else if rendersMultiview {
-            wanted = multiviewGames.contains(where: \.isLive)
+            wanted = multiviewGames.contains { $0.isLive(at: date) }
         } else {
             wanted = false
         }

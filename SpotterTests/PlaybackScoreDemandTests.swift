@@ -99,6 +99,23 @@ struct PlaybackScoreDemandTests {
         #expect(r.calls.map(\.visible) == [true, false, true])
     }
 
+    @Test func expiredLiveGameNeverLeasesAtTheCutoff() {
+        let age = TimeInterval(LiveGameValidity.maximumAge(for: live.league.sport).components.seconds)
+        let before = Recorder()
+        let early = PlaybackScoreDemand(owner: owner, now: { [live] in live.startDate.addingTimeInterval(age - 1) }) {
+            before.calls.append(($0, $1))
+        }
+        update(early, single: live, rendersSingle: true)
+        #expect(before.calls.count == 1 && before.calls[0].visible && before.calls[0].owner == owner)
+
+        let after = Recorder()
+        let late = PlaybackScoreDemand(owner: owner, now: { [live] in live.startDate.addingTimeInterval(age) }) {
+            after.calls.append(($0, $1))
+        }
+        update(late, single: live, rendersSingle: true)
+        #expect(after.calls.isEmpty)
+    }
+
     // MARK: Two owners on the real store
 
     @Test func gamePageReleasingAfterThePlayerAppearsCannotStopThePlayersLease() async {
