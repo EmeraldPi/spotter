@@ -111,6 +111,22 @@ private enum DiagnosticsPreviewFixtures {
         .dynamicTypeSize(.accessibility3)
 }
 
+#Preview("Diagnostics – fallback recovered") {
+    NavigationStack { ScheduleDiagnosticsView() }
+        .environment(GhostGuardPreviewData.diagnosticsStore(.recovered))
+}
+
+#Preview("Diagnostics – fallback empty") {
+    NavigationStack { ScheduleDiagnosticsView() }
+        .environment(GhostGuardPreviewData.diagnosticsStore(.empty))
+}
+
+#Preview("Diagnostics – both legs failed") {
+    NavigationStack { ScheduleDiagnosticsView() }
+        .environment(GhostGuardPreviewData.diagnosticsStore(.bothFailed))
+        .dynamicTypeSize(.accessibility3)
+}
+
 #Preview("Diagnostics – report, dark") {
     NavigationStack { ScheduleDiagnosticsView() }
         .environment(DiagnosticsPreviewFixtures.store())

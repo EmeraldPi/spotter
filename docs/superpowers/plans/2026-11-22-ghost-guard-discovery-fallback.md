@@ -381,21 +381,21 @@ Run `strings` on the Release `Spotter.app/Spotter` to confirm there is no `-Spot
 
   No new launch flag or production setter.
 
-- [ ] **Step 1: Write failing tests** in `GhostGuardPreviewTests`:
+- [x] **Step 1: Write failing tests** in `GhostGuardPreviewTests`:
   - `ghostPreviewBoundary`: the factory's games yield feed membership before the cutoff and none at or after it, and their encodings are unchanged.
   - `fallbackPreviewRowsAndSummaryLines`: the presenter's strings contain "Personalized fallback" and the recovered game count, and the primary and fallback summary lines differ.
   - `previewFactoriesUseNoLiveServices`: a trapping loader and nil logos.
 
   These test factories, not rendering.
-- [ ] **Step 2: RED → GREEN.** **B + A** (`GhostGuardPreviewTests`) RED, then add the factory and previews, then GREEN with nonzero counts. Every Preview Content reference sits inside `#if DEBUG` (Release-only compile break gotcha).
-- [ ] **Step 3: Full verification.** Fresh **P**, B and full A via `scripts/test.sh`, then the fresh **Release / pins** recipe. Record exit codes, suite counts, both derived-data paths, the lockfile tuple comparison, negative demo strings, the nine license resources, the single FFmpeg set and PrivacyInfo.
-- [ ] **Step 4: Visual evidence.** Render the six named previews in light, dark and large text if the owner has approved Xcode MCP preview access. Otherwise list them as owner checks. Optionally capture the **S** baseline `games-control.png` (control only). Check:
+- [x] **Step 2: RED → GREEN.** **B + A** (`GhostGuardPreviewTests`) RED, then add the factory and previews, then GREEN with nonzero counts. Every Preview Content reference sits inside `#if DEBUG` (Release-only compile break gotcha).
+- [x] **Step 3: Full verification.** Fresh **P**, B and full A via `scripts/test.sh`, then the fresh **Release / pins** recipe. Record exit codes, suite counts, both derived-data paths, the lockfile tuple comparison, negative demo strings, the nine license resources, the single FFmpeg set and PrivacyInfo.
+- [x] **Step 4: Visual evidence.** Render the six named previews in light, dark and large text if the owner has approved Xcode MCP preview access. Otherwise list them as owner checks. Optionally capture the **S** baseline `games-control.png` (control only). Check:
   - expired: no badge, no carryover, no "PEN" detail, scores visible;
   - before the cutoff and the MMA card: live badge present;
   - Diagnostics: both legs are readable and distinguishable at large text.
 
   Never claim taps or rendering that didn't happen.
-- [ ] **Step 5: Records.** Write `docs/superpowers/verification/2026-11-22-ghost-guard-discovery-fallback.md`, separating:
+- [x] **Step 5: Records.** Write `docs/superpowers/verification/2026-11-22-ghost-guard-discovery-fallback.md`, separating:
   - (a) the controller probe facts above, cited as accepted and not re-probed;
   - (b) synthetic test assertions with counts;
   - (c) images actually inspected;
@@ -407,7 +407,7 @@ Run `strings` on the Release `Spotter.app/Spotter` to confirm there is no `-Spot
     - stale-render tolerance on a long-open screen.
 
   Update AGENTS.md with a pointer to the verification doc and any new gotchas. Leave the Status table's phase rows and the Phase 5 pending items untouched. Check every box in this plan.
-- [ ] **Step 6: Commit.** `git commit -m "test(schedule): record ghost guard and discovery fallback evidence"`.
+- [x] **Step 6: Commit.** `git commit -m "test(schedule): record ghost guard and discovery fallback evidence"`.
 
 ## Self-review
 

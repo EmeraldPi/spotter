@@ -98,4 +98,31 @@ struct GamesView: View {
         .environment(PreviewData.matchStore())
         .preferredColorScheme(.dark)
 }
+
+// Ghost guard: the same frozen-penalties game 5 minutes before its 4 h soccer cutoff, then 4 h old. Both are built
+// relative to `.now`, so the boundary is reproducible whenever the preview renders.
+#Preview("Ghost guard – before cutoff") {
+    GamesView()
+        .environment(GhostGuardPreviewData.scheduleStore(games: Array(GhostGuardPreviewData.previewGames(now: .now).prefix(1))))
+        .environment(PreviewData.preferencesStore())
+        .environment(PreviewData.sourcesStore())
+        .environment(PreviewData.matchStore())
+}
+
+#Preview("Ghost guard – at cutoff") {
+    GamesView()
+        .environment(GhostGuardPreviewData.scheduleStore(
+            games: Array(GhostGuardPreviewData.previewGames(now: .now, soccerAge: 4 * 3600).prefix(1))))
+        .environment(PreviewData.preferencesStore())
+        .environment(PreviewData.sourcesStore())
+        .environment(PreviewData.matchStore())
+}
+
+#Preview("Ghost guard – long MMA card") {
+    GamesView()
+        .environment(GhostGuardPreviewData.scheduleStore(games: Array(GhostGuardPreviewData.previewGames(now: .now).suffix(1))))
+        .environment(PreviewData.preferencesStore())
+        .environment(PreviewData.sourcesStore())
+        .environment(PreviewData.matchStore())
+}
 #endif
