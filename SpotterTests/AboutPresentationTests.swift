@@ -68,8 +68,8 @@ import Testing
         #expect(SettingsRoute.disclosure(id: "a") != .disclosure(id: "b"))
     }
 
-    @Test func unpublishedSourceRepositoryIsNotLinked() {
-        #expect(AboutLookup.sourceRepositoryIsPublished == false)
+    @Test func publishedSourceRepositoryIsLinked() {
+        #expect(AboutLookup.sourceRepositoryIsPublished == true)
         #expect(AboutCatalog.sourceURL.absoluteString == "https://github.com/EmeraldPi/spotter")
     }
 }
