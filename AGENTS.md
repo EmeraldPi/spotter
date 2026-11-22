@@ -84,6 +84,7 @@ Follow the repo-level Swift/SwiftUI guide (Senior iOS Engineer rules: `@Observab
 | Research subagents | `opencode-go/muse-spark-1.3-contributor` |
 | Reviewer subagents | `openai/gpt-6-luna#max` (max reasoning) |
 | Adversarial plan review (every phase plan, before showing it to the owner) | `opencode-go/gemini-4-argon` |
+| Planner subagents (plan drafts, from 2026-11-22) | `openai/gpt-6.2-sol#max` |
 
 **Phase 4 owner override:** `opencode-go/deepseek-v4.1-flash#max` is the adversarial plan gate; `docs/superpowers/plans/2026-11-20-phase-4-playback-multiview-REVIEW.md` satisfies that gate (APPROVE WITH CHANGES). Amend the plan per that review/owner decisions, then **wait for owner sign-off on the amended plan before implementation**; do not commission another adversarial review. Coding/implementation-review assignments above are unchanged. Audio switching in Phase 4 is **volume-only with a stable primary** (the earlier "primary follows audible" override was reverted; see Decision log).
 
