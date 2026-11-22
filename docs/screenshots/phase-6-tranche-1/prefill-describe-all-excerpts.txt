@@ -1,0 +1,53 @@
+## 1 game page (Games tab)
+Spotter ||  || Application
+National Basketball Association ||  || StaticText
+Hornets at Lakers, 3:20 PM ||  || StaticText
+Charlotte Hornets ||  || StaticText
+Los Angeles Lakers ||  || StaticText
+Favorite Hornets ||  || Button
+Favorite Lakers ||  || Button
+National: NBC ||  || StaticText
+Local: Spectrum Sports Net, Spectrum Sports Net + ||  || StaticText
+No streams found ||  || StaticText
+None of your channels seem to show this game. ||  || StaticText
+Search Channels ||  || Button
+Tab Bar ||  || Group
+
+## 2 after Search Channels (Search root)
+Spotter ||  || Application
+Teams ||  || Heading
+No matching teams ||  || StaticText
+Games ||  || Heading
+National Basketball Association, Hornets at Lakers, 3:20 PM ||  || Button
+Channels ||  || Heading
+No matching channels ||  || StaticText
+Search teams, games, channels || Hornets Lakers || TextField
+Clear text ||  || Button
+Close ||  || Button
+
+## 3 game detail pushed inside Search stack
+Spotter ||  || Application
+National Basketball Association ||  || StaticText
+Hornets at Lakers, 3:20 PM ||  || StaticText
+Charlotte Hornets ||  || StaticText
+Los Angeles Lakers ||  || StaticText
+Favorite Hornets ||  || Button
+Favorite Lakers ||  || Button
+National: NBC ||  || StaticText
+Local: Spectrum Sports Net, Spectrum Sports Net + ||  || StaticText
+No streams found ||  || StaticText
+None of your channels seem to show this game. ||  || StaticText
+Search Channels ||  || Button
+Tab Bar ||  || Group
+
+## 4 after second Search Channels (reopen)
+Spotter ||  || Application
+Teams ||  || Heading
+No matching teams ||  || StaticText
+Games ||  || Heading
+National Basketball Association, Hornets at Lakers, 3:20 PM ||  || Button
+Channels ||  || Heading
+No matching channels ||  || StaticText
+Search teams, games, channels || Hornets Lakers || TextField
+Clear text ||  || Button
+Close ||  || Button
