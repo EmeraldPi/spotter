@@ -441,6 +441,56 @@ struct SearchStoreTests {
         await task.value
         #expect(names(rig.store.results) == ["Lakers HD"])
     }
+
+    @Test func disablingSourceDuringInFlightScanNeverPublishesItsRows() async {
+        let rig = Rig()
+        let sources = [content(sourceA, ["Lakers A"]), content(sourceB, order: 1, ["Lakers B"])]
+        await rig.sleepGate.open()
+        await rig.channelGate.close()
+        let first = rig.start("lakers", enabled: [sourceA, sourceB], sources: sources)
+        await rig.channelGate.untilEntered(1)
+        let second = rig.start("lakers", enabled: [sourceA], sources: sources)
+        await rig.channelGate.untilEntered(2)
+        #expect(!names(rig.store.results).contains("Lakers B"))
+        await rig.channelGate.open()
+        await first.value
+        await second.value
+        #expect(names(rig.store.results) == ["Lakers A"])
+        #expect(await rig.channelScans.value == 2)
+        #expect(rig.store.isSearching == false)
+    }
+
+    @Test func disabledInFlightScanThatIgnoresCancellationIsFenced() async {
+        let rig = Rig(swallowCancellation: true)
+        let sources = [content(sourceA, ["Lakers A"]), content(sourceB, order: 1, ["Lakers B"])]
+        await rig.sleepGate.open()
+        await rig.channelGate.close()
+        let first = rig.start("lakers", enabled: [sourceA, sourceB], sources: sources)
+        await rig.channelGate.untilEntered(1)
+        let second = rig.start("lakers", enabled: [sourceA], sources: sources)
+        await rig.channelGate.untilEntered(2)
+        await rig.channelGate.open()
+        await first.value
+        #expect(!names(rig.store.results).contains("Lakers B"))
+        await second.value
+        #expect(names(rig.store.results) == ["Lakers A"])
+        #expect(rig.store.isSearching == false)
+    }
+
+    @Test func disableWhileDetailPushedFiltersBeforeDebounceOnReturn() async {
+        let rig = Rig()
+        let sources = [content(sourceA, ["Lakers A"]), content(sourceB, order: 1, ["Lakers B"])]
+        await rig.settle("lakers", enabled: [sourceA, sourceB], sources: sources)
+        rig.store.cancel()
+        await rig.sleepGate.close()
+        let back = rig.start("lakers", enabled: [sourceA], sources: sources)
+        await rig.sleepGate.untilEntered(2)
+        #expect(names(rig.store.results) == ["Lakers A"])
+        await rig.sleepGate.open()
+        await back.value
+        #expect(names(rig.store.results) == ["Lakers A"])
+        #expect(await rig.loads.value == 2)
+    }
 }
 
 extension Rig {
