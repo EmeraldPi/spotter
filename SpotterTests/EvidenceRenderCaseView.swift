@@ -31,6 +31,7 @@ struct EvidenceRenderCaseView: View {
         case .diagnosticsEmptyAX3Dark: store = GhostGuardPreviewData.diagnosticsStore(.empty)
         case .diagnosticsBothFailedAX3Light, .diagnosticsBothFailedAX3Dark:
             store = GhostGuardPreviewData.diagnosticsStore(.bothFailed)
+        case .diagnosticsLandscapeDark: store = GhostGuardPreviewData.diagnosticsStore(.recovered)
         default: store = PreviewData.scheduleStore()
         }
         _scheduleStore = State(initialValue: store)
@@ -65,10 +66,10 @@ struct EvidenceRenderCaseView: View {
         case .gamesCouldntLoadLight, .gamesCouldntLoadDark, .gamesCouldntLoadAX3Light:
             GamesEmptyState(
                 presentation: .unavailable("Couldn't reach ESPN."), day: .today, filter: .constant(FeedFilter()), retry: {})
-        case .ghostBeforeCutoffAX3Light, .ghostAtCutoffAX3Dark, .ghostMMAAX3Light:
+        case .ghostBeforeCutoffAX3Light, .ghostAtCutoffAX3Dark, .ghostMMAAX3Light, .gamesLandscapeDark:
             GamesView()
         case .diagnosticsRecoveredAX3Light, .diagnosticsEmptyAX3Dark, .diagnosticsBothFailedAX3Light,
-            .diagnosticsBothFailedAX3Dark:
+            .diagnosticsBothFailedAX3Dark, .diagnosticsLandscapeDark:
             NavigationStack { ScheduleDiagnosticsView() }
         }
     }
