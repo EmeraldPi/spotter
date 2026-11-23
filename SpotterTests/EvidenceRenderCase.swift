@@ -26,6 +26,9 @@ enum EvidenceRenderCase: String, CaseIterable, Sendable {
         switch self {
         case .gameHeaderNilLogoLight, .gameHeaderNilLogoDark: options.size = CGSize(width: 402, height: 420)
         case .searchTeamFallbackLight, .searchTeamFallbackDark: options.size = CGSize(width: 402, height: 200)
+        case .diagnosticsRecoveredAX3Light, .diagnosticsEmptyAX3Dark, .diagnosticsBothFailedAX3Light,
+            .diagnosticsBothFailedAX3Dark:
+            options.size = CGSize(width: 402, height: 1800)
         default: break
         }
         return options
