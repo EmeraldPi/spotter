@@ -20,7 +20,7 @@ A free, open-source iPhone/iPad app (tvOS later) that lists sports games on **to
 | 4 Playback + Multiview | `docs/superpowers/plans/2026-11-20-phase-4-playback-multiview.md` | Done |
 | 5 Search, Settings, About | `docs/superpowers/plans/2026-11-21-phase-5-search-settings-about.md` | Done 2026-11-22 (owner accepted; verification record `docs/superpowers/verification/2026-11-21-phase-5.md`) |
 | 6 Hardening + release readiness | Tranche 1 `docs/superpowers/plans/2026-11-22-phase-6-tranche-1-correctness.md` (record `docs/superpowers/verification/2026-11-22-phase-6-tranche-1.md`); Tranche 2 `docs/superpowers/plans/2026-11-22-phase-6-tranche-2-ux-audit.md` (record `docs/superpowers/verification/2026-11-22-phase-6-tranche-2.md`) | Done 2026-11-23 (owner accepted both tranches) |
-| 7 tvOS | design `docs/superpowers/specs/2026-11-23-spotter-tvos-design.md` (approved 2026-11-23) | Plan in progress (worktree `phase-7-tvos`; slices 7A–7E; planner `anthropic/opus`, reviewer `openai/gpt-6.2-astra`) |
+| 7 tvOS | design `docs/superpowers/specs/2026-11-23-spotter-tvos-design.md` (approved 2026-11-23) | Plan in progress (worktree `phase-7-tvos`; slices 7A–7E; planner `claude-agent/opus`, reviewer `openai/gpt-6-astra`) |
 
 Update this table (and the plan checkboxes) as tasks land. Record notable decisions and gotchas in **Decision log** / **Gotchas** below in the same commit that introduces them.
 
@@ -94,7 +94,7 @@ Relevant skills for this project: `swiftui-patterns`, `swiftui-liquid-glass`, `s
 
 - 2026-11-23 — Phase 7 tvOS is a **full port** (owner choice): new `SpotterTV` target (tvOS 26.0) + `SpotterTV/` sources, reusing `SpotterKit` unchanged and the app-layer stores via target membership. Rejected: universal target with `#if os(tvOS)` branches (risks the accepted iOS app), shared-UI package refactor first (no payoff — TV screens are written fresh anyway).
 - 2026-11-23 — TV Multiview audio is **click-to-select** (owner choice, option B): focus only highlights (teams/score overlay), clicking a tile moves sound there. The Phase 4 stable-primary/volume-only model is unchanged; only the driving gesture differs.
-- 2026-11-23 — Phase 7 model assignments (owner-ordered): planner **`anthropic/opus`**, reviewer **`openai/gpt-6.2-astra`**, superseding the standing `openai/gpt-6.2-sol#max` / `opencode-go/gemini-4-argon` pair for Phase 7 only.
+- 2026-11-23 — Phase 7 model assignments (owner-ordered; IDs resolved against the model catalog 2026-11-24): planner **`claude-agent/opus`**, reviewer **`openai/gpt-6-astra`**, superseding the standing `openai/gpt-6.2-sol#max` / `opencode-go/gemini-4-argon` pair for Phase 7 only.
 - 2026-11-23 — TV install rule (owner choice): **agent sim only** — no owner-Apple-TV mirror (unlike the iPhone in-place rule). The owner's Apple TV is available for non-gating smoke testing when needed. Owner also validated **four concurrent real streams on iPhone**, lifting the old two-stream validation ceiling for the phone; TV 4-up decode is still unvalidated.
 - 2026-11-23 — Agent Apple TV simulator **"Spotter Agent (Apple TV)"**, UDID `8D12AB7B-BBAA-418F-BE22-3F2A0879688C` (Apple TV 4K 3rd-gen, tvOS 27.2), created via `xcrun simctl create` after `xcodebuild -downloadPlatform tvOS` (SDKs ship with Xcode; the simulator runtime does not). Same discipline as the iPhones: clean installs/captures on agent sims only; never uninstall or erase owner simulators.
 - 2026-11-17 — License GPL-3.0 (v3 only) + App Store/DRM exception, adapted from Sodalite. Clean-room implementation (no Rivulet code).
