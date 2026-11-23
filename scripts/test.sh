@@ -6,6 +6,11 @@ cd "$(dirname "$0")/.."
 # Dedicated agent simulator only; override explicitly, never infer `booted` or a name.
 DESTINATION="${SPOTTER_TEST_DESTINATION:-platform=iOS Simulator,id=0F9489BB-B851-4084-BD4B-AD441DFB84C5}"
 OWNER_SIM="E4622C39-E9F0-40EE-A185-74893B668F50"
+case "$DESTINATION" in
+  *"$OWNER_SIM"*|*414A8906-*|*booted*)
+    echo "error: refusing to run tests on an owner simulator or 'booted'; use the agent simulator." >&2
+    exit 2 ;;
+esac
 DERIVED="${SPOTTER_DERIVED_DATA:-$(mktemp -d "${TMPDIR:-/tmp}/spotter-derived.XXXXXX")}"
 
 if [ -f SpotterKit/Package.swift ]; then
