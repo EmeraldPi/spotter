@@ -41,7 +41,7 @@ struct SpotterApp: App {
         _preferencesStore = State(initialValue: preferences)
         _matchStore = State(initialValue: MatchStore())
         _sourcesStore = State(initialValue: SourcesStore(
-            library: SourceLibrary(secrets: KeychainSecretStore()), loading: LiveSourceLoading(),
+            library: SourceLibrary(secrets: KeychainSecretStore(migratingFrom: KeychainSecretStore.legacyService)), loading: LiveSourceLoading(),
             refreshIntervals: { preferences.preferences.refreshIntervals }))
     }
 
