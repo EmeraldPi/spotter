@@ -7,12 +7,14 @@ struct GameScoreOrTimeView: View {
     let timeFont: Font
     var startFormat: Date.FormatStyle? = nil
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
         if game.showsScore {
             Text("\(game.away.scoreText) – \(game.home.scoreText)")
                 .font(scoreFont.weight(.bold))
                 .monospacedDigit()
-                .minimumScaleFactor(0.4)
+                .minimumScaleFactor(typeSize.isAccessibilitySize ? 0.4 : 0.6)
                 .lineLimit(1)
                 .accessibilityLabel(game.accessibilitySummary)
         } else {

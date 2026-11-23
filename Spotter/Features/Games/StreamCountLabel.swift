@@ -8,6 +8,8 @@ struct StreamCountLabel: View {
 
     let game: Game
     let style: Style
+    /// The leading "·" joins the count to a meta line; a stacked layout drops it.
+    var showsSeparator = true
 
     @Environment(MatchStore.self) private var matchStore
     @Environment(SourcesStore.self) private var sourcesStore
@@ -16,7 +18,7 @@ struct StreamCountLabel: View {
         if let count = Self.visibleCount(for: game, matchStore: matchStore, sourcesStore: sourcesStore) {
             switch style {
             case .hero:
-                if let text = Self.text(count: count) { Text("· \(text) ›") }
+                if let text = Self.text(count: count) { Text(showsSeparator ? "· \(text) ›" : "\(text) ›") }
             case .compact:
                 Label("\(count)", systemImage: "play.tv")
             }

@@ -16,7 +16,7 @@ struct HeroGameCard: View {
                 headerLayout {
                     metaLayout {
                         Text(metaText)
-                        StreamCountLabel(game: game, style: .hero)
+                        StreamCountLabel(game: game, style: .hero, showsSeparator: !typeSize.isAccessibilitySize)
                     }
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.white.opacity(0.85))
