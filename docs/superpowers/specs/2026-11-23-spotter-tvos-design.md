@@ -1,7 +1,7 @@
 # Spotter for tvOS — Design
 
 Date: 2026-11-23
-Status: Draft (awaiting owner approval; reviewer check pending)
+Status: Approved 2026-11-23
 Parent spec: `docs/superpowers/specs/2026-11-17-spotter-design.md` (§8 tvOS notes)
 Roadmap: `docs/superpowers/plans/2026-11-17-spotter-roadmap.md` (Phase 7)
 
