@@ -49,9 +49,9 @@ struct HeroGameCard: View {
             .environment(\.colorScheme, .dark)
         }
         .buttonStyle(.plain)
-        .gameContextMenu(for: game)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(game.accessibilitySummary + (isFavorite ? ", favorite team" : "") + streamsSuffix)
+        .gameContextMenu(for: game)
     }
 
     private var streamsSuffix: String {

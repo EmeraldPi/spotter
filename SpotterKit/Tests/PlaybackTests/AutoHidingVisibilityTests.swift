@@ -160,4 +160,22 @@ struct ChromeToggleTests {
         #expect(MultiviewChromePolicy.showsAudibleBorder(tileCount: 4, isAudible: true))
         #expect(!MultiviewChromePolicy.showsAudibleBorder(tileCount: 3, isAudible: false))
     }
+
+    @Test func performsWhileHiddenRunsActionOnFirstActivation() {
+        let (visibility, _) = make()
+        var ran = 0
+        let result = visibility.revealOrPerform(performsWhileHidden: true) { ran += 1 }
+        #expect(result)
+        #expect(ran == 1)
+        #expect(visibility.isVisible)
+    }
+
+    @Test func defaultRevealOrPerformStillRevealsFirst() {
+        let (visibility, _) = make()
+        var ran = 0
+        #expect(!visibility.revealOrPerform { ran += 1 })
+        #expect(ran == 0)
+        #expect(visibility.revealOrPerform { ran += 1 })
+        #expect(ran == 1)
+    }
 }

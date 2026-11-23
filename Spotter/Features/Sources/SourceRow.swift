@@ -49,7 +49,9 @@ struct SourceRow: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityHint("Opens the editor")
-        .accessibilityAction(named: "Refresh Now", onRefresh)
+        .accessibilityActions {
+            if source.isEnabled { Button("Refresh Now", action: onRefresh) }
+        }
         .accessibilityAction(named: source.isEnabled ? "Turn Off" : "Turn On", onToggle)
         .accessibilityAction(named: "Delete", onDelete)
     }

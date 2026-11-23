@@ -5,6 +5,10 @@ struct LeagueRowView: View {
     let row: LeagueRow
     @Environment(PreferencesStore.self) private var preferencesStore
 
+    static func accessibilityLabel(leagueName: String, gameCount: Int) -> String {
+        "\(leagueName), \(gameCount) \(gameCount == 1 ? "game" : "games")"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             NavigationLink(value: GameRoute.league(id: row.id)) {
@@ -26,8 +30,11 @@ struct LeagueRowView: View {
                     preferencesStore.setHidden(true, leagueID: row.id)
                 }
             }
-            .accessibilityLabel("\(row.league.name), \(row.games.count) games")
+            .accessibilityLabel(Self.accessibilityLabel(leagueName: row.league.name, gameCount: row.games.count))
             .accessibilityAddTraits(.isHeader)
+            .accessibilityAction(named: "Hide League") {
+                preferencesStore.setHidden(true, leagueID: row.id)
+            }
 
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 12) {

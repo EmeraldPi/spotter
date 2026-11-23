@@ -64,7 +64,10 @@ struct MultiviewTileView: View {
         .accessibilityLabel(accessibilityName(scoreText: scoreText))
         .accessibilityValue(isAudible ? "Audio selected" : "Muted")
         .accessibilityAddTraits(isAudible ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction { select() }
+        .accessibilityAction {
+            onTap()
+            select()
+        }
         .accessibilityAction(named: "Swap Stream") { coordinator.requestSwap(tileID: tile.id) }
         .accessibilityAction(named: "Remove") { coordinator.removeTile(tileID: tile.id) }
         .accessibilityActions {

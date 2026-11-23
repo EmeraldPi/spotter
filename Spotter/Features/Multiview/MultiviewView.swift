@@ -18,6 +18,7 @@ struct MultiviewView: View {
         @Bindable var session = coordinator.multiview
         let visible = session.visibleTileIDs.compactMap { session.tile(id: $0) }
         let hidden = session.tiles.filter { !session.visibleTileIDs.contains($0.id) }
+        let showsChrome = MultiviewChromePolicy.showsChrome(chromeVisible: chrome.isVisible, voiceOverEnabled: voiceOverEnabled)
         NavigationStack {
             Group {
                 if session.tiles.isEmpty {
@@ -46,7 +47,7 @@ struct MultiviewView: View {
                         }
                         .onGeometryChange(for: CGFloat.self, of: { $0.safeAreaInsets.bottom }) {
                             liveBottomInset = $0
-                            tabBarInset.sample(live: $0, chromeVisible: chrome.isVisible)
+                            tabBarInset.sample(live: $0, chromeVisible: showsChrome)
                         }
                 }
             }
@@ -57,7 +58,7 @@ struct MultiviewView: View {
                     // Stop All / layout change). The tab has no title.
                     ToolbarItem(placement: .topBarLeading) {
                         Button(role: .destructive) {
-                            chrome.revealOrPerform { confirmsStopAll = true }
+                            chrome.revealOrPerform(performsWhileHidden: voiceOverEnabled) { confirmsStopAll = true }
                         } label: {
                             // Native toolbar pill metrics (measured, 1206 px screenshot): 44 pt tall, 16 pt horizontal padding, body label.
                             Text("Stop All")
@@ -69,8 +70,8 @@ struct MultiviewView: View {
                         }
                         .buttonStyle(.plain)
                         .fixedSize()
-                        .opacity(chrome.isVisible ? 1 : 0)
-                        .accessibilityHidden(!chrome.isVisible)
+                        .opacity(showsChrome ? 1 : 0)
+                        .accessibilityHidden(!showsChrome)
                     }
                     // Constant: the pill is the glass button style's own (inside the item), so it fades with the label; the
                     // system toolbar pill ignores content opacity and would stay behind.
@@ -79,10 +80,10 @@ struct MultiviewView: View {
                         MultiviewLayoutPicker(
                             selection: Binding(
                                 get: { session.layout },
-                                set: { newValue in chrome.revealOrPerform { session.layout = newValue } })
+                                set: { newValue in chrome.revealOrPerform(performsWhileHidden: voiceOverEnabled) { session.layout = newValue } })
                         )
-                        .opacity(chrome.isVisible ? 1 : 0)
-                        .accessibilityHidden(!chrome.isVisible)
+                        .opacity(showsChrome ? 1 : 0)
+                        .accessibilityHidden(!showsChrome)
                     }
                     // Constant: the owned replica draws its own glass track inside the item (so it fades with the labels); the item's shared background stays hidden.
                     .sharedBackgroundVisibility(.hidden)
@@ -97,10 +98,10 @@ struct MultiviewView: View {
             )
             // Readable chrome over active video; the empty state inherits the global appearance.
             .toolbarColorScheme(session.tiles.isEmpty ? nil : .dark, for: .navigationBar, .tabBar)
-            .animation(reduceMotion ? nil : .smooth, value: chrome.isVisible)
-            .onChange(of: chrome.isVisible) { _, isVisible in
+            .animation(reduceMotion ? nil : .smooth, value: showsChrome)
+            .onChange(of: showsChrome) { _, shows in
                 // Show-time catch-up: a hidden-state rotation/resize may not change the inset again once shown.
-                tabBarInset.sample(live: liveBottomInset, chromeVisible: isVisible)
+                tabBarInset.sample(live: liveBottomInset, chromeVisible: shows)
             }
             .onAppear { chrome.interact() }
             #if DEBUG

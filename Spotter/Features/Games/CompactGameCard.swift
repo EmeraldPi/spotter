@@ -31,9 +31,9 @@ struct CompactGameCard: View {
             .contentShape(.rect(cornerRadius: 16))
         }
         .buttonStyle(.plain)
-        .gameContextMenu(for: game)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(game.accessibilitySummary + streamsSuffix)
+        .gameContextMenu(for: game)
     }
 
     private var streamsSuffix: String {

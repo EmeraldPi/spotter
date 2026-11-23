@@ -6,6 +6,11 @@ public enum MultiviewChromePolicy {
         !hasTiles || chromeVisible || voiceOverEnabled
     }
 
+    /// Tile and toolbar chrome stays shown (and reachable) while VoiceOver runs, since a fade leaves nothing to tap.
+    public static func showsChrome(chromeVisible: Bool, voiceOverEnabled: Bool) -> Bool {
+        chromeVisible || voiceOverEnabled
+    }
+
     /// The audible-tile border only distinguishes tiles from each other, so a lone screen-filling tile has none.
     public static func showsAudibleBorder(tileCount: Int, isAudible: Bool) -> Bool {
         isAudible && tileCount >= 2

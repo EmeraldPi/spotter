@@ -15,15 +15,17 @@ struct MultiviewCanvas: View {
     let chrome: AutoHidingVisibility
     var overlayHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @State private var canvasSize: CGSize = .zero
 
     var body: some View {
         let arrangement = layout == .grid ? AnyLayout(MultiviewGridLayout()) : AnyLayout(MultiviewFocusLayout())
         let insets = stripeInsets()
+        let showsChrome = MultiviewChromePolicy.showsChrome(chromeVisible: chrome.isVisible, voiceOverEnabled: voiceOverEnabled)
         arrangement {
             ForEach(Array(tiles.enumerated()), id: \.element.id) { index, tile in
                 MultiviewTileView(
-                    tile: tile, isAudible: tile.id == audibleTileID, showsChrome: chrome.isVisible,
+                    tile: tile, isAudible: tile.id == audibleTileID, showsChrome: showsChrome,
                     tileCount: tiles.count,
                     onTap: { chrome.interact() }, stripeBottomInset: insets[index])
                     .layoutValue(key: MultiviewFocusKey.self, value: tile.id == audibleTileID)
@@ -32,7 +34,7 @@ struct MultiviewCanvas: View {
         // Empty canvas (the gaps between tiles) sits under the tiles, so only taps no tile claims reach it.
         .background { Color.black.contentShape(.rect).onTapGesture { chrome.hideNow() } }
         .onGeometryChange(for: CGSize.self, of: \.size) { canvasSize = $0 }
-        .animation(reduceMotion ? nil : .smooth, value: chrome.isVisible)
+        .animation(reduceMotion ? nil : .smooth, value: showsChrome)
         .onAppear { chrome.interact() }
         .onDisappear { chrome.cancel() }
     }

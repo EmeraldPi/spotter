@@ -49,9 +49,16 @@ public final class AutoHidingVisibility {
     /// already visible, so the tap that reveals hidden controls never triggers one. Returns whether it ran.
     @discardableResult
     public func revealOrPerform(_ action: () -> Void) -> Bool {
+        revealOrPerform(performsWhileHidden: false, action)
+    }
+
+    /// As `revealOrPerform(_:)`, but with `performsWhileHidden` the action runs on the first activation too (VoiceOver
+    /// keeps the controls on screen, so there is nothing to reveal first).
+    @discardableResult
+    public func revealOrPerform(performsWhileHidden: Bool, _ action: () -> Void) -> Bool {
         let wasVisible = isVisible
         interact()
-        guard wasVisible else { return false }
+        guard wasVisible || performsWhileHidden else { return false }
         action()
         return true
     }
