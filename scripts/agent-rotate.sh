@@ -21,7 +21,11 @@ shape() {
   echo "$w $h"
 }
 
-read -r W H < <(shape)
+read -r W H < <(shape) || true
+case "${W:-}${H:-}" in
+  ""|*[!0-9\ ]*) echo "could not read simulator shape; nothing sent" >&2; exit 2 ;;
+esac
+{ [[ "${W:-}" =~ ^[0-9]+$ ]] && [[ "${H:-}" =~ ^[0-9]+$ ]]; } || { echo "could not read simulator shape; nothing sent" >&2; exit 2; }
 
 # 1. Aspect first.
 if [ "$TARGET" = "portrait" ]; then
@@ -61,7 +65,8 @@ if [ $RC -ne 0 ]; then echo "window check or menu click failed (osascript $RC); 
 
 # 4. Settle and verify.
 sleep 1
-read -r W H < <(shape)
+read -r W H < <(shape) || true
+{ [[ "${W:-}" =~ ^[0-9]+$ ]] && [[ "${H:-}" =~ ^[0-9]+$ ]]; } || { echo "could not verify shape after rotation (menu click was sent once)" >&2; exit 4; }
 if [ "$TARGET" = "portrait" ]; then
   [ "$H" -gt "$W" ] || { echo "expected portrait, observed ${W}x${H}" >&2; exit 4; }
   rm -f "$STATE"
