@@ -50,9 +50,9 @@ Captures are from the agent simulator (dark, large text, portrait unless stated)
 | Concern | Proof |
 |---|---|
 | Labels | `ax-audit` on every `ax/*.json` and `large-text/*.json` (unlabeled controls, zero-size/off-screen bars); About/Settings/Sources included. The keyboard "UNLABELED" element in Search captures is system UI, ruled out of scope (Task 4). |
-| Traits / default actions | hosted `FeedAccessibilityTests`, Task 3 tests; tile default action = tap + select |
-| Custom actions (card favorites, Hide League, stream pin/Wrong Game) | Task 3 hosted tests for shared button views; device VoiceOver = owner |
-| Focus | Multiview chrome stays visible and acts under VoiceOver (`MultiviewChromePolicy.showsChrome`, tested); focus restoration relies on the system (owner VoiceOver pass) |
+| Traits / default actions | hosted `FeedAccessibilityTests`; package `MultiviewChromePolicyTests`; tile default action = tap + select |
+| Custom actions (card favorites, Hide League, stream pin/Wrong Game) | hosted `FeedAccessibilityTests` (shared button views); package `MultiviewChromePolicyTests` and `AutoHidingVisibilityTests`; device VoiceOver = owner |
+| Focus | Multiview chrome stays visible and acts under VoiceOver (`MultiviewChromePolicy.showsChrome`; package `MultiviewChromePolicyTests`, `AutoHidingVisibilityTests`); focus restoration relies on the system (owner VoiceOver pass) |
 | Dynamic Type | AX3/AX5 captures above; `FeedCardLayoutTests`, `TeamLogoAppearanceTests.logoScaleIsCapped`; bar controls pass `ax-audit --bounds` |
 | Ghost / Diagnostics at accessibility sizes | `rendered/final/ghost-*-ax3-*.png`, `diagnostics-*-ax3-*.png` |
 | No `GeometryReader` | `rules-check.sh` `no-geometryreader` PASS |

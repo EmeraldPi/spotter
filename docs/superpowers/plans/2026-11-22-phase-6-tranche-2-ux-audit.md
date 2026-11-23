@@ -139,7 +139,7 @@ struct EvidenceRenderCaseView: View { let renderCase: EvidenceRenderCase }
 Cases (raw value = file name). Size is 402×874 unless noted; style and text size come from the name:
 `nil-logo-cards-light`, `nil-logo-cards-dark` (List with `HeroGameCard` + `CompactGameCard` of `nilLogoGame`, as `NilLogoPreview` does) · `game-header-nil-logo-light`, `…-dark` (`GameHeaderView(game: nilLogoGame)`, 402×420) · `search-team-fallback-light`, `…-dark` (List with one `SearchTeamRow` whose `nextGame` is nil, 402×200) · `games-couldnt-load-light`, `…-dark`, `…-ax3-light` (`GamesEmptyState(.unavailable("Couldn't reach ESPN."))`) · `ghost-before-cutoff-ax3-light`, `ghost-at-cutoff-ax3-dark`, `ghost-mma-ax3-light` (`GamesView` with the three ghost stores, exactly as the `#Preview`s build them) · `diagnostics-recovered-ax3-light`, `diagnostics-empty-ax3-dark`, `diagnostics-both-failed-ax3-light`, `diagnostics-both-failed-ax3-dark` (`NavigationStack { ScheduleDiagnosticsView() }` + `diagnosticsStore`).
 
-- [ ] **Step 1: Write the failing tests** in `RenderEvidenceTests` (`@MainActor @Suite(.timeLimit(.minutes(5)))`). They use a private `EnvironmentProbe` view that fills itself with `Color(red: 1, green: 0, blue: 0)` when `@Environment(\.colorScheme) == .dark`, else `Color(red: 0, green: 1, blue: 0)`. It also draws a centered 40×40 square that is `Color(red: 0, green: 0, blue: 1)` when `dynamicTypeSize.isAccessibilitySize`, else white. Color management can shift channels slightly, so the assertions use thresholds.
+- [x] **Step 1: Write the failing tests** in `RenderEvidenceTests` (`@MainActor @Suite(.timeLimit(.minutes(5)))`). They use a private `EnvironmentProbe` view that fills itself with `Color(red: 1, green: 0, blue: 0)` when `@Environment(\.colorScheme) == .dark`, else `Color(red: 0, green: 1, blue: 0)`. It also draws a centered 40×40 square that is `Color(red: 0, green: 0, blue: 1)` when `dynamicTypeSize.isAccessibilitySize`, else white. Color management can shift channels slightly, so the assertions use thresholds.
 
 ```swift
 @Test func rendersNonBlankImageAtRequestedSize() async throws {
@@ -169,17 +169,17 @@ func evidence(_ renderCase: EvidenceRenderCase) async throws {
 }
 ```
 
-- [ ] **Step 2: Run to verify they fail.** Run the focused command with `-only-testing:SpotterTests/RenderEvidenceTests`. Expected: compile failure (`EvidenceRenderer` not defined).
+- [x] **Step 2: Run to verify they fail.** Run the focused command with `-only-testing:SpotterTests/RenderEvidenceTests`. Expected: compile failure (`EvidenceRenderer` not defined).
 
-- [ ] **Step 3: Implement the five files** with the interfaces above, including the window lifecycle (`isHidden = false`, `defer` teardown), the non-empty `SPOTTER_EVIDENCE_DIR` read and the full six-part environment bundle in `EvidenceRenderCaseView`. `writePNG` creates the directory if needed and writes `<named>.png` with `pngData()`.
+- [x] **Step 3: Implement the five files** with the interfaces above, including the window lifecycle (`isHidden = false`, `defer` teardown), the non-empty `SPOTTER_EVIDENCE_DIR` read and the full six-part environment bundle in `EvidenceRenderCaseView`. `writePNG` creates the directory if needed and writes `<named>.png` with `pngData()`.
 
-- [ ] **Step 4: Run the always-on tests.** Run the same command, with no evidence variable set in the shell (`env | grep SPOTTER_EVIDENCE` prints nothing). Expected: 3 passed and the parameterized test skipped (no env).
+- [x] **Step 4: Run the always-on tests.** Run the same command, with no evidence variable set in the shell (`env | grep SPOTTER_EVIDENCE` prints nothing). Expected: 3 passed and the parameterized test skipped (no env).
 
-- [ ] **Step 5: Run the gated renders.**
+- [x] **Step 5: Run the gated renders.**
   `TEST_RUNNER_SPOTTER_EVIDENCE_DIR="$PWD/docs/screenshots/phase-6-tranche-2/rendered/baseline" xcodebuild test … -only-testing:SpotterTests/RenderEvidenceTests`
   The variable is an inline prefix of this one command only; never `export` it. Expected: 3 + 16 passed and 16 PNGs on disk. If the parameterized test still reports skipped, env propagation failed: stop and report BLOCKED with the log. A missing-environment crash in any case means the bundle is incomplete: fix `EvidenceRenderCaseView`, never the view under test. Open every PNG (Read tool) and record one line per image: what it shows, and whether any text is clipped or illegible. These are the *before* images for Tasks 4–5.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add SpotterTests/EvidenceRenderer.swift SpotterTests/EvidenceRenderCase.swift SpotterTests/EvidenceRenderCaseView.swift SpotterTests/EvidenceOfflineLoader.swift SpotterTests/RenderEvidenceTests.swift docs/screenshots/phase-6-tranche-2/rendered/baseline AGENTS.md
@@ -230,37 +230,37 @@ Trigger point: `SpotterApp.init` builds the app's only live store, `SourceLibrar
 
 What this migration can reach (record, do not work around): Keychain items are scoped to the app's access group, which comes from the app identifier. A new bundle ID gets a new default access group, so on a device the `com.emeraldpi.spotter` app normally cannot see items written by the `io.github.emeraldpi.Spotter` app. In that case the migration takes the legacy-absent no-op path. Because the container is fresh too (`sources.json` is empty), any migrated `source.<uuid>` secrets would belong to sources that no longer exist in the new app. Both outcomes fall within the owner's accepted "fresh container, re-add sources" behavior. The evidence record (Task 11) states this; no extra cleanup or access-group entitlement is added.
 
-- [ ] **Step 1: Write the failing tests** in `KeychainServiceMigrationTests` (`@Suite struct`, `@testable import Storage`). Every test uses UUID-suffixed services, `com.emeraldpi.spotter.tests.<uuid>` for the new service and `com.emeraldpi.spotter.tests.legacy.<uuid>` for the legacy one. It deletes both in a `defer` (the `SecretStoreTests.deleteService` pattern, copied as a private helper) and wraps Keychain bodies in the existing `catch let error as KeychainError where error.status == -34018 { withKnownIssue(…) }` pattern.
+- [x] **Step 1: Write the failing tests** in `KeychainServiceMigrationTests` (`@Suite struct`, `@testable import Storage`). Every test uses UUID-suffixed services, `com.emeraldpi.spotter.tests.<uuid>` for the new service and `com.emeraldpi.spotter.tests.legacy.<uuid>` for the legacy one. It deletes both in a `defer` (the `SecretStoreTests.deleteService` pattern, copied as a private helper) and wraps Keychain bodies in the existing `catch let error as KeychainError where error.status == -34018 { withKnownIssue(…) }` pattern.
   - `defaultServiceIsTheNewIdentifier`: `KeychainSecretStore.defaultService == "com.emeraldpi.spotter.secrets"`, `KeychainSecretStore.legacyService == "io.github.emeraldpi.Spotter.secrets"`, and `await KeychainSecretStore().service == "com.emeraldpi.spotter.secrets"` (no Keychain access).
   - `migrationCopiesThenDeletesLegacyItems`: seed the legacy service through `KeychainSecretStore(service: legacy)` with `"source.A" = "secret-a"` and `"cache-key" = 32 bytes`. Create `KeychainSecretStore(service: new, migratingFrom: legacy)`. Its first `data(for: "source.A")` returns `"secret-a"`, and `data(for: "cache-key")` returns the 32 bytes. A fresh `KeychainSecretStore(service: legacy)` then returns nil for both accounts. If the attributes are reported, the migrated items' `kSecAttrAccessible` is `AfterFirstUnlockThisDeviceOnly` (same query shape as `keychainRoundTripAndDelete`).
   - `migrationKeepsAnExistingNewValue`: the new service already holds `"cache-key" = "new"` and the legacy service holds `"cache-key" = "old"`. After the first operation on the migrating store, the value is `"new"` and the legacy item is gone.
   - `absentLegacyServiceIsANoOp`: `migratingFrom:` names a never-written service. `setData`/`data` round-trip normally and nothing throws. `KeychainSecretStore(service: new, migratingFrom: new)` also round-trips (same-service no-op).
 
-- [ ] **Step 2: Run them to verify they fail.** Run: `swift test --package-path SpotterKit --filter KeychainServiceMigrationTests`. Expected: compile failure (`defaultService`, `legacyService` and `migratingFrom:` are not defined).
+- [x] **Step 2: Run them to verify they fail.** Run: `swift test --package-path SpotterKit --filter KeychainServiceMigrationTests`. Expected: compile failure (`defaultService`, `legacyService` and `migratingFrom:` are not defined).
 
-- [ ] **Step 3: Implement** `KeychainSecretStore` per Interfaces: the static constants, the `migratingFrom:` init, `service` made internal, a private `migrateIfNeeded()` called first in each of the three public methods, and the algorithm above. Keep `baseQuery`/`addQuery` unchanged and reuse them for the new service; the legacy queries use the same shape with `legacyService`. `SpotterApp.swift:44` becomes `SourceLibrary(secrets: KeychainSecretStore(migratingFrom: KeychainSecretStore.legacyService))`. No other call site changes: previews and tests use `InMemorySecretStore`.
+- [x] **Step 3: Implement** `KeychainSecretStore` per Interfaces: the static constants, the `migratingFrom:` init, `service` made internal, a private `migrateIfNeeded()` called first in each of the three public methods, and the algorithm above. Keep `baseQuery`/`addQuery` unchanged and reuse them for the new service; the legacy queries use the same shape with `legacyService`. `SpotterApp.swift:44` becomes `SourceLibrary(secrets: KeychainSecretStore(migratingFrom: KeychainSecretStore.legacyService))`. No other call site changes: previews and tests use `InMemorySecretStore`.
 
-- [ ] **Step 4: Run the package tests.** `swift test --package-path SpotterKit --filter 'KeychainServiceMigrationTests|SecretStoreTests'` gives 4 new tests passed (or a recorded `-34018` known issue, exactly as `SecretStoreTests` allows) and the existing `SecretStoreTests` unchanged. Then run `swift test --package-path SpotterKit`, which exits 0. Record the total (Tranche 1 baseline 650, + 4).
+- [x] **Step 4: Run the package tests.** `swift test --package-path SpotterKit --filter 'KeychainServiceMigrationTests|SecretStoreTests'` gives 4 new tests passed (or a recorded `-34018` known issue, exactly as `SecretStoreTests` allows) and the existing `SecretStoreTests` unchanged. Then run `swift test --package-path SpotterKit`, which exits 0. Record the total (Tranche 1 baseline 650, + 4).
 
-- [ ] **Step 5: Swap the bundle identifiers.** Edit the four `PRODUCT_BUNDLE_IDENTIFIER` lines in `Spotter.xcodeproj/project.pbxproj` (today `:323`, `:352` app; `:368`, `:385` tests) and nothing else. Verify:
+- [x] **Step 5: Swap the bundle identifiers.** Edit the four `PRODUCT_BUNDLE_IDENTIFIER` lines in `Spotter.xcodeproj/project.pbxproj` (today `:323`, `:352` app; `:368`, `:385` tests) and nothing else. Verify:
   - `grep -n PRODUCT_BUNDLE_IDENTIFIER Spotter.xcodeproj/project.pbxproj` prints exactly four lines: two `com.emeraldpi.spotter;`, two `com.emeraldpi.spotterTests;`.
   - `git diff --numstat Spotter.xcodeproj/project.pbxproj` prints `4	4`.
   - Build Debug into a fresh `$D`. `plutil -extract CFBundleIdentifier raw "$D/Build/Products/Debug-iphonesimulator/Spotter.app/Info.plist"` prints `com.emeraldpi.spotter`.
   - `SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test.sh` exits 0. The hosted suite still finds its host under the new test-host ID. Record the totals (hosted baseline 447, unchanged by this task). The script's in-place mirror installs the new app on the owner's iPhone beside the old one.
 
-- [ ] **Step 6: Agent simulator identity check.** On the agent simulator only (`0F9489BB-B851-4084-BD4B-AD441DFB84C5`, booted by UDID):
+- [x] **Step 6: Agent simulator identity check.** On the agent simulator only (`0F9489BB-B851-4084-BD4B-AD441DFB84C5`, booted by UDID):
   - remove the old-ID app with `xcrun simctl uninstall 0F9489BB-B851-4084-BD4B-AD441DFB84C5 io.github.emeraldpi.Spotter` (ignore "not installed"), so later captures and `idb` see one Spotter;
   - `terminate`/`uninstall`/`install`/`launch com.emeraldpi.spotter -SpotterDemoContent -SpotterInitialTab games`, wait ≥ 4 s, then `xcrun simctl io 0F9489BB-B851-4084-BD4B-AD441DFB84C5 screenshot docs/screenshots/phase-6-tranche-2/identity/games-new-bundle-id.png`;
   - `xcrun simctl get_app_container 0F9489BB-B851-4084-BD4B-AD441DFB84C5 com.emeraldpi.spotter` exits 0, and the same command for `io.github.emeraldpi.Spotter` fails.
 
   Inspect the screenshot (the Games demo feed renders). Mirror in place to the owner's iPhone (`xcrun simctl install E4622C39-E9F0-40EE-A185-74893B668F50 <Spotter.app>` only). Never uninstall the old app there: it keeps the owner's sources, and the new app starts with no sources (the accepted fresh container). Restore the agent simulator (dark, `content_size large`, portrait).
 
-- [ ] **Step 7: Move the in-repo references.**
+- [x] **Step 7: Move the in-repo references.**
   - `AGENTS.md` 2026-11-19 secrets-model line: the service becomes `com.emeraldpi.spotter.secrets`, with "(was `io.github.emeraldpi.Spotter.secrets` until Phase 6 T2 Task 2; migrated once)".
   - This plan: Task 3's `scripts/agent-capture.sh` spec already names `com.emeraldpi.spotter` for `terminate`/`uninstall`/`launch`. Every new script in Tasks 3–11 uses `com.emeraldpi.spotter`.
   - Then run `grep -rn 'io\.github\.emeraldpi' --exclude-dir=.git .`. Every remaining hit must be one of: the historical plans (`2026-11-17-phase-1…`, `2026-11-18-phase-2…`, `2026-11-20-phase-4…`, `2026-11-21-phase-5…`, `2026-11-22-ghost-guard…`); the `SecretStoreTests` `.tests.<uuid>` strings; `KeychainSecretStore.legacyService` and its doc comment; this plan's and `AGENTS.md`'s descriptions of the legacy ID. Paste the classified list into the commit body. Any other hit (for example a script or capture command) is moved to the new ID in this step.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add SpotterKit/Tests/StorageTests/KeychainServiceMigrationTests.swift docs/screenshots/phase-6-tranche-2/identity
@@ -305,14 +305,14 @@ Defects found by reading the code:
     4. **`--strict`** (screens with no scroll content: `player`, `multiview-*`): every interactive element is treated as a bar control (rule 2).
   - `scripts/agent-capture.sh <out.png> [--appearance light|dark] [--content-size <simctl size>] [--wait <seconds, default 5>] [--describe <out.json>] -- <launch args…>`, with `SPOTTER_APP` set to the Debug `.app`. The UDID `0F9489BB-B851-4084-BD4B-AD441DFB84C5` is a hard-coded constant (no override). Sequence: `simctl boot` (ignore "already booted"), optional `ui appearance` / `ui content_size`, `terminate com.emeraldpi.spotter`, `uninstall com.emeraldpi.spotter`, `install`, `launch com.emeraldpi.spotter <args>`, wait, `io screenshot`, optional `idb ui describe-all --udid <UDID> --json > out.json` (drop `--json` if this idb rejects it; the output is JSON either way). It never touches any other UDID. **Every `-SpotterPlaybackDemo` (player) capture in this plan passes `--wait 2`**: the player chrome (`AutoHidingVisibility`) fades at 4 s, after which `PlayerControls` is invisible and `accessibilityHidden`, so neither the screenshot nor describe-all/`idb ui tap` would find the controls.
 
-- [ ] **Step 1: Write the failing package tests**
+- [x] **Step 1: Write the failing package tests**
   - `MultiviewChromePolicyTests.voiceOverKeepsChromeShown`: `showsChrome(chromeVisible: false, voiceOverEnabled: true) == true`, `(true, false) == true`, `(false, false) == false`.
   - `AutoHidingVisibilityTests.performsWhileHiddenRunsActionOnFirstActivation`: hidden visibility with an injected never-firing `PlaybackTiming` (the suite's existing fake). `revealOrPerform(performsWhileHidden: true) { ran += 1 }` returns true, `ran == 1`, `isVisible == true`.
   - `AutoHidingVisibilityTests.defaultRevealOrPerformStillRevealsFirst`: hidden. `revealOrPerform { ran += 1 }` returns false and `ran == 0`; a second call returns true and `ran == 1`.
 
-- [ ] **Step 2: Run them to verify they fail.** Run: `swift test --package-path SpotterKit --filter 'MultiviewChromePolicyTests|AutoHidingVisibilityTests'`. Expected: compile failure.
+- [x] **Step 2: Run them to verify they fail.** Run: `swift test --package-path SpotterKit --filter 'MultiviewChromePolicyTests|AutoHidingVisibilityTests'`. Expected: compile failure.
 
-- [ ] **Step 3: Implement both package members**, then wire `MultiviewView`, `MultiviewCanvas` and `MultiviewTileView`. After this step, no layout, animation or inset decision in these three files reads `chrome.isVisible` directly. The only direct reads left are the `showsChrome(chromeVisible:voiceOverEnabled:)` / `showsTabBar` policy calls.
+- [x] **Step 3: Implement both package members**, then wire `MultiviewView`, `MultiviewCanvas` and `MultiviewTileView`. After this step, no layout, animation or inset decision in these three files reads `chrome.isVisible` directly. The only direct reads left are the `showsChrome(chromeVisible:voiceOverEnabled:)` / `showsTabBar` policy calls.
   - `MultiviewView`: compute `let showsChrome = MultiviewChromePolicy.showsChrome(chromeVisible: chrome.isVisible, voiceOverEnabled: voiceOverEnabled)` once. Use it for:
     - both toolbar items' `.opacity` and `.accessibilityHidden(!showsChrome)` (today `MultiviewView.swift:72-73, 84-85`);
     - **both** tab-bar inset samples: `.onGeometryChange` calls `tabBarInset.sample(live: $0, chromeVisible: showsChrome)` (today `:49`), and the `.onChange` at `:101-103` becomes `.onChange(of: showsChrome) { _, shows in tabBarInset.sample(live: liveBottomInset, chromeVisible: shows) }`. With VoiceOver on, the tab bar stays visible after the 4 s fade, so the inset must keep sampling, or a rotation or layout pass would let the visible tile stripe collide with the visible tab bar;
@@ -323,14 +323,14 @@ Defects found by reading the code:
 
   Run the package tests again: they pass.
 
-- [ ] **Step 4: Write the failing hosted tests** in `FeedAccessibilityTests`:
+- [x] **Step 4: Write the failing hosted tests** in `FeedAccessibilityTests`:
   - `favoriteItemsListAwayThenHomeWithState`: for `PreviewData.liveGame` with preferences favoriting the home key, items are `[away: false, home: true]`.
   - `favoriteTitles`: `menuTitle("Lakers", false) == "★ Favorite Lakers"`, `menuTitle("Lakers", true) == "Remove Lakers from Favorites"`, `accessibilityTitle("Lakers", false) == "Favorite Lakers"`, `accessibilityTitle("Lakers", true) == "Remove Lakers from Favorites"`.
   - `leagueLabelIsPluralized`: `accessibilityLabel(leagueName: "NBA", gameCount: 1) == "NBA, 1 game"`, `(…, 3) == "NBA, 3 games"`, `(…, 0) == "NBA, 0 games"`.
 
-- [ ] **Step 5: Run them to verify they fail.** Run the focused command with `-only-testing:SpotterTests/FeedAccessibilityTests`. Expected: compile failure.
+- [x] **Step 5: Run them to verify they fail.** Run the focused command with `-only-testing:SpotterTests/FeedAccessibilityTests`. Expected: compile failure.
 
-- [ ] **Step 6: Implement the app side.**
+- [x] **Step 6: Implement the app side.**
   - `GameFavoriteButtons` renders one `Button` per item, titled by `menuTitle` or `accessibilityTitle`, calling `toggleFavorite(competitor.favoriteTeam)`.
   - `GameContextMenu` becomes `content.contextMenu { GameFavoriteButtons(game:, forAccessibility: false) }.accessibilityActions { GameFavoriteButtons(game:, forAccessibility: true) }`.
   - In `HeroGameCard` and `CompactGameCard`, move `.gameContextMenu(for: game)` after `.accessibilityLabel(…)` so the actions sit on the combined element.
@@ -346,9 +346,9 @@ Defects found by reading the code:
 
     Record the four exit codes in the commit body.
 
-- [ ] **Step 7: Run the hosted tests.** Run the focused command with `-only-testing:SpotterTests/FeedAccessibilityTests -only-testing:SpotterTests/StreamRowMenuItemsTests`. Expected: all pass, and the count includes the 3 new tests.
+- [x] **Step 7: Run the hosted tests.** Run the focused command with `-only-testing:SpotterTests/FeedAccessibilityTests -only-testing:SpotterTests/StreamRowMenuItemsTests`. Expected: all pass, and the count includes the 3 new tests.
 
-- [ ] **Step 8: Run the agent-simulator label audit.** Build Debug into `$D` and write `scripts/agent-capture.sh` (Interfaces). Then, with `SPOTTER_APP="$D/Build/Products/Debug-iphonesimulator/Spotter.app"`, for each screen, run `scripts/agent-capture.sh docs/screenshots/phase-6-tranche-2/ax/<name>.png --describe docs/screenshots/phase-6-tranche-2/ax/<name>.json -- <args>` and `python3 -I scripts/ax-audit.py < <name>.json`. Screens:
+- [x] **Step 8: Run the agent-simulator label audit.** Build Debug into `$D` and write `scripts/agent-capture.sh` (Interfaces). Then, with `SPOTTER_APP="$D/Build/Products/Debug-iphonesimulator/Spotter.app"`, for each screen, run `scripts/agent-capture.sh docs/screenshots/phase-6-tranche-2/ax/<name>.png --describe docs/screenshots/phase-6-tranche-2/ax/<name>.json -- <args>` and `python3 -I scripts/ax-audit.py < <name>.json`. Screens:
   - `games`: `-SpotterDemoContent -SpotterInitialTab games`
   - `game-page`: `-SpotterDemoContent -SpotterOpenGame <PreviewData.liveGame.id>`
   - `search`: `-SpotterDemoContent -SpotterPhase5Demo search -SpotterInitialTab search`
@@ -362,7 +362,7 @@ Defects found by reading the code:
 
   Read each tab's ID from the existing `InitialTabArgument` values and the live game ID from `PreviewData`. Mirror in place to the owner's iPhone.
 
-- [ ] **Step 9: Focus audit (record only).** Write down where VoiceOver focus goes in each of these flows, from the code:
+- [x] **Step 9: Focus audit (record only).** Write down where VoiceOver focus goes in each of these flows, from the code:
   - closing the player (system restore from `fullScreenCover`)
   - the refusal alert (system)
   - Search prefill (tab switch with the search field activated by `.searchTabSelection`)
@@ -371,7 +371,7 @@ Defects found by reading the code:
 
   No code change. These become owner VoiceOver checks in Task 11.
 
-- [ ] **Step 10: Commit**
+- [x] **Step 10: Commit**
 
 ```bash
 git add SpotterKit/Tests/PlaybackTests/MultiviewChromePolicyTests.swift Spotter/Features/Games/GameFavoriteItems.swift Spotter/Features/Games/GameFavoriteButtons.swift Spotter/Features/Streams/StreamRowMenuButtons.swift SpotterTests/FeedAccessibilityTests.swift scripts/ax-audit.py scripts/agent-capture.sh docs/screenshots/phase-6-tranche-2/ax
@@ -397,17 +397,17 @@ Decision-log line: "Phase 6 T2 Task 3: `MultiviewChromePolicy.showsChrome` keeps
     - `footerLineLimit` = 3 at accessibility sizes, else 1
   - `TeamLogoView.maximumScale: CGFloat = 1.35` and `static func side(size: CGFloat, scale: CGFloat) -> CGFloat` = `size * min(max(scale, 0), maximumScale)`. `body` uses `Self.side(size: size, scale: scale)` instead of `size * scale`. Today the `@ScaledMetric` scale has no cap. At AX5 (≈ 2.35×), the 52 pt hero logos reach ≈ 122 pt and the 72 pt `GameHeaderTeam` logos ≈ 170 pt (two of them ≈ 340 pt in a 370 pt header). That crushes the center `GameScoreOrTimeView` into a one-character column. Capped, they stay at 70 and 97 pt. At the default size (`scale == 1`) every logo keeps today's size.
 
-- [ ] **Step 1: Write the failing tests** in `FeedCardLayoutTests`:
+- [x] **Step 1: Write the failing tests** in `FeedCardLayoutTests`:
   - `defaultSizeKeepsBaseWidths`: `width(scaled: 320, available: 402) == 320`, `width(scaled: 220, available: 402) == 220`.
   - `largeTextIsCappedToTheContainer` (`available` is the margin-inset container length): `width(scaled: 960, available: 370) == 370`, `width(scaled: 960, available: 842) == 842`, `width(scaled: 320, available: 370) == 320`, `width(scaled: 100, available: -4) == 0`.
   - `footerWrapsOnlyAtAccessibilitySizes`: `.large → 1`, `.xxxLarge → 1`, `.accessibility1 → 3`, `.accessibility5 → 3`.
   - In the existing `TeamLogoAppearanceTests`, add `logoScaleIsCapped`: `TeamLogoView.side(size: 52, scale: 1) == 52`, `side(size: 72, scale: 1.2) == 72 * 1.2`, `side(size: 72, scale: 2.35) == 72 * 1.35`, `side(size: 52, scale: 2.35) == 52 * 1.35`.
 
-- [ ] **Step 2: Capture the red state before any view change.** Run `scripts/agent-capture.sh` with `--content-size accessibility-extra-extra-extra-large --describe` for `games-ax5` (`-SpotterDemoContent -SpotterInitialTab games`) and `multiview-two-ax5` (`-SpotterDemoContent -SpotterMultiviewDemo two`, `--wait 2`, so before the fade). Then run `python3 -I scripts/ax-audit.py --bounds < games-ax5.json` and `python3 -I scripts/ax-audit.py --bounds --strict < multiview-two-ax5.json`. Expected: exit 1, with `OFFSCREEN` for the Today/Tomorrow segments or the Grid/Focus picker. That is the Review Focus 1 red. If either audit already exits 0, skip the cap for that control and record "no overflow at AX5".
+- [x] **Step 2: Capture the red state before any view change.** Run `scripts/agent-capture.sh` with `--content-size accessibility-extra-extra-extra-large --describe` for `games-ax5` (`-SpotterDemoContent -SpotterInitialTab games`) and `multiview-two-ax5` (`-SpotterDemoContent -SpotterMultiviewDemo two`, `--wait 2`, so before the fade). Then run `python3 -I scripts/ax-audit.py --bounds < games-ax5.json` and `python3 -I scripts/ax-audit.py --bounds --strict < multiview-two-ax5.json`. Expected: exit 1, with `OFFSCREEN` for the Today/Tomorrow segments or the Grid/Focus picker. That is the Review Focus 1 red. If either audit already exits 0, skip the cap for that control and record "no overflow at AX5".
 
-- [ ] **Step 3: Run the unit tests to verify they fail.** Run the focused command with `-only-testing:SpotterTests/FeedCardLayoutTests -only-testing:SpotterTests/TeamLogoAppearanceTests`. Expected: compile failure.
+- [x] **Step 3: Run the unit tests to verify they fail.** Run the focused command with `-only-testing:SpotterTests/FeedCardLayoutTests -only-testing:SpotterTests/TeamLogoAppearanceTests`. Expected: compile failure.
 
-- [ ] **Step 4: Implement.**
+- [x] **Step 4: Implement.**
   - Apply `.barControlTypeSize()` to `DayPicker`, `MultiviewLayoutPicker` and the Stop All label.
   - `HeroGameCard`: replace `.frame(width: 320)` with `@ScaledMetric(relativeTo: .body) private var scaledWidth = FeedCardLayout.heroBaseWidth` plus `.containerRelativeFrame(.horizontal) { length, _ in FeedCardLayout.width(scaled: scaledWidth, available: length) }`.
   - `LeagueRowView`: the same for the compact card with `compactBaseWidth`.
@@ -415,9 +415,9 @@ Decision-log line: "Phase 6 T2 Task 3: `MultiviewChromePolicy.showsChrome` keeps
   - `TeamLogoView`: frame side = `Self.side(size: size, scale: scale)`. This caps every logo: hero, compact, game header, stream and search rows.
   - At the default text size every width and logo side equals today's value, so the default layout must look unchanged.
 
-- [ ] **Step 5: Run the tests, then rerun Step 2's captures.** Expected: `FeedCardLayoutTests` 3 passed, `TeamLogoAppearanceTests` 4 passed, and both `ax-audit.py --bounds` runs exit 0 (green); add `--strict` for `multiview-two-ax5`. **Confirm the container length:** in `games-ax5.json` the Featured hero card's frame starts at `x ≈ 16` and ends at `maxX ≈ 386` (16 pt margin each side, width ≈ 370). If its `maxX` is ≈ 402 (the length was the full scroll width), the container is *not* margin-inset. In that case pass `available: length - 32` at both call sites (never inside `FeedCardLayout`), recapture, and record which applied in the Decision log.
+- [x] **Step 5: Run the tests, then rerun Step 2's captures.** Expected: `FeedCardLayoutTests` 3 passed, `TeamLogoAppearanceTests` 4 passed, and both `ax-audit.py --bounds` runs exit 0 (green); add `--strict` for `multiview-two-ax5`. **Confirm the container length:** in `games-ax5.json` the Featured hero card's frame starts at `x ≈ 16` and ends at `maxX ≈ 386` (16 pt margin each side, width ≈ 370). If its `maxX` is ≈ 402 (the length was the full scroll width), the container is *not* margin-inset. In that case pass `available: length - 32` at both call sites (never inside `FeedCardLayout`), recapture, and record which applied in the Decision log.
 
-- [ ] **Step 6: Capture the large-text set** (AX3 and AX5, `--describe`, audited with `--bounds`):
+- [x] **Step 6: Capture the large-text set** (AX3 and AX5, `--describe`, audited with `--bounds`):
   - `games`
   - `game-page` (`-SpotterOpenGame <liveGame id>`)
   - `search` (Phase 5 `search`)
@@ -429,7 +429,7 @@ Decision-log line: "Phase 6 T2 Task 3: `MultiviewChromePolicy.showsChrome` keeps
   - **Conditional fix:** if the game page's Broadcast/Guide/Name segmented control shows truncated labels ("…") at AX3, wrap `StreamKindPicker` in `ViewThatFits(in: .horizontal) { <segmented picker>; <same picker with .pickerStyle(.menu)> }`, sharing one `@ViewBuilder` options function, then recapture.
   - Any other clipped or off-screen finding gets the same treatment (cap bar controls with `barControlTypeSize()`, let body text wrap, `ViewThatFits` for segmented controls) and a recapture. Record anything cosmetic.
 
-- [ ] **Step 7: Commit** (captures under `docs/screenshots/phase-6-tranche-2/large-text/`)
+- [x] **Step 7: Commit** (captures under `docs/screenshots/phase-6-tranche-2/large-text/`)
 
 ```bash
 git add Spotter/App/BarControlTypeSize.swift Spotter/Features/Games/FeedCardLayout.swift SpotterTests/FeedCardLayoutTests.swift docs/screenshots/phase-6-tranche-2
@@ -469,7 +469,7 @@ Defects:
   - `struct TeamFallbackBadge: View { let abbreviation: String }`: today's `TeamLogoView` fallback body (`.primary` on `.fill.tertiary` circle, prefix 3, min scale 0.5)
   - `MultiviewChromePolicy.forcesDarkChrome(hasTiles: Bool) -> Bool` (= `hasTiles`)
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```swift
 private static let hexes: [String?] = ["FFFFFF", "FFFF00", "FFD700", "FF0000", "00FF00", "00FFFF", "CCCCCC", "000000", "1D428A", "552583", nil, "zzzzzz", "12345"]
@@ -519,23 +519,23 @@ Plus `MultiviewChromePolicyTests.darkChromeOnlyWithTiles`: `forcesDarkChrome(has
 
 `minimumLuminance` stays at 0.03. Rule if a listed color fails both bounds by a hair: lower `maximumLuminance` in 0.01 steps (never below 0.04, so the window stays non-empty and the two steps stay exclusive) until every color passes, and record the final value in the Decision log. Never weaken the assertions.
 
-- [ ] **Step 2: Run them to verify they fail.** Run the focused command with `-only-testing:SpotterTests/TeamColorContrastTests`, and `swift test --package-path SpotterKit --filter MultiviewChromePolicyTests`. Expected: compile failures.
+- [x] **Step 2: Run them to verify they fail.** Run the focused command with `-only-testing:SpotterTests/TeamColorContrastTests`, and `swift test --package-path SpotterKit --filter MultiviewChromePolicyTests`. Expected: compile failures.
 
-- [ ] **Step 3: Implement** the `TeamColor` members, `TeamFallbackBadge`, and `forcesDarkChrome`.
+- [x] **Step 3: Implement** the `TeamColor` members, `TeamFallbackBadge`, and `forcesDarkChrome`.
   - `TeamLogoView` uses `TeamFallbackBadge(abbreviation: competitor.abbreviation)`.
   - `SearchTeamRow`'s fallback uses `TeamFallbackBadge(abbreviation: result.team.abbreviation)` at `@ScaledMetric(relativeTo: .body) private var badgeSide: CGFloat = 32` (it was a fixed 32×32).
   - `MultiviewView`: `.toolbarColorScheme(MultiviewChromePolicy.forcesDarkChrome(hasTiles: !session.tiles.isEmpty) ? .dark : nil, for: .navigationBar, .tabBar)`.
 
-- [ ] **Step 4: Run the tests to verify they pass.** Run the same commands plus `-only-testing:SpotterTests/TeamLogoAppearanceTests`. Expected: all pass.
+- [x] **Step 4: Run the tests to verify they pass.** Run the same commands plus `-only-testing:SpotterTests/TeamLogoAppearanceTests`. Expected: all pass.
 
-- [ ] **Step 5: Run the appearance-override audit.** Run `grep -rn 'preferredColorScheme\|environment(\\.colorScheme' Spotter --include=*.swift` and classify every hit. Expected production overrides, exactly these four:
+- [x] **Step 5: Run the appearance-override audit.** Run `grep -rn 'preferredColorScheme\|environment(\\.colorScheme' Spotter --include=*.swift` and classify every hit. Expected production overrides, exactly these four:
   - `SpotterApp.swift` (the one global `.preferredColorScheme`)
   - `PlayerView.swift` (video-local `.dark`, retained)
   - `HeroGameCard.swift` and `GameHeaderView.swift` (scoped `.dark` for their always-dark gradients)
 
   Every other hit must sit inside a `#Preview`. Paste the classified list into the commit body. A fifth production hit is a finding: stop and report it.
 
-- [ ] **Step 6: Capture the appearance pairs** with `agent-capture.sh` (under `docs/screenshots/phase-6-tranche-2/appearance/`):
+- [x] **Step 6: Capture the appearance pairs** with `agent-capture.sh` (under `docs/screenshots/phase-6-tranche-2/appearance/`):
   - `dark-over-light-settings.png`: `--appearance light`, `-SpotterDemoContent -SpotterPhase5Demo appearance-dark -SpotterInitialTab settings`. Dark Settings with "Dark" selected. **This is the gap Phase 5 left.**
   - `dark-over-light-games.png`: the same, with `-SpotterInitialTab games`.
   - `light-over-dark-games.png`: `--appearance dark`, `-SpotterDemoContent -SpotterPhase5Demo appearance-light -SpotterInitialTab games`.
@@ -546,14 +546,14 @@ Plus `MultiviewChromePolicyTests.darkChromeOnlyWithTiles`: `forcesDarkChrome(has
 
   Inspect each image and write down what it shows. If a scenario's flags do not combine (the app ignores one), record it and use the nearest combination; do not add launch flags.
 
-- [ ] **Step 7: Re-render** Task 1's cases into `rendered/after-task-5/`. Expected:
+- [x] **Step 7: Re-render** Task 1's cases into `rendered/after-task-5/`. Expected:
   - the nil-logo badges are legible in `nil-logo-cards-light`/`-dark` and `game-header-nil-logo-*`
   - the `search-team-fallback-*` badge matches the TeamLogoView badge
   - the gradient cards look the same over light and dark pages
 
   Restore the agent simulator (dark, large, portrait). Mirror in place to the owner's iPhone.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add Spotter/Features/Games/TeamFallbackBadge.swift SpotterTests/TeamColorContrastTests.swift docs/screenshots/phase-6-tranche-2
@@ -578,7 +578,7 @@ Decision-log line: "Phase 6 T2 Task 5: `TeamColor` keeps each team color inside 
   3. **Window check immediately before the click.** `osascript`: activate Simulator, `AXRaise` the first window whose name contains "Spotter Agent", then read the **front** window's name. If it does not contain "Spotter Agent", exit 2 and send nothing. This check runs before every menu click, in the same `osascript` call as the click, so the owner's simulator window can never receive it.
   4. **Click once, settle, verify.** After the click, `sleep 1` (the rotation animation takes ≈ 0.4 s), then take a screenshot. `left`/`right` require width > height and write the state file. `portrait` requires height > width and deletes it. On a mismatch, exit 4 **without a second click**, and report the observed size.
 
-- [ ] **Step 1: Write `agent-rotate.sh` and prove it.** Start in portrait. Run each of these and check the exit code and the screenshot shape (`sips -g pixelWidth -g pixelHeight`):
+- [ ] **Step 1: Write `agent-rotate.sh` and prove it.** _(script written; BLOCKED, no Simulator.app, so it exits 2 and cannot be proven; owner check)_ Start in portrait. Run each of these and check the exit code and the screenshot shape (`sips -g pixelWidth -g pixelHeight`):
   - `scripts/agent-rotate.sh left`: exit 0, width > height.
   - `left` again: exit 0, no menu action (aspect-first no-op), still landscape.
   - `portrait`: exit 0 via one Rotate Right, height > width.
@@ -587,7 +587,7 @@ Decision-log line: "Phase 6 T2 Task 5: `TeamColor` keeps each team color inside 
 
   Any exit 2/3/4 is a failure to investigate; never retry by sending extra rotations. If macOS denies UI scripting (no Accessibility permission) or the window check fails, stop and record BLOCKED: landscape then becomes an owner check, and the agent renders `EvidenceRenderer.Options(size: CGSize(width: 874, height: 402), verticalSizeClass: .compact)` versions of the Task 1 Games/Diagnostics cases as a stand-in, labeled "rendered, not device-rotated".
 
-- [ ] **Step 2: Capture landscape** (rotate left first; `--describe`; audit with `--bounds`; files under `docs/screenshots/phase-6-tranche-2/landscape/`):
+- [ ] _(not done: device rotation impossible; stand-in renders only, owner check)_ **Step 2: Capture landscape** (rotate left first; `--describe`; audit with `--bounds`; files under `docs/screenshots/phase-6-tranche-2/landscape/`):
   - `games`, `game-page`, `search`, `settings`, `about`
   - `multiview-four` (`-SpotterDemoContent -SpotterMultiviewDemo four`, `--wait 2`)
   - `multiview-four-faded` (same flags, `--wait 7`)
@@ -600,11 +600,11 @@ Decision-log line: "Phase 6 T2 Task 5: `TeamColor` keeps each team color inside 
   - `multiview-four` lists four tile elements; the toolbar pills show no second glass pill behind them (visual, the Phase 4 `sharedBackgroundVisibility(.hidden)` gotcha).
   - `multiview-four-faded` shows the tab bar and toolbar faded.
 
-- [ ] **Step 3: Rotate back** (`scripts/agent-rotate.sh portrait`: one inverse rotation, verified taller than wide) **and capture `multiview-four-portrait`.** Expected: two tiles visible plus the other-streams menu (retention, as the 2026-11-20 decision says).
+- [ ] _(n/a: never rotated)_ **Step 3: Rotate back** (`scripts/agent-rotate.sh portrait`: one inverse rotation, verified taller than wide) **and capture `multiview-four-portrait`.** Expected: two tiles visible plus the other-streams menu (retention, as the 2026-11-20 decision says).
 
-- [ ] **Step 4: Triage.** A failed check or a visibly clipped or overlapped control is fix-class: fix it in this task and add a test where a pure seam exists (for example a `MultiviewViewport` or `FeedCardLayout` case). Then recapture. Anything else is recorded. Restore the agent simulator (portrait, dark, large).
+- [x] **Step 4: Triage.** A failed check or a visibly clipped or overlapped control is fix-class: fix it in this task and add a test where a pure seam exists (for example a `MultiviewViewport` or `FeedCardLayout` case). Then recapture. Anything else is recorded. Restore the agent simulator (portrait, dark, large).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add scripts/agent-rotate.sh docs/screenshots/phase-6-tranche-2/landscape AGENTS.md
@@ -623,7 +623,7 @@ git commit -m "test(adaptation): iPhone landscape captures and bounds audit acro
 - Consumes: `LicenseBundle.text(for:)`, `LicenseResource` (all nine), the Phase 5 `about` and `license` demo scenarios, `agent-capture.sh`.
 - Produces (conditional): `enum LicenseParagraphs { static func split(_ text: String) -> [String] }`, which splits after each `"\n\n"` run so that `split(text).joined() == text` byte for byte.
 
-- [ ] **Step 1: Capture.** Under `docs/screenshots/phase-6-tranche-2/about/`:
+- [x] **Step 1: Capture.** Under `docs/screenshots/phase-6-tranche-2/about/`:
   - `about-ax5.png` (`-SpotterPhase5Demo about`, AX5, `--describe`; audit `--bounds`)
   - `license-top-ax5.png` (`license`, AX5)
   - then 12× `idb ui swipe --udid 0F94… 200 700 200 150` → `license-mid-ax5.png`
@@ -632,15 +632,15 @@ git commit -m "test(adaptation): iPhone landscape captures and bounds audit acro
 
   Checks: each `license-*` image shows license text (no blank band or empty screen). The describe-all frames show the text element moved between top/mid/deep (scrolling works). `about-ax5` rows wrap and none is off-screen. About links show the Link trait in describe-all (taps stay an owner check).
 
-- [ ] **Step 2: Decide.** If every image shows text, record "long-license scrolling OK at default and AX5" and skip to Step 6. If any region renders blank (a very tall single `Text` layer), continue with Steps 3–5.
+- [x] **Step 2: Decide.** If every image shows text, record "long-license scrolling OK at default and AX5" and skip to Step 6. If any region renders blank (a very tall single `Text` layer), continue with Steps 3–5.
 
-- [ ] **Step 3 (conditional): Write the failing test** `LicenseParagraphsTests.splitRoundTripsEveryBundledLicense`. For each `LicenseResource`: `LicenseParagraphs.split(text).joined() == text`, `split(text).count > 1`, and no element is empty. Run it with `-only-testing:SpotterTests/LicenseParagraphsTests`: compile failure.
+- [ ] _(conditional, not needed: every license image rendered)_ **Step 3 (conditional): Write the failing test** `LicenseParagraphsTests.splitRoundTripsEveryBundledLicense`. For each `LicenseResource`: `LicenseParagraphs.split(text).joined() == text`, `split(text).count > 1`, and no element is empty. Run it with `-only-testing:SpotterTests/LicenseParagraphsTests`: compile failure.
 
-- [ ] **Step 4 (conditional): Implement** `split` and render the loaded case as `LazyVStack(alignment: .leading, spacing: 0) { ForEach(Array(paragraphs.enumerated()), id: \.offset) { Text(verbatim: $0.element) } }`, keeping `.textSelection(.enabled)`, `.font(.footnote.monospaced())` and the padding. Selection now works per paragraph; record that.
+- [ ] _(conditional, not needed)_ **Step 4 (conditional): Implement** `split` and render the loaded case as `LazyVStack(alignment: .leading, spacing: 0) { ForEach(Array(paragraphs.enumerated()), id: \.offset) { Text(verbatim: $0.element) } }`, keeping `.textSelection(.enabled)`, `.font(.footnote.monospaced())` and the padding. Selection now works per paragraph; record that.
 
-- [ ] **Step 5 (conditional): Run the test, then recapture Step 1.** Expected: pass; no blank regions.
+- [ ] _(conditional, not needed)_ **Step 5 (conditional): Run the test, then recapture Step 1.** Expected: pass; no blank regions.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add docs/screenshots/phase-6-tranche-2/about
@@ -670,23 +670,23 @@ New here: a typing sequence, and the guarantee that the view's presentation guar
 - Consumes: `Rig.start/settle`, `sleepGate`, `channelGate`, `loads`, `channelScans`, `SearchEngine.teamLimit/gameLimit/channelLimit`, `SearchResultsList.restricting(_:to:)`.
 - Produces: no API change.
 
-- [ ] **Step 1: Write the tests**
+- [x] **Step 1: Write the tests**
   - `typingOverHundredThousandChannelsPublishesAtMostTheCaps`: content = 100 000 channels named `"Arena Sports \(i)"`. Settle each of `["a", "ar", "are", "aren", "arena", "arena sports 7"]` in turn (same revisions). After each: `channels.count <= 50`, `teams.count <= 20`, `games.count <= 30`, and `SearchResultsList.restricting(results, to: [sourceA]).channels.count == results.channels.count`. For the first five, `hasMoreChannels == true`. At the end, `loads == 1` (snapshot reused) and `channelScans == 6`. To prove no intermediate state ever exceeds the caps, also observe `results` with `withObservationTracking` after every publish and assert the caps inside the recorder.
   - `rapidTypingOverHundredThousandChannelsScansOnce`: same content, `sleepGate` closed. Start the six queries back to back, wait until the last has entered the gate (`untilEntered(6)`), then open the gate and await the last task. Expected: `channelScans == 1`, results are those of `"arena sports 7"` (the first is "Arena Sports 7"), `isSearching == false`.
   - `SearchResultsListTests.restrictingNeverGrowsAndKeepsFlags`: 50 channels split across sourceA/sourceB with all `hasMore` flags true. `restricting(to: [A, B])` returns the identical value. `restricting(to: [A])` returns ≤ 50 channels, all from A, with the `hasMore` flags unchanged.
 
-- [ ] **Step 2: Run them.** Run the focused command with `-only-testing:SpotterTests/SearchStoreTests -only-testing:SpotterTests/SearchResultsListTests`. Expected: PASS (characterization). A failure is a correctness bug against the Phase 5 Task 6 decision: fix `SearchStore` without changing any API, and say so in the commit.
+- [x] **Step 2: Run them.** Run the focused command with `-only-testing:SpotterTests/SearchStoreTests -only-testing:SpotterTests/SearchResultsListTests`. Expected: PASS (characterization). A failure is a correctness bug against the Phase 5 Task 6 decision: fix `SearchStore` without changing any API, and say so in the commit.
 
-- [ ] **Step 3: Capture the bounded list.** Run `agent-capture.sh docs/screenshots/phase-6-tranche-2/perf/search-large.png --wait 10 -- -SpotterDemoContent -SpotterPhase5Demo search-large -SpotterInitialTab search`. Then swipe the list up until `idb ui describe-all` contains the footer "Showing the first 50 channels. Refine your search." and save `search-large-footer.png` + `.json`. Expected: the footer is present and the last channel row above it is the 50th result.
+- [x] **Step 3: Capture the bounded list.** Run `agent-capture.sh docs/screenshots/phase-6-tranche-2/perf/search-large.png --wait 10 -- -SpotterDemoContent -SpotterPhase5Demo search-large -SpotterInitialTab search`. Then swipe the list up until `idb ui describe-all` contains the footer "Showing the first 50 channels. Refine your search." and save `search-large-footer.png` + `.json`. Expected: the footer is present and the last channel row above it is the 50th result.
 
-- [ ] **Step 4: Write the scale reasoning** in the commit body (and carry it into the Task 11 record):
+- [x] **Step 4: Write the scale reasoning** in the commit body (and carry it into the Task 11 record):
   - every search section is capped in the core (20/30/50) and the view only filters
   - the snapshot is built once per content revision off-main (`@concurrent`) and polled for cancellation every 256 channels
   - debounce cancels superseded work
   - per-game stream lists are bounded by relevance, not by a cap (`MatchScaleTests` at 100k + 250 games); the eager game-page `VStack` is accepted for realistic per-game counts
   - no timing or frame-rate claim; the owner's 50k-channel / 175k-programme field report stands in for Instruments, which runs only if the owner orders it
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add SpotterTests/SearchResultsListTests.swift docs/screenshots/phase-6-tranche-2/perf
@@ -704,16 +704,16 @@ git commit -am "test(search): 100k typing sequence stays within caps and scans o
 - Consumes: the `app-store-review` skill; `scripts/release-check.sh <fresh dir>` (Release build and checks); `Spotter/Info.plist`; `Spotter/PrivacyInfo.xcprivacy`; the built Release `Spotter.app`.
 - Produces: the findings document.
 
-- [ ] **Step 1: Load the skill** (`app-store-review`) and use its checklist in **audit-only** mode: no App Store Connect, no metadata, no submission, no product change to please review (spec anti-goal).
+- [x] **Step 1: Load the skill** (`app-store-review`) and use its checklist in **audit-only** mode: no App Store Connect, no metadata, no submission, no product change to please review (spec anti-goal).
 
-- [ ] **Step 2: Collect the evidence.**
+- [x] **Step 2: Collect the evidence.**
   - `scripts/release-check.sh "$(mktemp -d)"` gives 9 PASS lines.
   - `plutil -p` of the built app's `Info.plist` covers ATS `NSAppTransportSecurity`, `ITSAppUsesNonExemptEncryption` (present or absent), usage-description keys and background modes.
   - `codesign -d --entitlements :- <app>` (simulator builds may show ad-hoc or no entitlements; record what is shown).
   - The privacy manifest content.
   - `grep` for required-reason APIs (Tranche 1 Task 1 command).
 
-- [ ] **Step 3: Write the document.** One table: Finding | Guideline | Evidence (file:line or command output) | Class (`upload blocker` / `review risk` / `note`) | Disposition (`fixed in <commit>` only for fix-boundary items, otherwise `recorded`). At minimum it assesses:
+- [x] **Step 3: Write the document.** One table: Finding | Guideline | Evidence (file:line or command output) | Class (`upload blocker` / `review risk` / `note`) | Disposition (`fixed in <commit>` only for fix-boundary items, otherwise `recorded`). At minimum it assesses:
   - 5.2.3 and 4.2 (IPTV player with no bundled content)
   - 5.2.1/5.2.2 (ESPN unofficial API, team logos, the ESPN notice in About)
   - the ATS exception for plain HTTP (justification text)
@@ -728,7 +728,7 @@ git commit -am "test(search): 100k typing sequence stays within caps and scans o
 
   End with "No submission work was done."
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add docs/superpowers/verification/2026-11-22-phase-6-tranche-2-store-audit.md
@@ -770,9 +770,9 @@ git commit -m "docs(phase6): app-store-review eligibility audit (audit only)"
       Why this shape: the host class `[A-Za-z0-9.-]+` needs at least one host character right after `//`. So interpolated hosts (`"http://\(host)…"`, `"https://\(server)…"`) and format specifiers (`%@`) produce no match. They are never parsed as hosts, so they cannot false-fail. A port (`example.com:8080`) or path stops the match at the host. The `sed` strips the scheme and a sentence-ending `.` (`"http://example.com:8080."` in copy). `-x` matches whole hosts only, so `evil-github.com` fails. The GitHub disclosure URLs in `AboutCatalog` (AetherEngine, FFmpegBuild, LibDovi, dovi_tool, Anime4K, the skills repos) are all `github.com`; adding a non-GitHub disclosure host later must extend the allowlist in the same commit.
   13. `info-force-unwraps`: prints the count of `!` force unwraps on `URL(string:` and `try!` in production code (INFO only, never FAIL)
 
-- [ ] **Step 1: Write and run `scripts/rules-check.sh`.** Check 12 uses the snippet above verbatim. Expected: 12 `PASS` lines + 1 INFO, exit 0 (the greps were clean at plan time). Any FAIL is a finding for Step 3.
+- [x] **Step 1: Write and run `scripts/rules-check.sh`.** Check 12 uses the snippet above verbatim. Expected: 12 `PASS` lines + 1 INFO, exit 0 (the greps were clean at plan time). Any FAIL is a finding for Step 3.
 
-- [ ] **Step 2: Dispatch the whole-branch reviewer** (`openai/gpt-6-luna#max`, per AGENTS) over `git diff 4b825dc642cb6eb9a060e54bf8d69288fbee4904 HEAD -- Spotter SpotterKit SpotterTests scripts` (the empty-tree base, so the whole tree is in scope), area by area: ESPNClient, IPTVKit, Matching, Playback, Storage, SpotterNetworking, SpotterSearch/Feed/About/Models, app Stores, App/Playback, Features. Its brief:
+- [x] **Step 2: Dispatch the whole-branch reviewer** (`openai/gpt-6-luna#max`, per AGENTS) over `git diff 4b825dc642cb6eb9a060e54bf8d69288fbee4904 HEAD -- Spotter SpotterKit SpotterTests scripts` (the empty-tree base, so the whole tree is in scope), area by area: ESPNClient, IPTVKit, Matching, Playback, Storage, SpotterNetworking, SpotterSearch/Feed/About/Models, app Stores, App/Playback, Features. Its brief:
   - the 7 hard rules
   - secret handling (Keychain only, redaction, `PlaybackLogPrivacy`, no credential URL on disk)
   - data-loss paths (source deletion `pendingDeletions`, preferences save queue, cache sweep)
@@ -783,14 +783,14 @@ git commit -m "docs(phase6): app-store-review eligibility audit (audit only)"
 
   It returns findings with file:line, severity, and a fix-class yes/no with a reason.
 
-- [ ] **Step 3: Triage into the review document.** Columns: Finding | Area | file:line | Severity | Fix-class (fix boundary) | Disposition.
+- [x] **Step 3: Triage into the review document.** Columns: Finding | Area | file:line | Severity | Fix-class (fix boundary) | Disposition.
   - Each fix-class finding gets its own red test → fix → green → `fix(<area>): …` commit with a Decision-log line, before this task's commit.
   - A fix-class finding larger than one task is recorded as "owner decision needed" and not fixed.
   - Everything else is recorded.
 
-- [ ] **Step 4: Re-run** `swift test --package-path SpotterKit` and the full hosted suite (`SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test.sh`) if any fix landed. Expected: exit 0.
+- [x] **Step 4: Re-run** `swift test --package-path SpotterKit` and the full hosted suite (`SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test.sh`) if any fix landed. Expected: exit 0.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add scripts/rules-check.sh docs/superpowers/verification/2026-11-22-phase-6-tranche-2-branch-review.md
@@ -810,11 +810,11 @@ git commit -m "docs(phase6): whole-branch review findings and rules-check script
 - Consumes: everything above, `scripts/test.sh`, `scripts/release-check.sh`, `scripts/rules-check.sh`.
 - Produces: the record the owner accepts.
 
-- [ ] **Step 1: Full runs.** `SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test.sh` gives exit 0. Record the package and hosted totals against the Tranche 1 baseline of **650 / 447** plus this tranche's new tests (package: +4 Task 2 (`KeychainServiceMigrationTests`), +3 Task 3, +1 Task 5; hosted: 3 render self-tests, 3 Task 3, 4 Task 4 (3 `FeedCardLayoutTests` + `TeamLogoAppearanceTests.logoScaleIsCapped`), 5 Task 5, 3 Task 8, plus any conditional or review-fix tests). The package run must list `KeychainServiceMigrationTests` (4) and the unchanged `SecretStoreTests`; record any `-34018` known issue as it appears. The hosted run uses the `com.emeraldpi.spotterTests` host. Then `scripts/release-check.sh "<dir>"` with a fresh `<dir>` (9 PASS), `plutil -extract CFBundleIdentifier raw "<dir>/Build/Products/Release-iphonesimulator/Spotter.app/Info.plist"` (prints `com.emeraldpi.spotter`), and `scripts/rules-check.sh` (12 PASS). Do not install the Release build anywhere.
+- [x] **Step 1: Full runs.** `SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test.sh` gives exit 0. Record the package and hosted totals against the Tranche 1 baseline of **650 / 447** plus this tranche's new tests (package: +4 Task 2 (`KeychainServiceMigrationTests`), +3 Task 3, +1 Task 5; hosted: 3 render self-tests, 3 Task 3, 4 Task 4 (3 `FeedCardLayoutTests` + `TeamLogoAppearanceTests.logoScaleIsCapped`), 5 Task 5, 3 Task 8, plus any conditional or review-fix tests). The package run must list `KeychainServiceMigrationTests` (4) and the unchanged `SecretStoreTests`; record any `-34018` known issue as it appears. The hosted run uses the `com.emeraldpi.spotterTests` host. Then `scripts/release-check.sh "<dir>"` with a fresh `<dir>` (9 PASS), `plutil -extract CFBundleIdentifier raw "<dir>/Build/Products/Release-iphonesimulator/Spotter.app/Info.plist"` (prints `com.emeraldpi.spotter`), and `scripts/rules-check.sh` (12 PASS). Do not install the Release build anywhere.
 
-- [ ] **Step 2: Final renders.** Run `TEST_RUNNER_SPOTTER_EVIDENCE_DIR=…/rendered/final` with the gated harness (16 PNGs) and inspect them. Restore the agent simulator and confirm with `simctl ui … appearance` = dark and `content_size` = large.
+- [x] **Step 2: Final renders.** Run `TEST_RUNNER_SPOTTER_EVIDENCE_DIR=…/rendered/final` with the gated harness (16 PNGs) and inspect them. Restore the agent simulator and confirm with `simctl ui … appearance` = dark and `content_size` = large.
 
-- [ ] **Step 3: Write the record** (Phase 5 / Tranche 1 pattern):
+- [x] **Step 3: Write the record** (Phase 5 / Tranche 1 pattern):
   - a command table (commands, derived data, exit codes, counts)
   - the Release and rules tables
   - a screenshot and render table listing only images actually inspected, with what each shows (appearance pairs, large-text set, landscape set, About, perf, final renders)
@@ -837,7 +837,7 @@ git commit -m "docs(phase6): whole-branch review findings and rules-check script
 
   The tranche is **not Done** until the owner accepts.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add docs/superpowers/verification/2026-11-22-phase-6-tranche-2.md docs/screenshots/phase-6-tranche-2 AGENTS.md
