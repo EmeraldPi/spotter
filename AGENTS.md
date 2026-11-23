@@ -19,7 +19,7 @@ A free, open-source iPhone/iPad app (tvOS later) that lists sports games on **to
 | 3 Matching + Game page | `docs/superpowers/plans/2026-11-19-phase-3-matching-game-page.md` | Done |
 | 4 Playback + Multiview | `docs/superpowers/plans/2026-11-20-phase-4-playback-multiview.md` | Done |
 | 5 Search, Settings, About | `docs/superpowers/plans/2026-11-21-phase-5-search-settings-about.md` | Done 2026-11-22 (owner accepted; verification record `docs/superpowers/verification/2026-11-21-phase-5.md`) |
-| 6 Hardening + release readiness | Tranche 1 `docs/superpowers/plans/2026-11-22-phase-6-tranche-1-correctness.md` — landed, owner acceptance pending (record `docs/superpowers/verification/2026-11-22-phase-6-tranche-1.md`); Tranche 2 `docs/superpowers/plans/2026-11-22-phase-6-tranche-2-ux-audit.md` — landed, owner acceptance pending (record `docs/superpowers/verification/2026-11-22-phase-6-tranche-2.md`) | In progress |
+| 6 Hardening + release readiness | Tranche 1 `docs/superpowers/plans/2026-11-22-phase-6-tranche-1-correctness.md` (record `docs/superpowers/verification/2026-11-22-phase-6-tranche-1.md`); Tranche 2 `docs/superpowers/plans/2026-11-22-phase-6-tranche-2-ux-audit.md` (record `docs/superpowers/verification/2026-11-22-phase-6-tranche-2.md`) | Done 2026-11-23 (owner accepted both tranches) |
 | 7 tvOS | needs its own design pass | — |
 
 Update this table (and the plan checkboxes) as tasks land. Record notable decisions and gotchas in **Decision log** / **Gotchas** below in the same commit that introduces them.
