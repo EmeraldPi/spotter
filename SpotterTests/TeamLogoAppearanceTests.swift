@@ -29,4 +29,11 @@ import Testing
         #expect(TeamLogoView.logoURL(for: Self.competitor(logo: nil, dark: nil), colorScheme: .light) == nil)
         #expect(TeamLogoView.logoURL(for: Self.competitor(logo: nil, dark: nil), colorScheme: .dark) == nil)
     }
+
+    @Test func logoScaleIsCapped() {
+        #expect(TeamLogoView.side(size: 52, scale: 1) == 52)
+        #expect(TeamLogoView.side(size: 72, scale: 1.2) == 72 * 1.2)
+        #expect(TeamLogoView.side(size: 72, scale: 2.35) == 72 * 1.35)
+        #expect(TeamLogoView.side(size: 52, scale: 2.35) == 52 * 1.35)
+    }
 }

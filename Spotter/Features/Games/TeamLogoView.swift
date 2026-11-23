@@ -16,8 +16,15 @@ struct TeamLogoView: View {
             : competitor.logoURL ?? competitor.logoDarkURL
     }
 
+    /// Dynamic Type growth cap: at accessibility sizes uncapped logos would crush the score/time beside them.
+    static let maximumScale: CGFloat = 1.35
+
+    static func side(size: CGFloat, scale: CGFloat) -> CGFloat {
+        size * min(max(scale, 0), maximumScale)
+    }
+
     var body: some View {
-        let side = size * scale
+        let side = Self.side(size: size, scale: scale)
         AsyncImage(url: Self.logoURL(for: competitor, colorScheme: colorScheme)) { phase in
             if let image = phase.image {
                 image.resizable().scaledToFit()

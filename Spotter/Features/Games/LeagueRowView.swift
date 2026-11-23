@@ -4,17 +4,26 @@ import SpotterFeed
 struct LeagueRowView: View {
     let row: LeagueRow
     @Environment(PreferencesStore.self) private var preferencesStore
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var cardWidth = FeedCardLayout.compactBaseWidth
 
     static func accessibilityLabel(leagueName: String, gameCount: Int) -> String {
         "\(leagueName), \(gameCount) \(gameCount == 1 ? "game" : "games")"
+    }
+
+    /// At accessibility sizes the league and count stack, so neither word breaks across lines.
+    private var titleLayout: AnyLayout {
+        typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 4))
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             NavigationLink(value: GameRoute.league(id: row.id)) {
                 HStack(spacing: 4) {
-                    Text("\(row.league.abbreviation) · ").bold()
-                    Text("^[\(row.games.count) game](inflect: true)")
+                    titleLayout {
+                        Text(typeSize.isAccessibilitySize ? row.league.abbreviation : "\(row.league.abbreviation) · ").bold()
+                        Text("^[\(row.games.count) game](inflect: true)")
+                    }
                     Image(systemName: "chevron.right")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(.secondary)
@@ -40,7 +49,9 @@ struct LeagueRowView: View {
                 LazyHStack(spacing: 12) {
                     ForEach(row.games) { game in
                         CompactGameCard(game: game)
-                            .frame(width: 220)
+                            .containerRelativeFrame(.horizontal) { length, _ in
+                                FeedCardLayout.width(scaled: cardWidth, available: length)
+                            }
                     }
                 }
             }

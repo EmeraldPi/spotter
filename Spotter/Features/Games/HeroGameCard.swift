@@ -5,14 +5,16 @@ struct HeroGameCard: View {
     let game: Game
     let isFavorite: Bool
 
+    @ScaledMetric(relativeTo: .body) private var scaledWidth = FeedCardLayout.heroBaseWidth
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(MatchStore.self) private var matchStore
     @Environment(SourcesStore.self) private var sourcesStore
 
     var body: some View {
         NavigationLink(value: GameRoute.game(id: game.id)) {
             VStack(spacing: 14) {
-                HStack {
-                    HStack(spacing: 4) {
+                headerLayout {
+                    metaLayout {
                         Text(metaText)
                         StreamCountLabel(game: game, style: .hero)
                     }
@@ -42,7 +44,9 @@ struct HeroGameCard: View {
                 }
             }
             .padding(16)
-            .frame(width: 320)
+            .containerRelativeFrame(.horizontal) { length, _ in
+                FeedCardLayout.width(scaled: scaledWidth, available: length)
+            }
             .background(TeamColor.gradient(for: game), in: .rect(cornerRadius: 22))
             .foregroundStyle(.white)
             // The gradient is always dark: logos and fallback badges inside it use the dark appearance.
@@ -52,6 +56,15 @@ struct HeroGameCard: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(game.accessibilitySummary + (isFavorite ? ", favorite team" : "") + streamsSuffix)
         .gameContextMenu(for: game)
+    }
+
+    /// At accessibility sizes the meta line stacks instead of breaking words one character per line.
+    private var headerLayout: AnyLayout {
+        typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout())
+    }
+
+    private var metaLayout: AnyLayout {
+        typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 4))
     }
 
     private var streamsSuffix: String {

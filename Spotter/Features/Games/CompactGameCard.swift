@@ -4,6 +4,7 @@ import SpotterModels
 struct CompactGameCard: View {
     let game: Game
 
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(MatchStore.self) private var matchStore
     @Environment(SourcesStore.self) private var sourcesStore
 
@@ -24,7 +25,7 @@ struct CompactGameCard: View {
                     }
                 }
                 .font(.caption)
-                .lineLimit(1)
+                .lineLimit(FeedCardLayout.footerLineLimit(for: typeSize))
             }
             .padding(12)
             .background(.fill.tertiary, in: .rect(cornerRadius: 16))

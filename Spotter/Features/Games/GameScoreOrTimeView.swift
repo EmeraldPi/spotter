@@ -12,7 +12,7 @@ struct GameScoreOrTimeView: View {
             Text("\(game.away.scoreText) – \(game.home.scoreText)")
                 .font(scoreFont.weight(.bold))
                 .monospacedDigit()
-                .minimumScaleFactor(0.6)
+                .minimumScaleFactor(0.4)
                 .lineLimit(1)
                 .accessibilityLabel(game.accessibilitySummary)
         } else {
