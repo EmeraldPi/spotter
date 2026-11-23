@@ -6,11 +6,16 @@ cd "$(dirname "$0")/.."
 # Dedicated agent simulator only; override explicitly, never infer `booted` or a name.
 DESTINATION="${SPOTTER_TEST_DESTINATION:-platform=iOS Simulator,id=0F9489BB-B851-4084-BD4B-AD441DFB84C5}"
 OWNER_SIM="E4622C39-E9F0-40EE-A185-74893B668F50"
+AGENT_SIM="0F9489BB-B851-4084-BD4B-AD441DFB84C5"
+# Allowlist: only the agent simulator, matched by exact (uppercase) UDID. Names, `booted`, other UDIDs are refused.
 case "$DESTINATION" in
-  *"$OWNER_SIM"*|*414A8906-*|*booted*)
-    echo "error: refusing to run tests on an owner simulator or 'booted'; use the agent simulator." >&2
+  *"id=$AGENT_SIM"*) ;;
+  *)
+    echo "error: refusing destination '$DESTINATION'; only id=$AGENT_SIM (the agent simulator) is allowed." >&2
     exit 2 ;;
 esac
+# Guard check hook for manual verification: stop after the guard.
+if [ "${SPOTTER_TEST_GUARD_ONLY:-}" = "1" ]; then echo "guard ok"; exit 0; fi
 DERIVED="${SPOTTER_DERIVED_DATA:-$(mktemp -d "${TMPDIR:-/tmp}/spotter-derived.XXXXXX")}"
 
 if [ -f SpotterKit/Package.swift ]; then
