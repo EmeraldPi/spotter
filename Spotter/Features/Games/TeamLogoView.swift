@@ -29,15 +29,7 @@ struct TeamLogoView: View {
             if let image = phase.image {
                 image.resizable().scaledToFit()
             } else {
-                // Adaptive: legible on light list rows and (inside a scoped dark environment) on gradient cards.
-                Text(competitor.abbreviation.prefix(3))
-                    .font(.caption2.weight(.bold))
-                    .minimumScaleFactor(0.5)
-                    .lineLimit(1)
-                    .foregroundStyle(.primary)
-                    .padding(2)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(.fill.tertiary, in: .circle)
+                TeamFallbackBadge(abbreviation: competitor.abbreviation)
             }
         }
         .frame(width: side, height: side)

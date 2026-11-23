@@ -97,7 +97,7 @@ struct MultiviewView: View {
                 for: .tabBar
             )
             // Readable chrome over active video; the empty state inherits the global appearance.
-            .toolbarColorScheme(session.tiles.isEmpty ? nil : .dark, for: .navigationBar, .tabBar)
+            .toolbarColorScheme(MultiviewChromePolicy.forcesDarkChrome(hasTiles: !session.tiles.isEmpty) ? .dark : nil, for: .navigationBar, .tabBar)
             .animation(reduceMotion ? nil : .smooth, value: showsChrome)
             .onChange(of: showsChrome) { _, shows in
                 // Show-time catch-up: a hidden-state rotation/resize may not change the inset again once shown.

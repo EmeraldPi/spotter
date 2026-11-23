@@ -7,6 +7,7 @@ struct SearchTeamRow: View {
     let result: TeamSearchResult
 
     @Environment(PreferencesStore.self) private var preferencesStore
+    @ScaledMetric(relativeTo: .body) private var badgeSide: CGFloat = 32
 
     var body: some View {
         let isFavorite = preferencesStore.preferences.isFavorite(result.team.key)
@@ -38,13 +39,8 @@ struct SearchTeamRow: View {
                 if let competitor = nextGame.flatMap({ [$0.away, $0.home].first { $0.key == result.team.key } }) {
                     TeamLogoView(competitor: competitor, size: 32)
                 } else {
-                    Text(result.team.abbreviation.prefix(3))
-                        .font(.caption.weight(.bold))
-                        .minimumScaleFactor(0.5)
-                        .lineLimit(1)
-                        .foregroundStyle(.primary)
-                        .frame(width: 32, height: 32)
-                        .background(.fill.tertiary, in: .circle)
+                    TeamFallbackBadge(abbreviation: result.team.abbreviation)
+                        .frame(width: badgeSide, height: badgeSide)
                 }
             }
             .accessibilityHidden(true)
