@@ -55,7 +55,7 @@ Why now: Phases 1–6 are done and owner-accepted. The architecture was held tvO
 | Rejected | Universal target with `#if os(tvOS)` branches | Threads TV conditionals through every phone-optimized screen (glass tab bar, idiom checks, sheets, swipe actions, drag reorder). Every TV fix risks the accepted iOS app; review burden on every later iOS change. |
 | Rejected | Shared-UI package refactor first | Large churn with no payoff: phone screens are touch-first (carousels tuned for swipe, drag reorder, tap/long-press) and the TV versions differ in navigation structure, so most screens get written fresh regardless. Revisit only if a second TV-era refactor earns it. |
 
-Owner decisions already taken in brainstorming: full port (not lean-back), Multiview audio is **click-to-select** (arrowing only highlights; clicking moves sound — §6.4), Phase 7 plans are drafted by Opus and reviewed by GPT Astra (model IDs to be supplied at plan time; unresolvable on this machine).
+Owner decisions already taken in brainstorming: full port (not lean-back), Multiview audio is **click-to-select** (arrowing only highlights; clicking moves sound — §6.4), Phase 7 plans are drafted by Opus (`anthropic/opus`) and reviewed by GPT Astra (`openai/gpt-6.2-astra`), TV builds stay **agent-sim-only** (no owner-TV mirror; revisited only if the owner says so), and the owner Apple TV is available for **non-gating** smoke testing (owner validated four concurrent real streams on iPhone 2026-11-23).
 
 ## 5. Architecture
 
@@ -112,6 +112,7 @@ SpotterKit/               unchanged (already tvOS-ready; no new targets expected
 
 1. `AetherPlayerSurface` on tvOS — package declares the platform, surface behavior unverified. Mitigation: 7B starts with a spike that loads one live stream on the agent TV sim; if the surface needs engine-side work, Phase 7 stops and the owner is told (no app-layer thrash first).
 2. `idb` TV automation may not exist — then focus navigation can't be scripted and acceptance leans on scripted screenshots + owner pass. Recorded fallback, not a blocker.
+3. Four concurrent real decodes on Apple TV hardware — the owner's iPhone validated 4 real streams (2026-11-23), but tvOS thermal/CPU headroom is unproven. Mitigation: non-gating hardware smoke slice on the owner's Apple TV (agent-sim-only stays the install rule); if 4-up strains the box, the plan falls back to fewer tiles rather than relitigating the design.
 3. Focus-edge cases (carousel wrap, sheet focus trap in the replacement chooser, Menu-button dismissal paths) — the 7E audit owns these; the owner's VoiceOver/focus pass is the gate, as on iOS.
 
 ## 11. Left to the plan / builder
