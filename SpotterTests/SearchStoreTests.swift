@@ -520,6 +520,73 @@ struct SearchStoreTests {
         #expect(names(rig.store.results) == ["Lakers HD"])
         #expect(rig.store.isSearching == false)
     }
+
+    // MARK: 100k typing (Phase 6 Tranche 2 Task 8)
+
+    @Test func typingOverHundredThousandChannelsPublishesAtMostTheCaps() async {
+        let rig = Rig()
+        let sources = [content((0..<100_000).map { "Arena Sports \($0)" })]
+        let recorder = CapRecorder(store: rig.store)
+        recorder.arm()
+        let queries = ["a", "ar", "are", "aren", "arena", "arena sports 7"]
+        for (index, query) in queries.enumerated() {
+            await rig.settle(query, sources: sources)
+            await Task.yield()
+            let results = rig.store.results
+            #expect(results.channels.count <= SearchEngine.channelLimit)
+            #expect(results.teams.count <= SearchEngine.teamLimit)
+            #expect(results.games.count <= SearchEngine.gameLimit)
+            #expect(SearchResultsList.restricting(results, to: [sourceA]).channels.count == results.channels.count)
+            if index < 5 { #expect(results.hasMoreChannels) }
+        }
+        #expect(await rig.loads.value == 1)
+        #expect(await rig.channelScans.value == 6)
+        #expect(recorder.publishes > 0)
+        #expect(recorder.violations == 0)
+    }
+
+    @Test func rapidTypingOverHundredThousandChannelsScansOnce() async {
+        let rig = Rig()
+        let sources = [content((0..<100_000).map { "Arena Sports \($0)" })]
+        let queries = ["a", "ar", "are", "aren", "arena", "arena sports 7"]
+        var last: Task<Void, Never>?
+        for query in queries { last = rig.start(query, sources: sources) }
+        await rig.sleepGate.untilEntered(6)
+        await rig.sleepGate.open()
+        await last?.value
+        #expect(await rig.channelScans.value == 1)
+        #expect(await rig.loads.value == 1)
+        #expect(names(rig.store.results).first == "Arena Sports 7")
+        #expect(rig.store.results.channels.count <= SearchEngine.channelLimit)
+        #expect(rig.store.isSearching == false)
+    }
+}
+
+/// Re-arming observer of `SearchStore.results`; reads the published value after each change and counts cap breaches.
+@MainActor
+private final class CapRecorder {
+    let store: SearchStore
+    private(set) var publishes = 0
+    private(set) var violations = 0
+
+    init(store: SearchStore) { self.store = store }
+
+    func arm() {
+        withObservationTracking { _ = store.results } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                let results = self.store.results
+                self.publishes += 1
+                if results.channels.count > SearchEngine.channelLimit
+                    || results.teams.count > SearchEngine.teamLimit
+                    || results.games.count > SearchEngine.gameLimit
+                {
+                    self.violations += 1
+                }
+                self.arm()
+            }
+        }
+    }
 }
 
 extension Rig {
