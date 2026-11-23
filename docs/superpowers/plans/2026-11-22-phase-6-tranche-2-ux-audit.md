@@ -195,6 +195,7 @@ Why (owner-ordered, release readiness): the app ships as `com.emeraldpi.spotter`
 
 Owner decisions (pinned, verbatim):
 - App bundle ID `com.emeraldpi.spotter`; test host `com.emeraldpi.spotterTests`; Keychain service default `com.emeraldpi.spotter.secrets`.
+- **[SUPERSEDED by owner decision, final fix wave: the Keychain migration (everything below about `migratingFrom`, `legacyService`, `KeychainServiceMigrationTests`) was removed; only the `com.emeraldpi.spotter.secrets` default remains.]**
 - Existing installs: a one-time Keychain migration (read old-service items, write them to the new service, then delete the old-service items). The fresh app container (`sources.json`, preferences, caches) is **accepted and recorded, not migrated**: owners re-add sources.
 
 No other product behavior changes. Historical plans keep the old ID (history is not rewritten). The existing `io.github.emeraldpi.Spotter.tests.<uuid>` strings in `SecretStoreTests` stay (test-only, arbitrary). The GitHub source URL in `AboutCatalog` is unrelated and stays.

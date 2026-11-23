@@ -22,6 +22,10 @@ import SpotterModels
         #expect(try await store.sourceSecrets(id) == nil)
     }
 
+    @Test func defaultServiceIsTheReleaseIdentifier() {
+        #expect(KeychainSecretStore.defaultService == "com.emeraldpi.spotter.secrets")
+    }
+
     private static func deleteService(_ service: String) {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,

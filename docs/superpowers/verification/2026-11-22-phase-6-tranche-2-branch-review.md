@@ -17,3 +17,5 @@ Base: empty tree `4b825dc…`, HEAD `719155c`. Reviewer: `openai/gpt-6-luna#max`
 | Legacy plaintext `guide.json` removed only when that source's cache is read; disabled sources never read it | Storage | `SourceLibrary.swift:137-143`, `SourcesStore.swift:366-389` | P2 conditional | No: probably unreachable after the bundle-ID change (fresh container) | Recorded |
 
 No hard-rule, concurrency, Swift Testing hygiene or Decision-log contradiction findings were raised.
+
+**Follow-up (final fix wave):** the Keychain legacy-migration concern (cross-service copy/delete in `KeychainSecretStore`) is **resolved by removal**: the owner removed the migration entirely, keeping only the `com.emeraldpi.spotter.secrets` default.
