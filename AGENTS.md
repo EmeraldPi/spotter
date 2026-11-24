@@ -61,6 +61,12 @@ xcodebuild -project Spotter.xcodeproj -scheme Spotter \
 scripts/test.sh
 ```
 
+```bash
+# tvOS (agent Apple TV simulator 8D12AB7B-… only; never mirrors). Fails on zero/skipped/failed executions.
+SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test-tv.sh
+scripts/release-check.sh "$(mktemp -d)"   # 9 iOS + 6 tv-* PASS lines
+```
+
 Toolchain: Xcode 27.2, Swift 6.4, Swift 6 language mode, strict concurrency. Deployment target iOS 26.0.
 
 ## Code conventions
@@ -159,6 +165,9 @@ Relevant skills for this project: `swiftui-patterns`, `swiftui-liquid-glass`, `s
 - 2026-11-22 — Phase 6 T2 Task 10 (whole-branch review): `scripts/rules-check.sh` encodes 12 mechanical AGENTS checks (12 PASS + 1 INFO). Reviewer `openai/gpt-6-luna#max` found five P2s (record `docs/superpowers/verification/2026-11-22-phase-6-tranche-2-branch-review.md`); only the `scripts/test.sh` destination guard was fix-class (now an allowlist: the destination must contain `id=0F9489BB-B851-4084-BD4B-AD441DFB84C5`, exact case; anything else — owner UDIDs in any case, `name=`, `booted` — exits 2 before any work). XMLTV temp plaintext, add/update rollback recoverability and channel-logo decoded-memory are recorded as owner decisions; the legacy-`guide.json`-on-disabled-source item is recorded as probably unreachable after the bundle-ID change.
 
 ## Gotchas
+
+- **TV scripts (Phase 7 Task 2):** `scripts/test-tv.sh` targets only the agent Apple TV `8D12AB7B-BBAA-418F-BE22-3F2A0879688C` (destination must equal the canonical string exactly); it never mirrors (TV builds are agent-sim-only). `scripts/test.sh` stays iOS-only. `release-check.sh` prints 9 iOS + 6 `tv-*` PASS lines and has a no-build probe hook (`SPOTTER_RELEASE_CHECK_PROBE="demo-strings <app> <binary>"`). `rules-check.sh` allowlists shared-file `#if os()` seams (`SHARED_OS_BRANCHES`) and keeps `SpotterApp`/`SpotterTVApp` wiring tokens aligned. `test-tv.sh` fails on zero executed tests, any skip, or a missing required suite (xcresult `get test-results tests`; `get test-results summary` has no `--format`, JSON is default; use a fresh `-resultBundlePath` per invocation).
+- **iOS gate environment (Phase 7 baseline):** `scripts/test.sh` exits 149 when the owner iPhone simulator `E4622C39-…` is Shutdown (its in-place mirror cannot install into a shut-down device); tests themselves still pass. Agents don't boot owner simulators; compare test counts, not just the exit status, in that state.
 
 - **ESPN requests** (researched live 2026-11-17; full report summarized here):
   - Header endpoint `https://site.web.api.espn.com/apis/v2/scoreboard/header?sport=<s>[&league=<l>]&dates=<yyyyMMdd>[-<yyyyMMdd>]&limit=500` is **one league per call**. `sport=all`, comma lists and repeated `league=` don't work (repeats silently use only the first).

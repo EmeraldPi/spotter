@@ -2,7 +2,7 @@
 # Mechanical AGENTS.md rules check. Exits 0 only if every check prints PASS.
 cd "$(dirname "$0")/.." || exit 2
 fail=0
-DIRS=(Spotter SpotterKit/Sources)
+DIRS=(Spotter SpotterTV SpotterKit/Sources)
 
 # check <name> <extended-regex> [-i] [dirs...]
 check() {
@@ -28,12 +28,60 @@ smb=$(grep -n 'AetherEngineSMB' Spotter.xcodeproj/project.pbxproj SpotterKit/Pac
 [ -z "$smb" ] && echo "PASS engine-product" || { echo "FAIL engine-product"; echo "$smb"; fail=1; }
 
 bad=$(grep -rhoE --include='*.swift' --exclude-dir='Preview Content' \
-        'https?://[A-Za-z0-9.-]+' Spotter SpotterKit/Sources \
+        'https?://[A-Za-z0-9.-]+' Spotter SpotterTV SpotterKit/Sources \
       | sed -E 's#^https?://##; s#\.$##' | sort -u \
       | grep -vxE 'site\.api\.espn\.com|site\.web\.api\.espn\.com|github\.com|example\.com|old\.example\.com|([A-Za-z0-9-]+\.)*invalid' || true)
 [ -z "$bad" ] && echo "PASS hosts" || { echo "FAIL hosts: $bad"; fail=1; }
 
-n=$(grep -rnE --include='*.swift' --exclude-dir='Preview Content' 'URL\(string:[^)]*\)!|try!' Spotter SpotterKit/Sources | wc -l | tr -d ' ')
+# --- Phase 7 (tvOS) checks -------------------------------------------------
+# Shared-file platform branches are seam-sized and allowlisted here (Tasks 4 and 6 add entries).
+SHARED_OS_BRANCHES=()
+
+kit=$(grep -rlE --include='*.swift' '#if !?os\(' SpotterKit/Sources | sort || true)
+want_kit=$'SpotterKit/Sources/Storage/EncryptedFileStore.swift\nSpotterKit/Sources/Storage/KeychainSecretStore.swift'
+[ "$kit" = "$want_kit" ] && echo "PASS kit-os-branches" || { echo "FAIL kit-os-branches"; echo "$kit"; fail=1; }
+
+shared=$(grep -rlE --include='*.swift' '#if !?os\(' Spotter SpotterTests 2>/dev/null | sort || true)
+extra=""
+for f in $shared; do
+  ok=0
+  for a in ${SHARED_OS_BRANCHES[@]+"${SHARED_OS_BRANCHES[@]}"}; do [ "$f" = "$a" ] && ok=1; done
+  [ "$ok" = 1 ] || extra="$extra $f"
+done
+[ -z "$extra" ] && echo "PASS shared-os-branches" || { echo "FAIL shared-os-branches:$extra"; fail=1; }
+
+idiom=$(grep -rln --include='*.swift' 'userInterfaceIdiom' Spotter SpotterTV | sort || true)
+[ "$idiom" = "Spotter/App/RootTabView.swift" ] && echo "PASS tv-no-idiom" || { echo "FAIL tv-no-idiom"; echo "$idiom"; fail=1; }
+
+missing=""
+for t in 'KeychainSecretStore()' 'LiveSourceLoading()' 'PlaybackRuntime.live()' \
+  'MatchingDriver(isEnabled: !isDemo)' 'PlaybackDriver(isEnabled: !isDemo)' \
+  '.preferredColorScheme(preferencesStore.preferences.appearance.colorScheme)' \
+  'refreshIntervalsDidChange(in: phase)' 'handleScenePhase(phase)' \
+  'DemoContentArgument.isUnitTestHost' '.environment(\.channelLogoCache, channelLogoCache)'; do
+  for f in Spotter/App/SpotterApp.swift SpotterTV/App/SpotterTVApp.swift; do
+    grep -qF -- "$t" "$f" || missing="$missing [$f: $t]"
+  done
+done
+[ -z "$missing" ] && echo "PASS tv-app-wiring" || { echo "FAIL tv-app-wiring:$missing"; fail=1; }
+
+# Every shared-membership entry in the pbxproj exists on disk.
+gone=$(python3 -I - <<'PY'
+import os, re
+pb = open("Spotter.xcodeproj/project.pbxproj").read()
+def entries(title):
+    m = re.search(r'/\* Exceptions for "%s \*/ = \{.*?membershipExceptions = \((.*?)\);' % re.escape(title), pb, re.S)
+    return [] if not m else [x.strip().rstrip(",").strip('"') for x in m.group(1).split("\n") if x.strip()]
+for title, root in (('Spotter" folder in "SpotterTV" target', "Spotter"), ('SpotterTests" folder in "SpotterTVTests" target', "SpotterTests")):
+    es = entries(title)
+    if not es: print("no entries for", title)
+    for e in es:
+        if not os.path.exists(os.path.join(root, e)): print("missing", root + "/" + e)
+PY
+)
+[ -z "$gone" ] && echo "PASS tv-manifest-exists" || { echo "FAIL tv-manifest-exists"; echo "$gone"; fail=1; }
+
+n=$(grep -rnE --include='*.swift' --exclude-dir='Preview Content' 'URL\(string:[^)]*\)!|try!' Spotter SpotterTV SpotterKit/Sources | wc -l | tr -d ' ')
 echo "INFO info-force-unwraps: $n (URL(string:)! and try! in production code)"
 
 exit $fail

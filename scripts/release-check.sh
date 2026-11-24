@@ -8,47 +8,16 @@ ROOT="$PWD"
 
 AGENT_UDID="0F9489BB-B851-4084-BD4B-AD441DFB84C5"
 D="${1:-$(mktemp -d "${TMPDIR:-/tmp}/spotter-release.XXXXXX")}"
+TV_UDID="8D12AB7B-BBAA-418F-BE22-3F2A0879688C"
 APP="$D/Build/Products/Release-iphonesimulator/Spotter.app"
+TVAPP="$D/Build/Products/Release-appletvsimulator/SpotterTV.app"
 FAILED=0
 
 pass() { echo "PASS $1"; }
 fail() { echo "FAIL $1${2:+ ($2)}"; FAILED=1; }
 
-xcodebuild -project Spotter.xcodeproj -scheme Spotter -configuration Release \
-  -destination "platform=iOS Simulator,id=$AGENT_UDID" -derivedDataPath "$D" build >"$D/release-build.log" 2>&1 \
-  || { echo "Release build failed; see $D/release-build.log"; tail -30 "$D/release-build.log"; exit 1; }
 
-# 1. fixtures
-if [ -z "$(find "$APP" \( -name header-nba.json -o -name header-soccer-discovery.json \))" ]; then
-  pass fixtures
-else
-  fail fixtures
-fi
-
-# 2. manifests
-if plutil -lint "$APP/PrivacyInfo.xcprivacy" >/dev/null 2>&1 \
-  && [ -f "$APP/AetherEngine_AetherEngine.bundle/PrivacyInfo.xcprivacy" ]; then
-  pass manifests
-else
-  fail manifests
-fi
-
-# 3. demo-strings
-DEMO_PATTERN='SpotterDemoContent|SpotterUnitTestHost|SpotterInitialTab|SpotterInitialDay|SpotterOpenGame|SpotterOpenSourceEditor|SpotterInitialStreamKind|SpotterPhase5Demo|SpotterPlaybackDemo|SpotterMultiviewDemo|SpotterProgressDemo|SpotterChromeRevealDemo|Phase5PreviewData|GhostGuardPreview'
-if [ -z "$(find "$APP" -name '*.debug.dylib')" ] \
-  && ! strings -a "$APP/Spotter" | grep -E "$DEMO_PATTERN" >/dev/null; then
-  pass demo-strings
-else
-  fail demo-strings
-fi
-UNCOVERED=""
-while IFS= read -r flag; do
-  name="${flag//\"/}"; name="${name#-}"
-  if ! echo "$name" | grep -E "^($DEMO_PATTERN)$" >/dev/null; then UNCOVERED="$UNCOVERED $name"; fi
-done < <(grep -rhoE '"-Spotter[A-Za-z0-9]+"' Spotter | sort -u)
-if [ -z "$UNCOVERED" ]; then pass demo-strings-list; else fail demo-strings-list "uncovered:$UNCOVERED"; fi
-
-# 4. ffmpeg-set
+DEMO_PATTERN='SpotterDemoContent|SpotterUnitTestHost|SpotterInitialTab|SpotterInitialDay|SpotterOpenGame|SpotterOpenSourceEditor|SpotterInitialStreamKind|SpotterPhase5Demo|SpotterPlaybackDemo|SpotterMultiviewDemo|SpotterProgressDemo|SpotterChromeRevealDemo|Phase5PreviewData|GhostGuardPreview|SpotterSurfaceSpike|SpotterSurfaceSpikeTiles|TVSurfaceSpike'
 EXPECTED_FW="AetherLibavcodec.framework
 AetherLibavfilter.framework
 AetherLibavformat.framework
@@ -58,17 +27,72 @@ AetherLibswresample.framework
 AetherLibswscale.framework
 AetherLibzimg.framework
 AetherLibzvbi.framework"
-if [ "$(ls "$APP/Frameworks" | sort)" = "$EXPECTED_FW" ]; then pass ffmpeg-set; else fail ffmpeg-set; fi
+LIC_SRC="SpotterKit/Sources/SpotterAbout/Resources/Licenses"
 
-# 5. licenses
-LIC="$APP/SpotterKit_SpotterAbout.bundle"
-SRC="SpotterKit/Sources/SpotterAbout/Resources/Licenses"
-LIC_OK=1
-[ "$(find "$LIC" -name '*.txt' | wc -l | tr -d ' ')" = "9" ] || LIC_OK=0
-while IFS= read -r f; do
-  cmp -s "$f" "$SRC/$(basename "$f")" || LIC_OK=0
-done < <(find "$LIC" -name '*.txt')
-if [ "$LIC_OK" = 1 ]; then pass licenses; else fail licenses; fi
+# Each check_* takes the built app (and binary name) and prints PASS/FAIL under <prefix><name>; returns 0 on PASS.
+check_fixtures() { # <app> <label>
+  if [ -z "$(find "$1" \( -name header-nba.json -o -name header-soccer-discovery.json \))" ]; then pass "$2"; else fail "$2"; fi
+}
+check_manifests() {
+  if plutil -lint "$1/PrivacyInfo.xcprivacy" >/dev/null 2>&1 \
+    && [ -f "$1/AetherEngine_AetherEngine.bundle/PrivacyInfo.xcprivacy" ]; then pass "$2"; else fail "$2"; fi
+}
+check_demo_strings() { # <app> <binary> <label>
+  if [ -z "$(find "$1" -name '*.debug.dylib')" ] \
+    && ! strings -a "$1/$2" | grep -E "$DEMO_PATTERN" >/dev/null; then pass "$3"; else fail "$3"; fi
+}
+check_ffmpeg() {
+  if [ "$(ls "$1/Frameworks" | sort)" = "$EXPECTED_FW" ]; then pass "$2"; else fail "$2"; fi
+}
+check_licenses() {
+  local lic="$1/SpotterKit_SpotterAbout.bundle" ok=1 f
+  [ "$(find "$lic" -name '*.txt' | wc -l | tr -d ' ')" = "9" ] || ok=0
+  while IFS= read -r f; do
+    cmp -s "$f" "$LIC_SRC/$(basename "$f")" || ok=0
+  done < <(find "$lic" -name '*.txt')
+  if [ "$ok" = 1 ]; then pass "$2"; else fail "$2"; fi
+}
+check_tv_plist() {
+  local plist="$1/Info.plist" ok=1
+  [ "$(plutil -extract CFBundleIdentifier raw "$plist" 2>/dev/null)" = "com.emeraldpi.spotter" ] || ok=0
+  [ "$(plutil -extract UIDeviceFamily json -o - "$plist" 2>/dev/null)" = "[3]" ] || ok=0
+  [ "$(plutil -extract MinimumOSVersion raw "$plist" 2>/dev/null)" = "26.0" ] || ok=0
+  [ "$(plutil -extract NSAppTransportSecurity.NSAllowsArbitraryLoads raw "$plist" 2>/dev/null)" = "true" ] || ok=0
+  [ "$(plutil -extract CFBundleDisplayName raw "$plist" 2>/dev/null)" = "Spotter" ] || ok=0
+  [ "$(plutil -extract UIUserInterfaceStyle raw "$plist" 2>/dev/null)" = "Automatic" ] || ok=0
+  if [ "$ok" = 1 ]; then pass "$2"; else fail "$2"; fi
+}
+
+# Probe hook for negative tests (no build): SPOTTER_RELEASE_CHECK_PROBE="demo-strings <app> <binary>"
+if [ -n "${SPOTTER_RELEASE_CHECK_PROBE:-}" ]; then
+  read -r kind probe_app probe_bin <<<"$SPOTTER_RELEASE_CHECK_PROBE"
+  case "$kind" in
+    demo-strings) check_demo_strings "$probe_app" "$probe_bin" "probe-demo-strings" ;;
+    *) echo "unknown probe '$kind'" >&2; exit 2 ;;
+  esac
+  exit "$FAILED"
+fi
+
+xcodebuild -project Spotter.xcodeproj -scheme Spotter -configuration Release \
+  -destination "platform=iOS Simulator,id=$AGENT_UDID" -derivedDataPath "$D" build >"$D/release-build.log" 2>&1 \
+  || { echo "Release build failed; see $D/release-build.log"; tail -30 "$D/release-build.log"; exit 1; }
+
+
+xcodebuild -project Spotter.xcodeproj -scheme SpotterTV -configuration Release \
+  -destination "platform=tvOS Simulator,id=$TV_UDID" -derivedDataPath "$D" build >"$D/release-build-tv.log" 2>&1 \
+  || { echo "tvOS Release build failed; see $D/release-build-tv.log"; tail -30 "$D/release-build-tv.log"; exit 1; }
+
+check_fixtures "$APP" fixtures
+check_manifests "$APP" manifests
+check_demo_strings "$APP" Spotter demo-strings
+UNCOVERED=""
+while IFS= read -r flag; do
+  name="${flag//\"/}"; name="${name#-}"
+  if ! echo "$name" | grep -E "^($DEMO_PATTERN)$" >/dev/null; then UNCOVERED="$UNCOVERED $name"; fi
+done < <(grep -rhoE '"-Spotter[A-Za-z0-9]+"' Spotter SpotterTV | sort -u)
+if [ -z "$UNCOVERED" ]; then pass demo-strings-list; else fail demo-strings-list "uncovered:$UNCOVERED"; fi
+check_ffmpeg "$APP" ffmpeg-set
+check_licenses "$APP" licenses
 
 # 6. lockfiles
 if python3 -I - SpotterKit/Package.resolved Spotter.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved <<'PY'
@@ -133,5 +157,12 @@ if xcrun swiftc -D DEBUG -o "$T/check-debug" "$T/main.swift" "${PARSER_FILES[@]/
 fi
 if [ "$SANITY_OK" = 1 ]; then pass no-debug-parsers-sanity; else fail no-debug-parsers-sanity; fi
 rm -rf "$T"
+
+check_fixtures "$TVAPP" tv-fixtures
+check_manifests "$TVAPP" tv-manifests
+check_demo_strings "$TVAPP" SpotterTV tv-demo-strings
+check_ffmpeg "$TVAPP" tv-ffmpeg-set
+check_licenses "$TVAPP" tv-licenses
+check_tv_plist "$TVAPP" tv-plist
 
 exit "$FAILED"

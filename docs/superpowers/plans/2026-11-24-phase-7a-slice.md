@@ -258,7 +258,7 @@ Decision-log line: the parent's Task 1 line, verbatim, plus: "First committed ca
   - expected **17 PASS + 1 INFO**.
 
 **Steps**
-- [ ] **1. Guard proof.** Record the 4 exit codes for the commit body:
+- [x] **1. Guard proof.** Record the 4 exit codes for the commit body:
 
   | Input | Expected |
   |---|---|
@@ -268,11 +268,11 @@ Decision-log line: the parent's Task 1 line, verbatim, plus: "First committed ca
   | `…id=0F9489BB-B851-4084-BD4B-AD441DFB84C5` | exit 2 |
   | *Extra:* `"$TV_DEST,arch=arm64"` | exit 2 (exact match, no substring) |
 
-- [ ] **2. Run** `SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test-tv.sh` → exit 0, `tv-unit: passed=15 failed=0 skipped=0`.
-- [ ] **3. release-check red → green.**
+- [x] **2. Run** `SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test-tv.sh` → exit 0, `tv-unit: passed=15 failed=0 skipped=0`.
+- [x] **3. release-check red → green.**
   - Red: `SPOTTER_RELEASE_CHECK_PROBE="demo-strings <Debug SpotterTV.app from step 2> SpotterTV"` → `FAIL`, exit 1 (Debug contains `SpotterDemoContent`, and/or a `*.debug.dylib` exists). Proves the check can fail.
   - Green: `scripts/release-check.sh "$(mktemp -d)"` → 15 `PASS`, exit 0.
-- [ ] **4. rules-check red → green (D4).**
+- [x] **4. rules-check red → green (D4).**
   - Red, on a disposable copy:
 
     ```bash
@@ -285,7 +285,7 @@ Decision-log line: the parent's Task 1 line, verbatim, plus: "First committed ca
     Expected: `FAIL shared-os-branches` naming `Spotter/App/AppTab.swift`, non-zero exit.
   - Second red, on the copy: delete `KeychainSecretStore()` from the copy's `SpotterTV/App/SpotterTVApp.swift` → `FAIL tv-app-wiring`.
   - Green: live `scripts/rules-check.sh` → 17 PASS + 1 INFO, exit 0. `git status` shows only the intended script edits.
-- [ ] **5. Boundary, then commit:**
+- [x] **5. Boundary, then commit:**
 
 ```bash
 git add scripts/test-tv.sh scripts/release-check.sh scripts/rules-check.sh AGENTS.md
