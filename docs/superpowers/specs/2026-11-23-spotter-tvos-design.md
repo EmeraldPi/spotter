@@ -55,7 +55,7 @@ Why now: Phases 1–6 are done and owner-accepted. The architecture was held tvO
 | Rejected | Universal target with `#if os(tvOS)` branches | Threads TV conditionals through every phone-optimized screen (glass tab bar, idiom checks, sheets, swipe actions, drag reorder). Every TV fix risks the accepted iOS app; review burden on every later iOS change. |
 | Rejected | Shared-UI package refactor first | Large churn with no payoff: phone screens are touch-first (carousels tuned for swipe, drag reorder, tap/long-press) and the TV versions differ in navigation structure, so most screens get written fresh regardless. Revisit only if a second TV-era refactor earns it. |
 
-Owner decisions already taken in brainstorming: full port (not lean-back), Multiview audio is **click-to-select** (arrowing only highlights; clicking moves sound — §6.4), Phase 7 plans are drafted by Opus (`claude-agent/opus`) and reviewed by GPT Astra (`openai/gpt-6-astra`), TV builds stay **agent-sim-only** (no owner-TV mirror; revisited only if the owner says so), and the owner Apple TV is available for **non-gating** smoke testing (owner validated four concurrent real streams on iPhone 2026-11-23).
+Owner decisions already taken in brainstorming: full port (not lean-back), Multiview audio is **click-to-select** (arrowing only highlights; clicking moves sound — §6.4), Phase 7 plans are drafted by Opus (`claude-agent/opus`) and reviewed by GPT Astra (`openai/gpt-6.2-astra`), TV builds stay **agent-sim-only** (no owner-TV mirror; revisited only if the owner says so), and the owner Apple TV is available for **non-gating** smoke testing (owner validated four concurrent real streams on iPhone 2026-11-23).
 
 ## 5. Architecture
 
