@@ -459,7 +459,7 @@ Decision-log line: the parent's template filled in, plus "Playback/Multiview DEB
 - No `.refreshable`, no `DayPicker`, no `@ScaledMetric` widths, no `.buttonStyle(.plain)` anywhere in `SpotterTV/`. Grep check in Step 4.
 
 **Steps**
-- [ ] **1. Write the tests.**
+- [x] **1. Write the tests.**
   - `TVDemoFixtureTests` (hosted):
     - `liveDemoGameIDIsStable`: `PreviewData.liveGame.id == "401910007"` *(parent, verbatim)*;
     - `tomorrowDemoGameIsStable` (D11): `PreviewData.games[8]` has a start date in tomorrow (`Calendar.current.isDateInTomorrow`), its id equals the literal the coder reads from the fixture now (record it), and `shortName` contains `TVUI.tomorrowGameFragment`'s literal (team abbreviation). Also no game at index < 8 is tomorrow.
@@ -474,12 +474,12 @@ Decision-log line: the parent's template filled in, plus "Playback/Multiview DEB
     - `testLongPressOnACardOffersFavoriteItems`: as in the parent (`press(.select, forDuration: 1.5)`; a `"★ Favorite "` button appears; `press(.menu)` dismisses it, so that button no longer exists and the card has focus again).
     - `testCardOpensTheGamePage`: as in the parent.
     - Each test attaches its focused-state screenshot.
-- [ ] **2. Red:**
+- [x] **2. Red:**
   - UI `-only-testing:SpotterTVUITests/TVGamesUITests` → **4 failures**: the placeholder has no `Tomorrow` button and no cards. Record the first failing assertion of each.
   - `TVLeagueRowTests` → compile red (`TVLeagueRow` not in scope).
   - `TVDemoFixtureTests` is a **characterization** test and passes already (`PreviewData` is shared). If `liveDemoGameIDIsStable` fails, put the real id in both literals and record it.
-- [ ] **3. Implement** the views and the membership. `plutil -lint`.
-- [ ] **4. Green and VERIFY gates.**
+- [x] **3. Implement** the views and the membership. `plutil -lint`.
+- [x] **4. Green and VERIFY gates.**
   - Unit: **13 functions / 21 executions** (17 + `TVDemoFixtureTests` 2 + `TVLeagueRowTests` 2). The parent says 18; the +3 are D11/D12, and the parent's 18 already included `liveDemoGameIDIsStable`.
   - UI: `TVShellUITests` 2 + `TVGamesUITests` 4 = **6 tests**.
   - §4.2 TV set (72), §4.3 iOS set.
@@ -487,13 +487,13 @@ Decision-log line: the parent's template filled in, plus "Playback/Multiview DEB
   - **focusSection branch** *(parent)*: if `press(.down)` doesn't land on the next row's first card, add `.focusSection()` on each `LazyHStack` too, rerun, and record which arrangement passed.
   - **contextMenu branch** *(parent)*: if no menu appears on a `.card` button, keep the menus (they serve VoiceOver), add `Button("Hide League", systemImage: "eye.slash")` to `TVLeagueGamesView`'s header, retarget the test to the fallback buttons, and record it.
   - **FilterChipRow focus VERIFY (slice addition):** if a focused chip's lift is clipped by the shared row's horizontal `ScrollView` (seen in the capture), add `.scrollClipDisabled()` at the TV call site only (not in the shared file). If that isn't enough, write a `TVFilterChipRow` counterpart and drop `FilterChipRow.swift` from `…0104`. Record it.
-- [ ] **5. Captures** (`--tv`, `-SpotterDemoContent`; read each and write down what it shows and whether a focus highlight is visible):
+- [x] **5. Captures** (`--tv`, `-SpotterDemoContent`; read each and write down what it shows and whether a focus highlight is visible):
   - `docs/screenshots/phase-7/7a/games-today.png`;
   - `games-tomorrow.png` (`-SpotterInitialDay tomorrow`);
   - `game-header.png` (`-SpotterOpenGame 401910007`);
   - export the `TVGamesUITests` attachments into `docs/screenshots/phase-7/7a/ui/`.
-- [ ] **6. Slice gate:** §5 below.
-- [ ] **7. Commit:**
+- [x] **6. Slice gate:** §5 below.
+- [x] **7. Commit:**
 
 ```bash
 git add SpotterTV SpotterTVTests SpotterTVUITests Spotter.xcodeproj docs/screenshots/phase-7/7a AGENTS.md
@@ -506,15 +506,15 @@ Decision-log line: the parent's template filled in, plus "`FeedCardLayout` share
 
 ## 5. Slice 7A exit gate (before handing to the implementation reviewer)
 
-- [ ] `scripts/release-check.sh "$(mktemp -d)"` → **15 PASS**, exit 0.
-- [ ] `SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test-tv.sh` → exit 0: unit 13/21, UI 6, 0 skipped (or Task 3 branch B recorded: UI = BLOCKED, named owner checks listed, **not** reported green).
-- [ ] `SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test.sh` → exit 0, package `BASE_PKG`, hosted `BASE_HOSTED`.
-- [ ] `scripts/rules-check.sh` → 17 PASS + 1 INFO.
-- [ ] `swift test --package-path SpotterKit` totals = `BASE_PKG`; `git diff --stat phase-7-tvos -- SpotterKit` empty.
-- [ ] §4.4 boundary: allowlist only, no untracked files. Shared-file diffs = the 3 `#if os(tvOS)` seams.
-- [ ] Agent TV sim restored (appearance dark). No owner simulator or device touched other than `test.sh`'s existing in-place iPhone mirror.
-- [ ] `AGENTS.md` Status row 7: "In progress (7A done <date>, awaiting implementation review; 7B next)". Decision log and Gotchas from Tasks 1–5 present.
-- [ ] Handoff note to the orchestrator: test counts, the D-decisions taken, VERIFY branch outcomes (search tab, appearance, focusSection, contextMenu, chip clipping, Task 3 probe), and any BLOCKED item.
+- [x] `scripts/release-check.sh "$(mktemp -d)"` → **15 PASS**, exit 0.
+- [x] `SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test-tv.sh` → exit 0: unit 13/21, UI 6, 0 skipped (or Task 3 branch B recorded: UI = BLOCKED, named owner checks listed, **not** reported green).
+- [ ] `SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test.sh` → exit 0, package `BASE_PKG`, hosted `BASE_HOSTED`. **Not exit 0 in this environment:** package 657 / hosted 467 (64 suites) are equal to the Task 0 baseline and `TEST SUCCEEDED`, but the script exits 149 because its in-place owner-iPhone mirror cannot install into the Shutdown owner simulator (same at baseline). Reported, not claimed green.
+- [x] `scripts/rules-check.sh` → 17 PASS + 1 INFO.
+- [x] `swift test --package-path SpotterKit` totals = `BASE_PKG`; `git diff --stat phase-7-tvos -- SpotterKit` empty.
+- [ ] §4.4 boundary: allowlist only, no untracked files. Shared-file diffs = the 3 `#if os(tvOS)` seams. (checked after the commit)
+- [x] Agent TV sim restored (appearance dark). No owner simulator or device touched other than `test.sh`'s existing in-place iPhone mirror.
+- [x] `AGENTS.md` Status row 7: "In progress (7A done <date>, awaiting implementation review; 7B next)". Decision log and Gotchas from Tasks 1–5 present.
+- [x] Handoff note to the orchestrator: test counts, the D-decisions taken, VERIFY branch outcomes (search tab, appearance, focusSection, contextMenu, chip clipping, Task 3 probe), and any BLOCKED item.
 
 ---
 

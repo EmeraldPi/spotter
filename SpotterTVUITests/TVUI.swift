@@ -3,6 +3,10 @@ import XCTest
 /// Shared helpers for the remote-driven UI tests. Every wait is bounded; nothing loops unboundedly.
 @MainActor enum TVUI {
     static let liveGameID = "401910007"   // pinned by TVDemoFixtureTests (Task 5)
+    /// The first tomorrow game of the demo slate and the part of its card summary that is tomorrow-only
+    /// (competitor short names); both are pinned by `TVDemoFixtureTests.tomorrowDemoGameIsStable`.
+    static let tomorrowGameID = "401861196"
+    static let tomorrowGameFragment = "Romania"
 
     /// Launches SpotterTV with "-SpotterDemoContent" prepended to `arguments`.
     static func launch(_ arguments: [String]) -> XCUIApplication {
@@ -29,6 +33,49 @@ import XCTest
         }
         XCTAssertEqual(query.count, 1, "expected exactly one focused element, found \(query.count)")
         return query.element(boundBy: 0)
+    }
+
+    /// Moves focus with bounded presses until `isTarget` holds for the focused element. Each group is
+    /// `(button, maxPresses)`, tried in order. Returns the focused element on success, nil when the budget is spent.
+    static func focus(
+        in app: XCUIApplication, groups: [(XCUIRemote.Button, Int)], where isTarget: (XCUIElement) -> Bool
+    ) -> XCUIElement? {
+        var element = focused(in: app)
+        if isTarget(element) { return element }
+        for (button, budget) in groups {
+            for _ in 0..<budget {
+                press(button)
+                element = focused(in: app)
+                if isTarget(element) { return element }
+            }
+        }
+        return nil
+    }
+
+    /// A value copy of the focused element. `XCUIElement` queries re-resolve lazily, so compare snapshots, not elements.
+    struct FocusSnapshot: Equatable {
+        let identifier: String
+        let label: String
+        let frame: CGRect
+    }
+
+    static func snapshot(in app: XCUIApplication) -> FocusSnapshot {
+        let element = focused(in: app)
+        return FocusSnapshot(identifier: element.identifier, label: element.label, frame: element.frame)
+    }
+
+    /// Moves focus one bounded press at a time: `next` maps the focused element to the next button, or nil when
+    /// the target is reached. Returns the focused element on success, nil when `maxSteps` presses were not enough.
+    static func navigate(
+        in app: XCUIApplication, maxSteps: Int = 8, next: (XCUIElement) -> XCUIRemote.Button?
+    ) -> XCUIElement? {
+        for _ in 0..<maxSteps {
+            let element = focused(in: app)
+            guard let button = next(element) else { return element }
+            press(button)
+        }
+        let element = focused(in: app)
+        return next(element) == nil ? element : nil
     }
 
     /// Attaches a screenshot named `<test>-<step>` that is kept in the result bundle.

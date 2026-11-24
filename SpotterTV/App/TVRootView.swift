@@ -9,7 +9,7 @@ struct TVRootView: View {
     var body: some View {
         TabView(selection: $selection) {
             Tab("Games", systemImage: "sportscourt", value: AppTab.games) {
-                TVPendingTabView(title: "Games")
+                TVGamesView()
             }
             Tab("Multiview", systemImage: "rectangle.split.2x2", value: AppTab.multiview) {
                 TVPendingTabView(title: "Multiview")
