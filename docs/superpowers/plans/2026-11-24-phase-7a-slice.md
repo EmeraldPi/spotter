@@ -511,7 +511,7 @@ Decision-log line: the parent's template filled in, plus "`FeedCardLayout` share
 - [ ] `SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test.sh` → exit 0, package `BASE_PKG`, hosted `BASE_HOSTED`. **Not exit 0 in this environment:** package 657 / hosted 467 (64 suites) are equal to the Task 0 baseline and `TEST SUCCEEDED`, but the script exits 149 because its in-place owner-iPhone mirror cannot install into the Shutdown owner simulator (same at baseline). Reported, not claimed green.
 - [x] `scripts/rules-check.sh` → 17 PASS + 1 INFO.
 - [x] `swift test --package-path SpotterKit` totals = `BASE_PKG`; `git diff --stat phase-7-tvos -- SpotterKit` empty.
-- [ ] §4.4 boundary: allowlist only, no untracked files. Shared-file diffs = the 3 `#if os(tvOS)` seams. (checked after the commit)
+- [x] §4.4 boundary: allowlist only, no untracked files. Shared-file diffs = the 3 `#if os(tvOS)` seams. (checked after the last commit: clean tree, SpotterKit diff empty)
 - [x] Agent TV sim restored (appearance dark). No owner simulator or device touched other than `test.sh`'s existing in-place iPhone mirror.
 - [x] `AGENTS.md` Status row 7: "In progress (7A done <date>, awaiting implementation review; 7B next)". Decision log and Gotchas from Tasks 1–5 present.
 - [x] Handoff note to the orchestrator: test counts, the D-decisions taken, VERIFY branch outcomes (search tab, appearance, focusSection, contextMenu, chip clipping, Task 3 probe), and any BLOCKED item.
