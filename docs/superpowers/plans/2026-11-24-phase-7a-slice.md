@@ -160,7 +160,7 @@ For every shared-file diff, inspect it by eye: only the seam lines named in its 
 
 ## Task 0: Baseline (no commit)
 
-- [ ] `SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test.sh`. Record the package total (`swift test` "N tests") and the hosted executed count (xcresult or log) as `BASE_PKG`/`BASE_HOSTED`. Also record `scripts/rules-check.sh` (12 PASS + INFO n) and `scripts/release-check.sh "$(mktemp -d)"` (9 PASS). If anything fails, **stop and report**: 7A doesn't start on a red baseline.
+- [x] `SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test.sh`. Record the package total (`swift test` "N tests") and the hosted executed count (xcresult or log) as `BASE_PKG`/`BASE_HOSTED`. Also record `scripts/rules-check.sh` (12 PASS + INFO n) and `scripts/release-check.sh "$(mktemp -d)"` (9 PASS). If anything fails, **stop and report**: 7A doesn't start on a red baseline.
 
 ---
 
@@ -197,31 +197,31 @@ For every shared-file diff, inspect it by eye: only the seam lines named in its 
 - `struct TVPendingTabView: View { let title: String }` renders `ContentUnavailableView(title, systemImage: "tv", description: Text("Coming in this phase."))`. It is temporary (deleted in Task 14).
 
 **Steps**
-- [ ] **1. Write the tests.** `SpotterTVTests/TVBundleTests.swift` holds the parent's five functions, verbatim (`allowsPlainHTTPForUserSources`, `identityIsTheAppleTVApp`, `linkedEngineIsThePinnedDisclosure`, `everyBundledLicenseLoads` ×9 args, `debugHostBundlesThePreviewFixtures`); `@Suite struct TVBundleTests`, `import Testing`, `import SpotterAbout`, `@testable import SpotterTV`.
-- [ ] **2. Scaffolding gate (not a behavior test).** The TV unit command with `-only-testing:SpotterTVTests/TVBundleTests` fails with `does not contain a scheme named "SpotterTV"`.
-- [ ] **3. Pass 1 (D2):**
+- [x] **1. Write the tests.** `SpotterTVTests/TVBundleTests.swift` holds the parent's five functions, verbatim (`allowsPlainHTTPForUserSources`, `identityIsTheAppleTVApp`, `linkedEngineIsThePinnedDisclosure`, `everyBundledLicenseLoads` ×9 args, `debugHostBundlesThePreviewFixtures`); `@Suite struct TVBundleTests`, `import Testing`, `import SpotterAbout`, `@testable import SpotterTV`.
+- [x] **2. Scaffolding gate (not a behavior test).** The TV unit command with `-only-testing:SpotterTVTests/TVBundleTests` fails with `does not contain a scheme named "SpotterTV"`.
+- [x] **3. Pass 1 (D2):**
   - add the targets, scheme, `…0104`/`…0133` membership, `SpotterTVApp`, `TVRootView` and `TVPendingTabView`, with **no** `INFOPLIST_FILE` and no `…0103`;
   - `plutil -lint Spotter.xcodeproj/project.pbxproj` → `OK`;
   - run `TVBundleTests`. **Behavioral red:** exactly 1 failure, `allowsPlainHTTPForUserSources` at `#require` (ATS dictionary nil), with 12 passing. That is 5 functions, 13 executions (4 + 9).
   - If anything else fails, fix that first. The red must be the ATS one alone.
-- [ ] **4. Pass 2:** add `SpotterTV/Info.plist` (`cmp Spotter/Info.plist SpotterTV/Info.plist` silent), `INFOPLIST_FILE = SpotterTV/Info.plist` and `…0103`. Rerun → **green: 13/13**.
-- [ ] **5. Project and membership verification:**
+- [x] **4. Pass 2:** add `SpotterTV/Info.plist` (`cmp Spotter/Info.plist SpotterTV/Info.plist` silent), `INFOPLIST_FILE = SpotterTV/Info.plist` and `…0103`. Rerun → **green: 13/13**.
+- [x] **5. Project and membership verification:**
   - `xcodebuild -list` shows targets `Spotter`, `SpotterTests`, `SpotterTV`, `SpotterTVTests` and schemes `Spotter`, `SpotterTV`.
   - `xcodebuild -project Spotter.xcodeproj -scheme SpotterTV -destination "$TV_DEST" -derivedDataPath "$D" build` → `** BUILD SUCCEEDED **`.
   - §4.2 set check: the `diff` is empty (53 files), `RootTabView.swift`/`SpotterApp.swift` are absent, and the Debug app contains `header-nba.json`, `header-soccer-discovery.json` and `PrivacyInfo.xcprivacy`.
   - Release build into a second `$D2`: both JSON fixtures are absent from `Release-appletvsimulator/SpotterTV.app`, and `PrivacyInfo.xcprivacy` is present.
   - §4.3 iOS set check passes.
   - **STOP:** if the shared files are missing from `$TVL`, Xcode is treating `…0104` as an exclusion. Report BLOCKED with the pbxproj block. Do **not** add `Spotter` to `SpotterTV`'s synchronized groups.
-- [ ] **6. Full TV unit run:** `-only-testing:SpotterTVTests` → **7 functions / 15 executions pass, 0 failed, 0 skipped** (`TVBundleTests` 5/13 + `PrivacyManifestTests` 2/2), confirmed from xcresult.
-- [ ] **7. Launch smoke (D3, no committed evidence):**
+- [x] **6. Full TV unit run:** `-only-testing:SpotterTVTests` → **7 functions / 15 executions pass, 0 failed, 0 skipped** (`TVBundleTests` 5/13 + `PrivacyManifestTests` 2/2), confirmed from xcresult.
+- [x] **7. Launch smoke (D3, no committed evidence):**
   - `xcrun simctl boot 8D12AB7B-… || true`;
   - check that `plutil -extract CFBundleIdentifier raw` on the Debug app's Info.plist prints `com.emeraldpi.spotter`, and `DTPlatformName` prints `appletvsimulator`;
   - `simctl install 8D12AB7B-… <Debug SpotterTV.app>`, then `simctl launch 8D12AB7B-… com.emeraldpi.spotter -SpotterDemoContent`, which prints a PID;
   - after ≥ 5 s, `simctl io 8D12AB7B-… screenshot <scratchpad>/t1-smoke.png`;
   - read the image and note whether it shows the top tab bar with five tabs and the placeholder. Not committed.
-- [ ] **8. iOS non-regression:** `scripts/test.sh` exits 0. Package = `BASE_PKG`, hosted = `BASE_HOSTED`.
-- [ ] **9. `scripts/rules-check.sh`** → 12 PASS + INFO (it doesn't scan `SpotterTV` yet; Task 2 changes that).
-- [ ] **10. Boundary (§4.4), then commit:**
+- [x] **8. iOS non-regression:** `scripts/test.sh` exits 0. Package = `BASE_PKG`, hosted = `BASE_HOSTED`.
+- [x] **9. `scripts/rules-check.sh`** → 12 PASS + INFO (it doesn't scan `SpotterTV` yet; Task 2 changes that).
+- [x] **10. Boundary (§4.4), then commit:**
 
 ```bash
 git add Spotter.xcodeproj SpotterTV SpotterTVTests AGENTS.md

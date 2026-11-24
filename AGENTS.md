@@ -39,6 +39,8 @@ Update this table (and the plan checkboxes) as tasks land. Record notable decisi
 ```
 Spotter.xcodeproj         iOS app project (file-system-synchronized groups — add files on disk, not in pbxproj)
 Spotter/                  iOS/iPadOS SwiftUI app target
+SpotterTV/                tvOS SwiftUI app target (Phase 7); shares Spotter/ files by exception-set membership
+SpotterTVTests/           hosted tvOS unit tests (Swift Testing); SpotterTVUITests/ added in Task 3 (XCUITest)
 SpotterKit/               local Swift package: SpotterModels, ESPNClient, IPTVKit, Matching, Storage, Playback
 SpotterKit/Tests/         Swift Testing suites + Fixtures/ (recorded ESPN JSON, M3U, Xtream JSON, XMLTV)
 docs/superpowers/         specs/ and plans/
@@ -93,6 +95,7 @@ Relevant skills for this project: `swiftui-patterns`, `swiftui-liquid-glass`, `s
 
 ## Decision log
 
+- 2026-11-24 — Phase 7 Task 1: `SpotterTV` (tvOS 26.0, bundle `com.emeraldpi.spotter` pending owner confirmation, display name Spotter, `UIUserInterfaceStyle = Automatic`, ATS partial plist `SpotterTV/Info.plist`, no asset catalog) and the hosted `SpotterTVTests` (`com.emeraldpi.spotterTVTests`, `-SpotterDemoContent -SpotterUnitTestHost`) were added by hand to the pbxproj (IDs `5A00000000000000000001xx`). Shared files join through the exception set `…0104` ('Exceptions for "Spotter" folder in "SpotterTV" target'): additive membership for a target that doesn't own the folder (verified with the SwiftFileList: inventory → exception list → compiled set, 53 `.swift` + 3 resources). `SpotterTVApp` mirrors `SpotterApp`'s wiring. `PrivacyInfo.xcprivacy` is shared, not copied. First committed capture deferred to Task 3 (`agent-capture.sh --tv`); Task 1 is a launch smoke only. Slice addition: `SpotterTV` Release sets `ARCHS[sdk=appletvsimulator*] = arm64` because the pinned LibDovi static library has no x86_64 tvOS-simulator slice (a multi-arch Release simulator build failed at link without it).
 - 2026-11-24 — Phase 7 execution (owner choice): slices 7A–7E stay as written in `docs/superpowers/plans/2026-11-24-phase-7-tvos.md` and run strictly sequential. Each slice: planner `claude-agent/opus` → plan reviewer `openai/gpt-6.2-astra` → coder `claude-agent/sonnet` → implementation reviewer `openai/gpt-6-luna#max`. Each slice works in its own worktree off `phase-7-tvos` and merges back into `phase-7-tvos` only (never `main` until 7E + owner acceptance). Recorded in Agent workflow per owner question.
 - 2026-11-23 — Phase 7 tvOS is a **full port** (owner choice): new `SpotterTV` target (tvOS 26.0) + `SpotterTV/` sources, reusing `SpotterKit` unchanged and the app-layer stores via target membership. Rejected: universal target with `#if os(tvOS)` branches (risks the accepted iOS app), shared-UI package refactor first (no payoff — TV screens are written fresh anyway).
 - 2026-11-23 — TV Multiview audio is **click-to-select** (owner choice, option B): focus only highlights (teams/score overlay), clicking a tile moves sound there. The Phase 4 stable-primary/volume-only model is unchanged; only the driving gesture differs.
