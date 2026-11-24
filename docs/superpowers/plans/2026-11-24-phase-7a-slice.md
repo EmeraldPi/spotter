@@ -331,14 +331,14 @@ Gotcha line: parent's verbatim, plus "`test-tv.sh` fails on zero executed tests 
   - iOS behavior without `--tv` is byte-for-byte unchanged in its effect (the diff touches only the new branch and option parsing).
 
 **Steps**
-- [ ] **1. Probe (record only).**
+- [x] **1. Probe (record only).**
   - Install and launch through a temporary direct path: same validations as D6, launch args `-SpotterDemoContent -SpotterInitialTab games`.
   - With the app **running**, run `idb ui describe-all --udid 8D12AB7B-… --json > <scratchpad>/probe.json`. Record the exit code, whether an `Application` element with a frame exists, and whether five tab buttons are listed. (Today, with no app running, it exits 1.)
   - `idb ui key --udid 8D12AB7B-… 79`, with scratchpad screenshots before and after. Record whether the PNGs differ (`cmp`) **and**, by reading them, whether Multiview shows focus.
   - `xcrun simctl ui 8D12AB7B-… appearance light; xcrun simctl ui 8D12AB7B-… appearance`. Record whether it reads back `light`, then restore `dark`.
   - Set `TV_DESCRIBE`/`TV_APPEARANCE` from the results.
-- [ ] **2. Scaffolding gate:** the TV UI command fails with no scheme `SpotterTVUI`.
-- [ ] **3. Add the target, scheme and `TVUI`**, plus `TVShellUITests.testRemoteMovesFocusAcrossTabs` *(parent, verbatim)*:
+- [x] **2. Scaffolding gate:** the TV UI command fails with no scheme `SpotterTVUI`.
+- [x] **3. Add the target, scheme and `TVUI`**, plus `TVShellUITests.testRemoteMovesFocusAcrossTabs` *(parent, verbatim)*:
   - launch `["-SpotterInitialTab","games"]`;
   - wait ≤ 10 s for `app.tabBars.buttons["Games"]`;
   - assert that the focused label is `Games`;
@@ -346,18 +346,18 @@ Gotcha line: parent's verbatim, plus "`test-tv.sh` fails on zero executed tests 
   - assert that the focused label is `Multiview`;
   - attach before/after screenshots.
   - `plutil -lint`, then the §4.3 iOS set check.
-- [ ] **4. Run it.** Expected **1 test passed, 0 skipped** (xcresult). This is a **characterization** test of the system tab bar: there is no product code to turn it red, and the review accepts that if it's labeled so.
+- [x] **4. Run it.** Expected **1 test passed, 0 skipped** (xcresult). This is a **characterization** test of the system tab bar: there is no product code to turn it red, and the review accepts that if it's labeled so.
   - **VERIFY branch A:** focus starts in content, not on the tab bar. Assert on the label after a bounded `press(.up)` instead and record it.
   - **VERIFY branch B:** the runner cannot launch or drive the headless agent TV. Record **BLOCKED** with the log excerpt. Every later `SpotterTVUITests` step in 7A (Tasks 4 and 5) becomes a named owner check carried to Task 18's record, and the hosted suites still run. Don't try other tools. Exception, carried for 7B: the Task 6 surface gate keeps its `simctl` second runner and stays mandatory. Not 7A's job; record it in the handoff.
-- [ ] **5. `--tv` capture proof.**
+- [x] **5. `--tv` capture proof.**
   - `SPOTTER_APP="$D/Build/Products/Debug-appletvsimulator/SpotterTV.app" scripts/agent-capture.sh docs/screenshots/phase-7/automation/games-placeholder.png --tv -- -SpotterDemoContent` → exit 0. Record the `sips` size. Read the image: tab bar plus placeholder.
   - Negative cases (no device state changes; check with `simctl listapps` that nothing was reinstalled for an exit-2 case):
     - iOS `Spotter.app` with `--tv` → exit 2;
     - a copy of `SpotterTV.app` renamed `SpotterTV.app` whose plist `DTPlatformName` was rewritten to `iphonesimulator` (in the scratchpad) → exit 2;
     - `--tv --content-size large` → exit 2;
     - `--tv --describe x.json` with `TV_DESCRIBE=0` → exit 2.
-- [ ] **6. UI step in `test-tv.sh`.** After the unit step, run `test -scheme SpotterTVUI … -only-testing:SpotterTVUITests -resultBundlePath "$DERIVED/tv-ui.xcresult"` (summary line `tv-ui: …`, zero executed = fail) unless `SPOTTER_TV_SKIP_UI=1`, which prints `tv-ui: SKIPPED (not green)`. Run the full script → exit 0, unit 15, UI 1.
-- [ ] **7. Boundary, then commit:**
+- [x] **6. UI step in `test-tv.sh`.** After the unit step, run `test -scheme SpotterTVUI … -only-testing:SpotterTVUITests -resultBundlePath "$DERIVED/tv-ui.xcresult"` (summary line `tv-ui: …`, zero executed = fail) unless `SPOTTER_TV_SKIP_UI=1`, which prints `tv-ui: SKIPPED (not green)`. Run the full script → exit 0, unit 15, UI 1.
+- [x] **7. Boundary, then commit:**
 
 ```bash
 git add Spotter.xcodeproj SpotterTVUITests scripts/agent-capture.sh scripts/test-tv.sh docs/screenshots/phase-7/automation AGENTS.md

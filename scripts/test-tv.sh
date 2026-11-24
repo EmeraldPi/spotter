@@ -73,3 +73,9 @@ run_scheme() {
 }
 
 run_scheme SpotterTV "${SPOTTER_TV_ONLY_TESTING:-SpotterTVTests}" tv-unit TVBundleTests PrivacyManifestTests
+
+if [ "${SPOTTER_TV_SKIP_UI:-}" = "1" ]; then
+  echo "tv-ui: SKIPPED (not green)"
+else
+  run_scheme SpotterTVUI "${SPOTTER_TV_UI_ONLY_TESTING:-SpotterTVUITests}" tv-ui TVShellUITests
+fi
