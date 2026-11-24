@@ -20,7 +20,7 @@ A free, open-source iPhone/iPad app (tvOS later) that lists sports games on **to
 | 4 Playback + Multiview | `docs/superpowers/plans/2026-11-20-phase-4-playback-multiview.md` | Done |
 | 5 Search, Settings, About | `docs/superpowers/plans/2026-11-21-phase-5-search-settings-about.md` | Done 2026-11-22 (owner accepted; verification record `docs/superpowers/verification/2026-11-21-phase-5.md`) |
 | 6 Hardening + release readiness | Tranche 1 `docs/superpowers/plans/2026-11-22-phase-6-tranche-1-correctness.md` (record `docs/superpowers/verification/2026-11-22-phase-6-tranche-1.md`); Tranche 2 `docs/superpowers/plans/2026-11-22-phase-6-tranche-2-ux-audit.md` (record `docs/superpowers/verification/2026-11-22-phase-6-tranche-2.md`) | Done 2026-11-23 (owner accepted both tranches) |
-| 7 tvOS | design `docs/superpowers/specs/2026-11-23-spotter-tvos-design.md` (approved 2026-11-23) | Plan in progress (worktree `phase-7-tvos`; slices 7A–7E; planner `claude-agent/opus`, reviewer `openai/gpt-6.2-astra`) |
+| 7 tvOS | design `docs/superpowers/specs/2026-11-23-spotter-tvos-design.md` (approved 2026-11-23); plan `docs/superpowers/plans/2026-11-24-phase-7-tvos.md` (approved 2026-11-24) | In progress (branch `phase-7-tvos`; slices 7A–7E strictly sequential; planner `claude-agent/opus`, plan reviewer `openai/gpt-6.2-astra`) |
 
 Update this table (and the plan checkboxes) as tasks land. Record notable decisions and gotchas in **Decision log** / **Gotchas** below in the same commit that introduces them.
 
@@ -76,6 +76,7 @@ Follow the repo-level Swift/SwiftUI guide (Senior iOS Engineer rules: `@Observab
 - New feature/behavior → `brainstorming` → spec → `writing-plans` → `subagent-driven-development`.
 - Bugs → `systematic-debugging`. Before claiming done → `verification-before-completion`.
 - Each phase gets its own plan file, written at the start of that phase from what earlier phases actually produced.
+- Phase 7 execution (owner-ordered 2026-11-24): each slice 7A–7E runs planner (`claude-agent/opus`) → plan reviewer (`openai/gpt-6.2-astra`) → coding subagent (`claude-agent/sonnet`) → implementation reviewer (`openai/gpt-6-luna#max`), strictly sequential. Each slice gets its own worktree branched off `phase-7-tvos` (e.g. `.worktrees/phase-7a`), merging back into `phase-7-tvos` only — never into `main` until 7E lands and the owner accepts.
 
 **Model assignments**
 | Role | Model |
@@ -92,6 +93,7 @@ Relevant skills for this project: `swiftui-patterns`, `swiftui-liquid-glass`, `s
 
 ## Decision log
 
+- 2026-11-24 — Phase 7 execution (owner choice): slices 7A–7E stay as written in `docs/superpowers/plans/2026-11-24-phase-7-tvos.md` and run strictly sequential. Each slice: planner `claude-agent/opus` → plan reviewer `openai/gpt-6.2-astra` → coder `claude-agent/sonnet` → implementation reviewer `openai/gpt-6-luna#max`. Each slice works in its own worktree off `phase-7-tvos` and merges back into `phase-7-tvos` only (never `main` until 7E + owner acceptance). Recorded in Agent workflow per owner question.
 - 2026-11-23 — Phase 7 tvOS is a **full port** (owner choice): new `SpotterTV` target (tvOS 26.0) + `SpotterTV/` sources, reusing `SpotterKit` unchanged and the app-layer stores via target membership. Rejected: universal target with `#if os(tvOS)` branches (risks the accepted iOS app), shared-UI package refactor first (no payoff — TV screens are written fresh anyway).
 - 2026-11-23 — TV Multiview audio is **click-to-select** (owner choice, option B): focus only highlights (teams/score overlay), clicking a tile moves sound there. The Phase 4 stable-primary/volume-only model is unchanged; only the driving gesture differs.
 - 2026-11-23 — Phase 7 model assignments (owner-ordered; IDs resolved against the model catalog 2026-11-24): planner **`claude-agent/opus`**, reviewer **`openai/gpt-6.2-astra`**, superseding the standing `openai/gpt-6.2-sol#max` / `opencode-go/gemini-4-argon` pair for Phase 7 only.
