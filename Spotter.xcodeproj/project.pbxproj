@@ -116,6 +116,7 @@
 				Features/Diagnostics/ScheduleDiagnosticLog.swift,
 				Features/Diagnostics/ScheduleDiagnosticLogEntry.swift,
 				"Features/Games/Game+Display.swift",
+				Features/Player/SourceRefusalPresentation.swift,
 				Features/Search/SearchRoute.swift,
 				Features/Settings/SettingsRoute.swift,
 				Features/Sources/SourceEditorRoute.swift,
@@ -143,6 +144,9 @@
 		5A0000000000000000000133 /* Exceptions for "SpotterTests" folder in "SpotterTVTests" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				FakePlaybackEngine.swift,
+				FakePlaybackRuntime.swift,
+				PlaybackAppFixtures.swift,
 				PrivacyManifestTests.swift,
 			);
 			target = 5A0000000000000000000130 /* SpotterTVTests */;

@@ -34,8 +34,8 @@ bad=$(grep -rhoE --include='*.swift' --exclude-dir='Preview Content' \
 [ -z "$bad" ] && echo "PASS hosts" || { echo "FAIL hosts: $bad"; fail=1; }
 
 # --- Phase 7 (tvOS) checks -------------------------------------------------
-# Shared-file platform branches are seam-sized and allowlisted here (Tasks 4 and 6 add entries).
-SHARED_OS_BRANCHES=()
+# Shared-file platform branches are seam-sized and allowlisted here (Task 4 added these three; Task 6 adds PlaybackAudioSession).
+SHARED_OS_BRANCHES=(Spotter/App/Playback/MultiviewViewport.swift SpotterTests/FakePlaybackRuntime.swift SpotterTests/PlaybackAppFixtures.swift)
 
 kit=$(grep -rlE --include='*.swift' '#if !?os\(' SpotterKit/Sources | sort || true)
 want_kit=$'SpotterKit/Sources/Storage/EncryptedFileStore.swift\nSpotterKit/Sources/Storage/KeychainSecretStore.swift'

@@ -1,5 +1,9 @@
 import Foundation
+#if os(tvOS)
+@testable import SpotterTV
+#else
 @testable import Spotter
+#endif
 
 @MainActor
 final class FakePlaybackRuntime: PlaybackRuntimeManaging {

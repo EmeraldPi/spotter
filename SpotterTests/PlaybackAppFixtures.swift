@@ -2,7 +2,11 @@ import Foundation
 import Playback
 import SpotterModels
 import SwiftUI
+#if os(tvOS)
+@testable import SpotterTV
+#else
 @testable import Spotter
+#endif
 
 @MainActor
 func settle(_ rounds: Int = 40) async {

@@ -9,4 +9,9 @@ enum MultiviewViewport {
         guard isPhone else { return 4 }
         return size.height >= size.width ? 2 : 4
     }
+
+    #if os(tvOS)
+    /// tvOS always takes the large-screen path: four tiles at any size; no portrait rule, no rotation, no idiom.
+    static var televisionLimit: Int { 4 }
+    #endif
 }

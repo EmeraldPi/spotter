@@ -405,29 +405,29 @@ static var televisionLimit: Int { 4 }
 - **Not in 7A (D8):** `runPlaybackDemo()`, `seedMultiviewDemo`, `presentMultiviewDemoInteraction`, `play(PlaybackPreviewData…)`, and any `.fullScreenCover`, `.sheet` or `.overlay`.
 
 **Steps**
-- [ ] **1. Write the tests.** `@MainActor @Suite struct TVViewportTests`:
+- [x] **1. Write the tests.** `@MainActor @Suite struct TVViewportTests`:
   - `televisionLimitIsTheExpandedLimit`;
   - `fourTilesStayVisibleAndAFifthOpensTheChooser`. *(parent, verbatim.)*
-- [ ] **2. Red:** `-only-testing:SpotterTVTests/TVViewportTests` fails to **compile**, with `televisionLimit` and `PlaybackEnv` not in scope. That is a compile red: the seam and the fixture share are both missing, and it is named as such.
-- [ ] **3. Implement** the seam, the import seam, the membership and the `TVRootView` hooks.
+- [x] **2. Red:** `-only-testing:SpotterTVTests/TVViewportTests` fails to **compile**, with `televisionLimit` and `PlaybackEnv` not in scope. That is a compile red: the seam and the fixture share are both missing, and it is named as such.
+- [x] **3. Implement** the seam, the import seam, the membership and the `TVRootView` hooks.
   - Inspect `git diff Spotter/ SpotterTests/`: exactly the 3 `#if os(tvOS)` blocks; no other line changes.
-- [ ] **4. Green, both platforms:**
+- [x] **4. Green, both platforms:**
   - `TVViewportTests` → 2/2.
   - `scripts/test-tv.sh` → unit **9 functions / 17 executions**, UI 1.
   - `scripts/test.sh` → package `BASE_PKG`, hosted `BASE_HOSTED` (the fixture import seam compiles the `#else` branch on iOS), `MultiviewViewportTests` included.
   - §4.2 TV set check (54 `.swift`), §4.3 iOS set check.
   - `scripts/rules-check.sh` → 17 PASS + INFO.
-- [ ] **5. VERIFY the tab bar and search tab** *(parent)*. Add `TVShellUITests.testTabBarListsFiveTabs`: `app.tabBars.buttons` contains `Games`, `Multiview`, `Sources`, `Settings`, `Search`. Expected: UI 2/2.
+- [x] **5. VERIFY the tab bar and search tab** *(parent)*. Add `TVShellUITests.testTabBarListsFiveTabs`: `app.tabBars.buttons` contains `Games`, `Multiview`, `Sources`, `Settings`, `Search`. Expected: UI 2/2.
   - Capture `docs/screenshots/phase-7/7a/tab-bar.png` (`--tv -- -SpotterDemoContent`) and read it.
   - **Branch:** if there is no `"Search"` element, or it renders without an icon, change the tab to `Tab("Search", systemImage: "magnifyingglass", value: AppTab.search)`, rerun, and record it.
-- [ ] **6. VERIFY appearance** *(parent)*:
+- [x] **6. VERIFY appearance** *(parent)*:
   - `appearance-light-over-dark.png`: `--appearance dark` (only if `TV_APPEARANCE=1`) with `-SpotterDemoContent -SpotterPhase5Demo appearance-light`;
   - `appearance-dark-over-light.png`: the reverse;
   - read both. Each must follow the forced preference.
   - If `TV_APPEARANCE=0`, capture both forced preferences under the sim's current appearance (read it with `simctl ui … appearance` if possible), and record that "over the opposite system appearance" is unproven, for an owner check.
   - **Branch:** `.preferredColorScheme` has no effect → stop this item and record it for the owner. No UIKit override.
   - Restore the sim to dark.
-- [ ] **7. Boundary, then commit:**
+- [x] **7. Boundary, then commit:**
 
 ```bash
 git add Spotter/App/Playback/MultiviewViewport.swift SpotterTests/PlaybackAppFixtures.swift SpotterTests/FakePlaybackRuntime.swift \

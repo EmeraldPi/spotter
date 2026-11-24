@@ -2,6 +2,9 @@ import SwiftUI
 
 struct TVRootView: View {
     @State private var selection: AppTab = InitialTabArgument.value ?? .games
+    @State private var searchNavigation = TVRootView.makeSearchNavigation()
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(PlaybackCoordinator.self) private var coordinator
 
     var body: some View {
         TabView(selection: $selection) {
@@ -21,5 +24,42 @@ struct TVRootView: View {
                 TVPendingTabView(title: "Search")
             }
         }
+        // Playback context hooks run for every tab and call the coordinator synchronously (never in a Task).
+        // TV has no viewport input: the limit is the constant four-tile large-screen path.
+        .onChange(of: selection, initial: true) { applyPlaybackContext() }
+        .onChange(of: scenePhase) { applyPlaybackContext() }
+        .onChange(of: coordinator.multiviewNavigationID) { _, id in
+            guard let id else { return }
+            selection = .multiview
+            coordinator.acknowledgeMultiviewNavigation(id: id)
+            applyPlaybackContext()
+        }
+        .alert("Stream unavailable", isPresented: SourceRefusalPresentation.isPresented(coordinator: coordinator)) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(coordinator.sourceRefusalMessage ?? "")
+        }
+        .environment(\.openTab, OpenTabAction { selection = $0 })
+        .environment(\.openSearch, OpenSearchAction { query in
+            searchNavigation.open(query)
+            selection = .search
+        })
+    }
+
+    /// The shared Search state; a Phase 5 demo opens its query once, here, not on every appear.
+    private static func makeSearchNavigation() -> SearchNavigationState {
+        let state = SearchNavigationState()
+        #if DEBUG
+        if let scenario = InitialPhase5Argument.value {
+            let query = Phase5PreviewData.query(for: scenario)
+            if !query.isEmpty { state.open(query) }
+        }
+        #endif
+        return state
+    }
+
+    private func applyPlaybackContext() {
+        coordinator.applyContext(
+            selectedTab: selection, scenePhase: scenePhase, visibleLimit: MultiviewViewport.televisionLimit)
     }
 }
