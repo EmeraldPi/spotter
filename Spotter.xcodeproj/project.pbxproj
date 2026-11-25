@@ -785,7 +785,7 @@
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_ASSET_PATHS = "\"Spotter/Preview Content\"";
+				DEVELOPMENT_ASSET_PATHS = "\"Spotter/Preview Content\" \"SpotterTV/Preview Content\"";
 				DEVELOPMENT_TEAM = 36A3B5W6RS;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -815,7 +815,7 @@
 				"ARCHS[sdk=appletvsimulator*]" = arm64;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_ASSET_PATHS = "\"Spotter/Preview Content\"";
+				DEVELOPMENT_ASSET_PATHS = "\"Spotter/Preview Content\" \"SpotterTV/Preview Content\"";
 				DEVELOPMENT_TEAM = 36A3B5W6RS;
 				ENABLE_PREVIEWS = YES;
 				EXCLUDED_SOURCE_FILE_NAMES = "header-nba.json header-soccer-discovery.json";

@@ -35,7 +35,7 @@ bad=$(grep -rhoE --include='*.swift' --exclude-dir='Preview Content' \
 
 # --- Phase 7 (tvOS) checks -------------------------------------------------
 # Shared-file platform branches are seam-sized and allowlisted here (Task 4 added these three; Task 6 adds PlaybackAudioSession).
-SHARED_OS_BRANCHES=(Spotter/App/Playback/MultiviewViewport.swift SpotterTests/FakePlaybackRuntime.swift SpotterTests/PlaybackAppFixtures.swift)
+SHARED_OS_BRANCHES=(Spotter/App/Playback/MultiviewViewport.swift SpotterTests/FakePlaybackRuntime.swift SpotterTests/PlaybackAppFixtures.swift Spotter/App/Playback/PlaybackAudioSession.swift)
 
 kit=$(grep -rlE --include='*.swift' '#if !?os\(' SpotterKit/Sources | sort || true)
 want_kit=$'SpotterKit/Sources/Storage/EncryptedFileStore.swift\nSpotterKit/Sources/Storage/KeychainSecretStore.swift'

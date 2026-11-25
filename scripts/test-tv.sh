@@ -73,7 +73,7 @@ run_scheme() {
   xcodebuild test -project Spotter.xcodeproj -scheme "$scheme" \
     -destination "$DESTINATION" -derivedDataPath "$DERIVED" \
     -parallel-testing-enabled NO -disable-concurrent-destination-testing \
-    -resultBundlePath "$bundle" -only-testing:"$only" || status=$?
+    -resultBundlePath "$bundle" -only-testing:"$only" ${RUN_SCHEME_EXTRA[@]+"${RUN_SCHEME_EXTRA[@]}"} || status=$?
   local sum=0
   summarize "$bundle" "$label" "$@" || sum=$?
   if [ "$status" -ne 0 ]; then exit "$status"; fi
@@ -94,6 +94,12 @@ TV_UNIT_REQUIRED=(
   "TVLeagueRowTests/pluralGameCountUsesThePluralWord()=1"
   "TVViewportTests/televisionLimitIsTheExpandedLimit()=1"
   "TVViewportTests/fourTilesStayVisibleAndAFifthOpensTheChooser()=1"
+  "TVAudioSessionPolicyTests/tvDeclaresLongFormAudioLikeTheEngine()=1"
+  "TVSurfaceSpikeArgumentTests/parsesURL()=1"
+  "TVSurfaceSpikeArgumentTests/rejectsNonHTTPURLsAndMissingURL()=1"
+  "TVSurfaceSpikeArgumentTests/rejectsEverythingButTheExactLoopbackFixture()=1"
+  "TVSurfaceSpikeArgumentTests/aRejectedValueIsStillARequestSoStartupStaysInert()=1"
+  "TVSurfaceSpikeArgumentTests/needsNoDemoContentFlag()=1"
 )
 TV_UI_REQUIRED=(
   "TVShellUITests/testRemoteMovesFocusAcrossTabs()=1"
@@ -111,4 +117,8 @@ if [ "${SPOTTER_TV_SKIP_UI:-}" = "1" ]; then
   echo "tv-ui: SKIPPED (not green)"
   exit 1
 fi
+# The surface spike is gated on a loopback fixture and skips without it, so the default run excludes it (D3).
+# It is NOT green: its result lives in the spike record, never in the tv-ui line.
+RUN_SCHEME_EXTRA=(-skip-testing:SpotterTVUITests/TVSpikeUITests)
 run_scheme SpotterTVUI "${SPOTTER_TV_UI_ONLY_TESTING:-SpotterTVUITests}" tv-ui "${TV_UI_REQUIRED[@]}"
+echo "tv-spike: NOT RUN (gated; not green) — evidence in docs/superpowers/verification/2026-11-24-phase-7-surface-spike.md"

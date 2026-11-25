@@ -242,18 +242,18 @@ enum TVSurfaceSpikeArgument {
 - `SpotterTVApp.body`, under `#if DEBUG`: `if let spike = TVSurfaceSpikeArgument.value { TVSurfaceSpikeView(url: spike.url) } else { <existing tree> }`. The existing `.task` start sequence belongs to the existing tree only, so it is skipped for the spike. The init path is unchanged; the live root coordinator is constructed but never started.
 
 **Steps**
-- [ ] **1. Read the engine docs** (`"$D/SourcePackages/checkouts/AetherEngine/docs/api.md"`, after any build into `$D`): "Constructing and binding" (notes 1 and 2), "The audio session", "Stop every engine before you let go of it". Note every tvOS host requirement for `AetherPlayerSurface`. Any requirement the app layer can't meet → **STOP** (spec §10 risk 1): spike record with BLOCKED, report to the owner, no Task 7.
-- [ ] **2. Write the tests.**
+- [x] **1. Read the engine docs** (`"$D/SourcePackages/checkouts/AetherEngine/docs/api.md"`, after any build into `$D`): "Constructing and binding" (notes 1 and 2), "The audio session", "Stop every engine before you let go of it". Note every tvOS host requirement for `AetherPlayerSurface`. Any requirement the app layer can't meet → **STOP** (spec §10 risk 1): spike record with BLOCKED, report to the owner, no Task 7.
+- [x] **2. Write the tests.**
   - iOS `PlaybackAudioSessionPolicyTests.iOSKeepsTheDefaultPolicy` (`routeSharingPolicy == .default`).
   - TV `TVAudioSessionPolicyTests.tvDeclaresLongFormAudioLikeTheEngine` (`== .longFormAudio`).
   - TV `TVSurfaceSpikeArgumentTests`:
     - `parsesURL` (`["-SpotterSurfaceSpike", "http://127.0.0.1:8765/live.m3u8"]` gives that URL);
     - `rejectsNonHTTPURLsAndMissingURL` (`file:///tmp/x`, a flag with no value, and the flag absent each give nil);
     - `needsNoDemoContentFlag` (parses without `-SpotterDemoContent`).
-- [ ] **3. Red (compile reds, named as such).**
+- [x] **3. Red (compile reds, named as such).**
   - iOS: `xcodebuild test -scheme Spotter -destination 'platform=iOS Simulator,id=0F9489BB-B851-4084-BD4B-AD441DFB84C5' … -only-testing:SpotterTests/PlaybackAudioSessionPolicyTests` → compile error, `routeSharingPolicy` not a member.
   - TV: `-only-testing:SpotterTVTests/TVAudioSessionPolicyTests -only-testing:SpotterTVTests/TVSurfaceSpikeArgumentTests` → compile error (`routeSharingPolicy`, `TVSurfaceSpikeArgument` not in scope).
-- [ ] **4. Implement** the seam, the parser, the view, the App branch, the asset paths and the script edits.
+- [x] **4. Implement** the seam, the parser, the view, the App branch, the asset paths and the script edits.
   - D3 in `test-tv.sh`: the UI `xcodebuild test` call gets `-skip-testing:SpotterTVUITests/TVSpikeUITests`; after `tv-ui:` it prints the `tv-spike: NOT RUN …` line; and `TV_UNIT_REQUIRED` += the four new identities (`TVAudioSessionPolicyTests/tvDeclaresLongFormAudioLikeTheEngine()=1`, the three `TVSurfaceSpikeArgumentTests/…()=1`).
   - `plutil -lint` the pbxproj.
   - Green, focused: iOS 1/1; TV 4/4.
@@ -263,7 +263,7 @@ enum TVSurfaceSpikeArgument {
     - `scripts/rules-check.sh` 17 PASS + 1 INFO;
     - §4.2 (72), §4.3.
   - `git diff Spotter/` shows only the seam. Also a negative check on a disposable copy: removing the new `SHARED_OS_BRANCHES` entry in the copy makes the copy's `rules-check.sh` FAIL `shared-os-branches`.
-- [ ] **5. Loopback fixture** (build machine only; scratch dir, never committed; both jobs in the shell tool's background mode):
+- [x] **5. Loopback fixture** (build machine only; scratch dir, never committed; both jobs in the shell tool's background mode):
 
   ```bash
   S=$(mktemp -d "${TMPDIR:-/tmp}/spotter-spike.XXXXXX")
@@ -274,7 +274,7 @@ enum TVSurfaceSpikeArgument {
   ```
 
   Check: `curl -sf http://127.0.0.1:8765/live.m3u8 | head -1` prints `#EXTM3U`, and a second fetch ≥ 4 s later lists a higher `#EXT-X-MEDIA-SEQUENCE` (the feed is live and advancing). A fixture failure here is a **harness** fault: fix it, don't start the spike.
-- [ ] **6. Run both runners against the same fixture.**
+- [x] **6. Run both runners against the same fixture.**
   - **Runner A (XCUITest)** `TVSpikeUITests.testLoopbackStreamPlaysWithAudio`:
     - `XCTSkip` unless `ProcessInfo.processInfo.environment["SPOTTER_SPIKE_URL"]` is set;
     - raw `XCUIApplication()` with `launchArguments = ["-SpotterSurfaceSpike", url]`, no demo flag;
@@ -295,7 +295,7 @@ enum TVSurfaceSpikeArgument {
     - (ii) the D4 crop metrics are non-black and advancing, and the moving pattern is visible by eye in both pairs;
     - (iii) B is alive while measured (D5).
     - Separately, `audio ok` means "no activation error reported", **not** "audible AAC/HDMI audio". Audible audio is an owner hardware item. Record whether `seen` ever contained `reconnecting` (expected: no; live recovery not exercised).
-- [ ] **7. Decide.**
+- [x] **7. Decide.**
   - **STOP** if either runner fails acceptance because of the surface or the engine: black or frozen video region while the status says playing, an `AetherPlayerSurface` crash, a load failure on this H.264/AAC HLS, or an audio activation failure under `.longFormAudio`. Then: write the spike record with the logs, metrics and images, mark it **BLOCKED**, commit only the record plus the seam/tests (`test(tv): AetherPlayerSurface tvOS spike — BLOCKED`), report to the orchestrator/owner, and do **not** start Task 7.
   - **Harness or app-layer faults** (fixture, display access, ATS, a harness bug) are fixed here and both runners are rerun. The record lists every rerun and why.
   - If both runners **pass**, write the record:
@@ -309,7 +309,7 @@ enum TVSurfaceSpikeArgument {
     - the verdict line `PASS: Phase 7 continues`, written only after the evidence above exists.
   - No prewritten pass log or commit message in either case.
   - Stop both background jobs and delete `$S`.
-- [ ] **8. Commit** (pass path; message chosen after the verdict):
+- [x] **8. Commit** (pass path; message chosen after the verdict):
 
   ```bash
   git add Spotter/App/Playback/PlaybackAudioSession.swift SpotterTests/PlaybackAudioSessionPolicyTests.swift \
