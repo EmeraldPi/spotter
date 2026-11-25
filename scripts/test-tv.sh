@@ -107,6 +107,9 @@ TV_UNIT_REQUIRED=(
   "TVStreamRowTests/accessibilityTextListsAlsoInAndPinned()=1"
   "TVGameStreamsTests/nonBestRowAddCarriesThatRowsChannel()=1"
   "TVGameStreamsTests/noMatchGameSearchPrefillIsPinned()=1"
+  "TVMenuDismissalTests/menuOnThePlayerClosesOnlyThePresentedPlayer()=1"
+  "TVMenuDismissalTests/staleMenuDismissalNeverClosesANewerPlayer()=1"
+  "TVMenuDismissalTests/menuOnTheChooserOverThePlayerCancelsOnlyTheAddition()=1"
 )
 TV_UI_REQUIRED=(
   "TVShellUITests/testRemoteMovesFocusAcrossTabs()=1"
@@ -120,6 +123,14 @@ TV_UI_REQUIRED=(
   "TVGamePageUITests/testRowMenuOffersPinAndWrongGame()=1"
   "TVGamePageUITests/testNonBestRowAddUsesTheRowsAddAction()=1"
   "TVGamePageUITests/testNoStreamsOffersSearchChannels()=1"
+  "TVPlayerUITests/testMenuClosesThePlayer()=1"
+  "TVPlayerUITests/testMenuReturnsFocusToTheOpener()=1"
+  "TVPlayerUITests/testMenuFromStreamInfoReturnsToThePlayer()=1"
+  "TVPlayerUITests/testArrowsCannotReachTabsUnderThePlayer()=1"
+  "TVPlayerUITests/testPlayPauseButtonOnTheRemoteToggles()=1"
+  "TVPlayerUITests/testSelectRevealsFadedControls()=1"
+  "TVPlayerUITests/testArrowRevealsFadedControls()=1"
+  "TVPlayerUITests/testControlFocusMovementResetsTheFade()=1"
 )
 
 run_scheme SpotterTV "${SPOTTER_TV_ONLY_TESTING:-SpotterTVTests}" tv-unit "${TV_UNIT_REQUIRED[@]}"

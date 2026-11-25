@@ -43,6 +43,12 @@ import XCTest
         return query.element(boundBy: 0)
     }
 
+    /// The focused element's label, or "" while nothing is focused (a transition); never fails the test.
+    static func focusedLabelOrEmpty(in app: XCUIApplication) -> String {
+        let query = app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true"))
+        return query.count == 1 ? query.element(boundBy: 0).label : ""
+    }
+
     /// Moves focus with bounded presses until `isTarget` holds for the focused element. Each group is
     /// `(button, maxPresses)`, tried in order. Returns the focused element on success, nil when the budget is spent.
     static func focus(

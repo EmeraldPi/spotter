@@ -1,0 +1,80 @@
+import Playback
+import SwiftUI
+
+/// The full-screen TV player. It is a stable container: the marker (`tv-player`), the surface, the status overlay and
+/// the stream-information sheet all live here, so chrome fading never removes a presenter. Menu on the remote dismisses
+/// the cover and the shared binding ends in `closeSingle(id:)` of the presented controller; nothing here stops an engine.
+///
+/// Controls are removed (not faded) when hidden, because an `opacity(0)` button would still take focus. While hidden the
+/// root takes focus, so Select, the arrows and Play/Pause reach it and reveal the controls again.
+struct TVPlayerView: View {
+    let controller: PlaybackController
+    @Environment(PlaybackCoordinator.self) private var coordinator
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @State private var chrome = AutoHidingVisibility()
+    @State private var showsInfo = false
+    @FocusState private var focusedControl: TVPlayerControls.Control?
+    @FocusState private var rootFocused: Bool
+
+    var body: some View {
+        // VoiceOver users cannot rely on the fade, so the controls stay then.
+        let showsControls = chrome.isVisible || voiceOverEnabled
+        ZStack {
+            Color.black.ignoresSafeArea()
+            PlaybackSurface(controller: controller)
+                .allowsHitTesting(false)
+                .ignoresSafeArea()
+            PlayerStatusOverlay(controller: controller)
+            if !showsControls {
+                // The only focus target while the controls are removed: Select, the arrows and Play/Pause reach it.
+                // A dedicated layer (not the container) so shown controls keep ordinary directional navigation.
+                Color.clear
+                    .contentShape(.rect)
+                    .focusable()
+                    .focused($rootFocused)
+                    .onTapGesture { chrome.interact() }
+                    .onMoveCommand { _ in chrome.interact() }
+                    .onAppear { rootFocused = true }
+                    .accessibilityHidden(true)
+            }
+            if showsControls {
+                TVPlayerControls(
+                    controller: controller, focus: $focusedControl,
+                    onClose: { coordinator.closeSingle(id: controller.id) },
+                    onShowInfo: { showsInfo = true },
+                    onAdd: {
+                        let id = controller.id
+                        let request = controller.request
+                        Task { await coordinator.addToMultiview(request, fromSingleID: id) }
+                    })
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("tv-player")
+        .onPlayPauseCommand {
+            let id = controller.id
+            let play = !controller.wantsToPlay
+            chrome.interact()
+            Task { await coordinator.setPlaying(singleID: id, playing: play) }
+        }
+        // A real move between controls restarts the quiet window. Losing focus (nil) because the controls were
+        // removed must NOT: that would reveal them again at once.
+        .onChange(of: focusedControl) { _, control in if control != nil { chrome.interact() } }
+        .sheet(isPresented: $showsInfo, onDismiss: restoreAfterInfo) {
+            TVStreamInfoView(candidate: controller.currentCandidate)
+        }
+        .onAppear { chrome.interact() }
+        .onDisappear { chrome.cancel() }
+        .preferredColorScheme(.dark)
+    }
+
+    /// The sheet was dismissed (Menu): a fresh quiet window, and focus back on the control that opened it. The controls
+    /// may have been removed while the sheet was up, so the focus claim waits for them to be rendered again.
+    private func restoreAfterInfo() {
+        chrome.interact()
+        Task {
+            try? await Task.sleep(for: .milliseconds(400))
+            focusedControl = .info
+        }
+    }
+}

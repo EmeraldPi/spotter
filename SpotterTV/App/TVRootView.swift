@@ -51,6 +51,13 @@ struct TVRootView: View {
         } message: {
             Text(coordinator.sourceRefusalMessage ?? "")
         }
+        // Specified presentation (review 5): the shared ID-scoped binding. Menu dismisses the cover and ends in `closeSingle(id:)`.
+        .fullScreenCover(item: PlayerPresentation.binding(coordinator: coordinator)) { controller in
+            TVPlayerView(controller: controller).id(controller.id)
+        }
+        #if DEBUG
+        .task { await runPlaybackDemo() }
+        #endif
         .environment(\.openTab, OpenTabAction { selection = $0 })
         .environment(\.openSearch, OpenSearchAction { query in
             searchNavigation.open(query)
@@ -69,6 +76,19 @@ struct TVRootView: View {
         #endif
         return state
     }
+
+    #if DEBUG
+    /// `-SpotterPlaybackDemo`: presents fake media through the real coordinator and UI. Single-player scenarios only;
+    /// Multiview seeds arrive with Task 9 and the chooser/swap demos with Task 10, so under `-SpotterMultiviewDemo` this does nothing.
+    private func runPlaybackDemo() async {
+        guard InitialMultiviewArgument.value == nil, let scenario = InitialPlaybackArgument.value else { return }
+        applyPlaybackContext()
+        await coordinator.play(PlaybackPreviewData.request(scenario))
+        guard scenario == .replacement else { return }
+        do { try await Task.sleep(for: .seconds(2)) } catch { return }
+        await coordinator.play(PlaybackPreviewData.replacementRequest)
+    }
+    #endif
 
     private func applyPlaybackContext() {
         coordinator.applyContext(

@@ -447,7 +447,7 @@ enum TVSurfaceSpikeArgument {
 - `struct TVStreamInfoView: View { let candidate: PlaybackCandidate }` *(parent)*: a `List` of `LabeledContent` from `StreamInfoRows.values(for:)` under the title "Stream information" (no `navigationBarTitleDisplayMode`).
 
 **Steps**
-- [ ] **1. Write the tests.**
+- [x] **1. Write the tests.**
   - `TVMenuDismissalTests` (`@MainActor @Suite`, `PlaybackEnv`) *(parent, verbatim)*:
     - `menuOnThePlayerClosesOnlyThePresentedPlayer`;
     - `staleMenuDismissalNeverClosesANewerPlayer`;
@@ -461,11 +461,11 @@ enum TVSurfaceSpikeArgument {
     6. `testSelectRevealsFadedControls`: `"Close player"` gone ≤ 8 s (fade); `"tv-player"` still exists; `.select` → `"Close player"` ≤ 3 s.
     7. `testArrowRevealsFadedControls`: after the fade, `.down` → `"Close player"` ≤ 3 s without Select.
     8. `testControlFocusMovementResetsTheFade`: controls shown; wait 3 s; `.right` (focus moves between controls, checked by `hasFocus` change); wait 2.5 s → `"Close player"` still exists (5.5 s since reveal, 2.5 s since the move).
-- [ ] **2. Red.**
+- [x] **2. Red.**
   - `TVMenuDismissalTests`: compile red (`PlayerPresentation`/`MultiviewPresentation` not in the TV target).
   - UI `-only-testing:SpotterTVUITests/TVPlayerUITests` → **8 failures**: no `"tv-player"` (no cover and no demo seed). Record each first failing assertion.
-- [ ] **3. Implement** the views, the cover, the DEBUG seed and the 8 memberships. `plutil -lint`.
-- [ ] **4. Green and VERIFY branches.**
+- [x] **3. Implement** the views, the cover, the DEBUG seed and the 8 memberships. `plutil -lint`.
+- [x] **4. Green and VERIFY branches.**
   - Unit **26 / 34**; UI **19** (11 + 8). §4.2 (90), §4.3, rules, `test.sh` counts as after Task 6.
   - **Cover branch (review 5):** the cover passes if tests 1–4 pass, the capture is full-screen with no tab bar, and Menu dismisses it.
     - If not, use the design's **pushed fallback**: `TVPlayerView` pushed full-screen with `.toolbarVisibility(.hidden, for: .tabBar)` via `navigationDestination(item: PlayerPresentation.binding(coordinator:))` in the presenting tab's stack. Menu pops, the binding's nil set calls `closeSingle`, and the hosted tests apply unchanged. Rerun tests 1–4.
@@ -473,14 +473,14 @@ enum TVSurfaceSpikeArgument {
     - Record which presentation shipped.
   - **Play/Pause branch:** if test 5 fails because the press isn't delivered (the on-screen "Pause" control still toggles; check by selecting it), keep the test. Mark it `XCTExpectFailure("Remote Play/Pause not delivered to onPlayPauseCommand on tvOS 27.2 sim — owner disposition")`. `test-tv.sh` gains `TV_UI_KNOWN_ISSUES=("TVPlayerUITests/testPlayPauseButtonOnTheRemoteToggles()")`, which accepts the xcresult "Expected Failure" result **only** for listed identities and prints `tv-ui: KNOWN ISSUE <id> (owner)`. Any other non-pass still fails. Record it, and add it to the owner checklist (Task 17/18 carry). Deleting the test is not an option.
   - **Fade-timing flake guard:** tests 6–8 use bounded waits around the 4 s `AutoHidingVisibility` default. If one is flaky across 3 consecutive runs, widen its margin (not the product delay) and record it.
-- [ ] **5. Captures** (§4.6; `--wait 2` unless noted; read each):
+- [x] **5. Captures** (§4.6; `--wait 2` unless noted; read each):
   - `docs/screenshots/phase-7/7b/player/single.png`, `reconnecting.png`, `error.png`, `connection-limit.png` (`-SpotterDemoContent -SpotterPlaybackDemo <scenario>`);
   - `faded.png` (`--wait 6`);
   - `player-dark-over-forced-light.png` (`-SpotterPhase5Demo appearance-light -SpotterPlaybackDemo single`);
   - from a UI-test attachment after Menu under the same arguments, `after-close-forced-light.png`: the root is light again (add that attachment to test 1 when launched with the appearance flag, or a ninth attachment-only step in test 1; no extra test function).
   - Export `TVPlayerUITests` attachments to `…/player/ui/` (resized, labeled).
-- [ ] **6. Slice gate:** §5.
-- [ ] **7. Commit**, then §4.4:
+- [x] **6. Slice gate:** §5.
+- [x] **7. Commit**, then §4.4:
 
   ```bash
   git add SpotterTV SpotterTVTests SpotterTVUITests Spotter.xcodeproj scripts/test-tv.sh docs/screenshots/phase-7/7b/player AGENTS.md docs/superpowers/plans/2026-11-24-phase-7b-slice.md
