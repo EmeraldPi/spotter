@@ -28,6 +28,14 @@ import XCTest
         app.tabBars.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).count
     }
 
+    /// Positive containment: focus sits on the `tv-player` container or on a descendant of it (never elsewhere).
+    private func playerHoldsFocus(_ app: XCUIApplication) -> Bool {
+        let player = element(app, "tv-player")
+        guard player.exists else { return false }
+        if player.hasFocus { return true }
+        return player.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).count > 0
+    }
+
     func testMenuClosesThePlayer() throws {
         // Forced light root: the player stays dark over it and the root is light again after Menu.
         let app = launchPlayer(["-SpotterPhase5Demo", "appearance-light"])
@@ -93,6 +101,7 @@ import XCTest
             for _ in 0..<4 {
                 TVUI.press(button)
                 XCTAssertEqual(tabBarFocusCount(app), 0, "\(button) moved focus to the tab bar while controls were shown")
+                XCTAssertTrue(playerHoldsFocus(app), "\(button) moved focus outside the player while controls were shown")
             }
         }
         // Hidden: after the fade the player root alone holds focus, and arrows still cannot leave it.
@@ -102,6 +111,7 @@ import XCTest
             for _ in 0..<2 {
                 TVUI.press(button)
                 XCTAssertEqual(tabBarFocusCount(app), 0, "\(button) moved focus to the tab bar while controls were hidden")
+                XCTAssertTrue(playerHoldsFocus(app), "\(button) moved focus outside the player while controls were hidden")
             }
         }
         XCTAssertTrue(element(app, "tv-player").exists)
