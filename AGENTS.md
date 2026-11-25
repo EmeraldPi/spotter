@@ -20,7 +20,7 @@ A free, open-source iPhone/iPad app (tvOS later) that lists sports games on **to
 | 4 Playback + Multiview | `docs/superpowers/plans/2026-11-20-phase-4-playback-multiview.md` | Done |
 | 5 Search, Settings, About | `docs/superpowers/plans/2026-11-21-phase-5-search-settings-about.md` | Done 2026-11-22 (owner accepted; verification record `docs/superpowers/verification/2026-11-21-phase-5.md`) |
 | 6 Hardening + release readiness | Tranche 1 `docs/superpowers/plans/2026-11-22-phase-6-tranche-1-correctness.md` (record `docs/superpowers/verification/2026-11-22-phase-6-tranche-1.md`); Tranche 2 `docs/superpowers/plans/2026-11-22-phase-6-tranche-2-ux-audit.md` (record `docs/superpowers/verification/2026-11-22-phase-6-tranche-2.md`) | Done 2026-11-23 (owner accepted both tranches) |
-| 7 tvOS | design `docs/superpowers/specs/2026-11-23-spotter-tvos-design.md` (approved 2026-11-23); plan `docs/superpowers/plans/2026-11-24-phase-7-tvos.md` (approved 2026-11-24) | In progress (7A done 2026-11-24, awaiting implementation review; 7B next; branch `phase-7-tvos`; slices 7A–7E strictly sequential; planner `claude-agent/opus`, plan reviewer `openai/gpt-6.2-astra`) |
+| 7 tvOS | design `docs/superpowers/specs/2026-11-23-spotter-tvos-design.md` (approved 2026-11-23); plan `docs/superpowers/plans/2026-11-24-phase-7-tvos.md` (approved 2026-11-24) | In progress (7A landed 2026-11-24 — implementation review ACCEPT; 7B next; branch `phase-7-tvos`; slices 7A–7E strictly sequential; planner `claude-agent/opus`, plan reviewer `openai/gpt-6.2-astra`) |
 
 Update this table (and the plan checkboxes) as tasks land. Record notable decisions and gotchas in **Decision log** / **Gotchas** below in the same commit that introduces them.
 
