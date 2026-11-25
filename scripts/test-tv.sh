@@ -22,7 +22,7 @@ mkdir -p "$DERIVED/results"
 xcodebuild -project Spotter.xcodeproj -scheme SpotterTV \
   -destination "$DESTINATION" -derivedDataPath "$DERIVED" build
 
-# summarize <bundle> <label> <required-suite>...  (prints "<label>: passed=P failed=F skipped=S"; exit 1 on any gate failure)
+# summarize <bundle> <label> <Suite/function()=executions>...  (prints "<label>: passed=P failed=F skipped=S"; exit 1 on any gate failure)
 summarize() {
   local bundle="$1" label="$2"; shift 2
   python3 -I - "$bundle" "$label" "$@" <<'PY'
@@ -34,16 +34,16 @@ try:
 except Exception as e:
     print(f"{label}: FAIL result bundle unreadable ({e.__class__.__name__})"); sys.exit(1)
 cases, suites = [], set()
-def walk(n):
+def walk(n, suite=None):
     ty = n.get("nodeType")
-    if ty == "Test Case": cases.append(n)
-    if ty == "Test Suite": suites.add(n.get("name"))
-    for c in n.get("children", []): walk(c)
+    if ty == "Test Suite": suite = n.get("name"); suites.add(suite)
+    if ty == "Test Case": cases.append((suite, n))
+    for c in n.get("children", []): walk(c, suite)
 for n in tree.get("testNodes", []): walk(n)
-execs = []
-for c in cases:
-    args = [x for x in c.get("children", []) if x.get("nodeType") == "Arguments"]
-    execs.extend(args if args else [c])
+def executions(case):
+    args = [x for x in case.get("children", []) if x.get("nodeType") == "Arguments"]
+    return args if args else [case]
+execs = [x for _, c in cases for x in executions(c)]
 r = [x.get("result") for x in execs]
 p, f, s = r.count("Passed"), r.count("Failed"), r.count("Skipped")
 print(f"{label}: passed={p} failed={f} skipped={s} (functions={len(cases)} executions={len(execs)})")
@@ -52,13 +52,21 @@ if p + f == 0: print(f"{label}: FAIL zero executed tests"); bad = True
 if f > 0: print(f"{label}: FAIL {f} failed"); bad = True
 if s > 0: print(f"{label}: FAIL {s} skipped (skipped is not green)"); bad = True
 if len(execs) != p + f + s: print(f"{label}: FAIL {len(execs) - p - f - s} executions neither passed, failed nor skipped"); bad = True
+# Required identities: "Suite/function()=N" means that case must exist with exactly N executions, all passed.
 for need in required:
-    if need not in suites: print(f"{label}: FAIL required suite missing: {need}"); bad = True
+    ident, _, count = need.rpartition("=")
+    suite, _, name = ident.partition("/")
+    found = [c for su, c in cases if su == suite and c.get("name") == name]
+    if not found:
+        print(f"{label}: FAIL required case missing: {ident}"); bad = True; continue
+    ex = executions(found[0])
+    if len(ex) != int(count) or any(x.get("result") != "Passed" for x in ex):
+        print(f"{label}: FAIL {ident}: expected {count} passed executions, found {len(ex)} ({[x.get('result') for x in ex]})"); bad = True
 sys.exit(1 if bad else 0)
 PY
 }
 
-# run_scheme <scheme> <only-testing> <label> <required-suite>...
+# run_scheme <scheme> <only-testing> <label> <Suite/function()=executions>...
 run_scheme() {
   local scheme="$1" only="$2" label="$3"; shift 3
   local bundle="$DERIVED/results/$label.$(date +%s).xcresult" status=0
@@ -72,10 +80,35 @@ run_scheme() {
   if [ "$sum" -ne 0 ]; then exit "$sum"; fi
 }
 
-run_scheme SpotterTV "${SPOTTER_TV_ONLY_TESTING:-SpotterTVTests}" tv-unit TVBundleTests PrivacyManifestTests
+TV_UNIT_REQUIRED=(
+  "PrivacyManifestTests/appManifestDeclaresNoTrackingAndOnlyBootTimeReason()=1"
+  "PrivacyManifestTests/engineManifestIsBundled()=1"
+  "TVBundleTests/allowsPlainHTTPForUserSources()=1"
+  "TVBundleTests/identityIsTheAppleTVApp()=1"
+  "TVBundleTests/linkedEngineIsThePinnedDisclosure()=1"
+  "TVBundleTests/everyBundledLicenseLoads(_:)=9"
+  "TVBundleTests/debugHostBundlesThePreviewFixtures()=1"
+  "TVDemoFixtureTests/liveDemoGameIDIsStable()=1"
+  "TVDemoFixtureTests/tomorrowDemoGameIsStable()=1"
+  "TVLeagueRowTests/singularGameCountUsesTheSingularWord()=1"
+  "TVLeagueRowTests/pluralGameCountUsesThePluralWord()=1"
+  "TVViewportTests/televisionLimitIsTheExpandedLimit()=1"
+  "TVViewportTests/fourTilesStayVisibleAndAFifthOpensTheChooser()=1"
+)
+TV_UI_REQUIRED=(
+  "TVShellUITests/testRemoteMovesFocusAcrossTabs()=1"
+  "TVShellUITests/testTabBarListsFiveTabs()=1"
+  "TVGamesUITests/testDayButtonsSwitchOnClickNotOnFocus()=1"
+  "TVGamesUITests/testDownMovesBetweenRowsAndRightWithinARow()=1"
+  "TVGamesUITests/testLongPressOnACardOffersFavoriteItems()=1"
+  "TVGamesUITests/testCardOpensTheGamePage()=1"
+)
+
+run_scheme SpotterTV "${SPOTTER_TV_ONLY_TESTING:-SpotterTVTests}" tv-unit "${TV_UNIT_REQUIRED[@]}"
 
 if [ "${SPOTTER_TV_SKIP_UI:-}" = "1" ]; then
+  # A skipped UI run is never green: report it and fail.
   echo "tv-ui: SKIPPED (not green)"
-else
-  run_scheme SpotterTVUI "${SPOTTER_TV_UI_ONLY_TESTING:-SpotterTVUITests}" tv-ui TVShellUITests
+  exit 1
 fi
+run_scheme SpotterTVUI "${SPOTTER_TV_UI_ONLY_TESTING:-SpotterTVUITests}" tv-ui "${TV_UI_REQUIRED[@]}"
