@@ -100,6 +100,13 @@ TV_UNIT_REQUIRED=(
   "TVSurfaceSpikeArgumentTests/rejectsEverythingButTheExactLoopbackFixture()=1"
   "TVSurfaceSpikeArgumentTests/aRejectedValueIsStillARequestSoStartupStaysInert()=1"
   "TVSurfaceSpikeArgumentTests/needsNoDemoContentFlag()=1"
+  "TVDemoFixtureTests/noMatchDemoGameIDIsStable()=1"
+  "TVDemoFixtureTests/liveGameHasANonBestRow()=1"
+  "TVStreamRowTests/guideRowShowsProgrammeAndTimes()=1"
+  "TVStreamRowTests/nameRowShowsGroupAndSource()=1"
+  "TVStreamRowTests/accessibilityTextListsAlsoInAndPinned()=1"
+  "TVGameStreamsTests/nonBestRowAddCarriesThatRowsChannel()=1"
+  "TVGameStreamsTests/noMatchGameSearchPrefillIsPinned()=1"
 )
 TV_UI_REQUIRED=(
   "TVShellUITests/testRemoteMovesFocusAcrossTabs()=1"
@@ -108,6 +115,11 @@ TV_UI_REQUIRED=(
   "TVGamesUITests/testDownMovesBetweenRowsAndRightWithinARow()=1"
   "TVGamesUITests/testLongPressOnACardOffersFavoriteItems()=1"
   "TVGamesUITests/testCardOpensTheGamePage()=1"
+  "TVGamePageUITests/testWatchHasInitialFocus()=1"
+  "TVGamePageUITests/testKindButtonsChangeOnClickOnly()=1"
+  "TVGamePageUITests/testRowMenuOffersPinAndWrongGame()=1"
+  "TVGamePageUITests/testNonBestRowAddUsesTheRowsAddAction()=1"
+  "TVGamePageUITests/testNoStreamsOffersSearchChannels()=1"
 )
 
 run_scheme SpotterTV "${SPOTTER_TV_ONLY_TESTING:-SpotterTVTests}" tv-unit "${TV_UNIT_REQUIRED[@]}"

@@ -7,6 +7,14 @@ import XCTest
     /// (competitor short names); both are pinned by `TVDemoFixtureTests.tomorrowDemoGameIsStable`.
     static let tomorrowGameID = "401861196"
     static let tomorrowGameFragment = "Romania"
+    /// A demo game none of the demo channels show; pinned by `TVDemoFixtureTests.noMatchDemoGameIsStable`.
+    static let noMatchGameID = "401910006"
+    /// The first kind of the live game with >= 2 rows (its row 1 is not the best channel); pinned by
+    /// `TVDemoFixtureTests.liveGameHasANonBestRow`. Row 1 is "ABC HD"; the best row (Watch) is "ESPN FHD".
+    static let multiRowKind = "broadcast"
+    static let nonBestChannel = "ABC HD"
+    /// `SearchPrefill.query(for:)` of the no-match game; pinned by `TVGameStreamsTests.noMatchGameSearchPrefillIsPinned`.
+    static let noMatchSearchQuery = "Jazz Clippers"
 
     /// Launches SpotterTV with "-SpotterDemoContent" prepended to `arguments`.
     static func launch(_ arguments: [String]) -> XCUIApplication {

@@ -4,6 +4,9 @@ import SpotterModels
 struct TVGameDetailView: View {
     let gameID: String
     @Environment(ScheduleStore.self) private var scheduleStore
+    @Environment(\.openTab) private var openTab
+    @State private var chosen: MatchKind? = InitialStreamKindArgument.value
+    @FocusState private var watchFocused: Bool
 
     var body: some View {
         let game = scheduleStore.game(id: gameID)
@@ -12,10 +15,17 @@ struct TVGameDetailView: View {
         Group {
             if let game {
                 ScrollView {
-                    TVGameHeaderView(game: game)
-                        .padding(.horizontal, 80)
-                        .padding(.vertical, 40)
+                    VStack(alignment: .leading, spacing: 40) {
+                        TVGameHeaderView(game: game)
+                        TVGameStreamsSection(game: game, chosen: $chosen, watchFocus: $watchFocused)
+                        // After the streams in focus order, so it can never steal the initial focus from Watch.
+                        Button("Multiview", systemImage: "rectangle.split.2x2") { openTab(.multiview) }
+                    }
+                    .padding(.horizontal, 80)
+                    .padding(.vertical, 40)
                 }
+                .defaultFocus($watchFocused, true)
+                .onAppear { watchFocused = true }
                 .navigationTitle(game.shortName)
             } else {
                 ContentUnavailableView("Game not found", systemImage: "sportscourt")

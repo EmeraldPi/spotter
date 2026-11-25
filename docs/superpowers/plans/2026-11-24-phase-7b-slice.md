@@ -358,12 +358,12 @@ enum TVSurfaceSpikeArgument {
 - `TVGameDetailView`: header, then `Button("Multiview", systemImage: "rectangle.split.2x2") { openTab(.multiview) }`, then `TVGameStreamsSection`. `@FocusState private var watchFocused: Bool` with `.defaultFocus($watchFocused, true)`; `@State private var chosen: MatchKind? = InitialStreamKindArgument.value` *(parent)*. The Multiview button sits **after** the streams section in focus order (trailing toolbar-like position or below), so it cannot steal the initial focus.
 
 **Steps**
-- [ ] **1. Characterize the fixture first** (hosted, `TVDemoFixtureTests`). These run **before** any uncompilable test is added (7A A3 order).
+- [x] **1. Characterize the fixture first** (hosted, `TVDemoFixtureTests`). These run **before** any uncompilable test is added (7A A3 order).
   - `noMatchDemoGameIDIsStable`: `PreviewData.noMatchGame.id == <literal read from data now>`, and its `matchResults[...]?.streamCount == 0`.
   - `liveGameHasANonBestRow`: for `401910007`, `PreviewData.matchResults["401910007"]` has a kind (the first in `MatchKind.allCases` order with `list(kind).count ≥ 2`) equal to `<literal>`.
   - Mirror both literals in `TVUI.noMatchGameID` / `TVUI.multiRowKind`. The hosted test does not import `TVUI`.
   - Run: **2 passed** (characterization; if a literal is wrong, read the real value and record it).
-- [ ] **2. Write the remaining tests.**
+- [x] **2. Write the remaining tests.**
   - `TVStreamRowTests` (hosted):
     - `guideRowShowsProgrammeAndTimes`;
     - `nameRowShowsGroupAndSource`, plus the source-only case when the group is blank;
@@ -377,11 +377,11 @@ enum TVSurfaceSpikeArgument {
     - `testNonBestRowAddUsesTheRowsAddAction`: select the kind `multiRowKind` (click), navigate to `stream-add.<multiRowKind>.1`, `.select`. The `Multiview` tab is selected within 3 s (the add committed and navigated). The channel identity is the hosted test's job. 7C Task 9 extends this to the tile's channel on the real Multiview screen (handoff).
     - `testNoStreamsOffersSearchChannels`: `["-SpotterOpenGame", TVUI.noMatchGameID]`. Navigate to `"Search Channels"`, `.select`. `app.tabBars.buttons["Search"].isSelected`, and `otherElements["search-placeholder"].value` equals the `SearchPrefill` query for that game (D10; the expected text is read once from the data and pinned beside the id).
     - Each attaches its focused-state screenshot.
-- [ ] **3. Red.**
+- [x] **3. Red.**
   - `TVStreamRowTests` and `TVGameStreamsTests`: compile red (`TVStreamRow` not in scope / `GamePlaybackEntry` not in the TV target), named as such.
   - UI `-only-testing:SpotterTVUITests/TVGamePageUITests` → **5 failures**. Record each first failing assertion (expected: no `Watch, ` focus; no kind buttons; no rows; no Search Channels).
-- [ ] **4. Implement** per Interfaces, the 10 memberships and D10. `plutil -lint`. Grep `buttonStyle(.plain)\|refreshable\|ScaledMetric` in `SpotterTV` → empty.
-- [ ] **5. Green and VERIFY branches.**
+- [x] **4. Implement** per Interfaces, the 10 memberships and D10. `plutil -lint`. Grep `buttonStyle(.plain)\|refreshable\|ScaledMetric` in `SpotterTV` → empty.
+- [x] **5. Green and VERIFY branches.**
   - Unit: **23 / 31** (17/25 + fixture 2 + row 3 + streams 1, assuming 3 row functions; count what exists). `test-tv.sh` required identities updated.
   - UI: 6 + 5 = **11**.
   - §4.2 (82), §4.3, `rules-check`, `test.sh` (counts unchanged from Task 6).
@@ -389,12 +389,12 @@ enum TVSurfaceSpikeArgument {
   - **Kind-row reach branch:** if `.down` from Watch skips the kind buttons, wrap Watch and the kinds in separate `.focusSection()`s and record it.
   - **contextMenu branch:** if no menu appears on the `.card` row, keep the menu (it serves VoiceOver), retarget the test to the adjacent button plus accessibility actions, and record it for the owner.
   - **Searchable probe (D11):** run it, record the result in the handoff, commit nothing from the copy.
-- [ ] **6. Captures** (§4.6; read each and write down what it shows, including whether the focus highlight is visible):
+- [x] **6. Captures** (§4.6; read each and write down what it shows, including whether the focus highlight is visible):
   - `docs/screenshots/phase-7/7b/game-page/watch-focused.png` (`-SpotterDemoContent -SpotterOpenGame 401910007`);
   - `guide-kind.png` (`… -SpotterInitialStreamKind guide`);
   - `no-streams.png` (`-SpotterOpenGame <noMatchGameID>`);
   - the exported `TVGamePageUITests` attachments in `…/game-page/ui/` (resized, labeled).
-- [ ] **7. Commit**, then §4.4:
+- [x] **7. Commit**, then §4.4:
 
   ```bash
   git add SpotterTV SpotterTVTests SpotterTVUITests Spotter.xcodeproj scripts/test-tv.sh docs/screenshots/phase-7/7b/game-page AGENTS.md docs/superpowers/plans/2026-11-24-phase-7b-slice.md

@@ -12,7 +12,14 @@ struct TVRootView: View {
                 TVGamesView()
             }
             Tab("Multiview", systemImage: "rectangle.split.2x2", value: AppTab.multiview) {
+                #if DEBUG
+                // Test oracle until Task 9: the channels of the held tiles (Task 7's row-wiring proof).
+                TVPendingTabView(
+                    title: "Multiview", oracleID: "multiview-placeholder",
+                    oracleValue: coordinator.multiview.tiles.map { $0.controller.currentCandidate.channel.name }.joined(separator: ", "))
+                #else
                 TVPendingTabView(title: "Multiview")
+                #endif
             }
             Tab("Sources", systemImage: "antenna.radiowaves.left.and.right", value: AppTab.sources) {
                 TVPendingTabView(title: "Sources")
@@ -21,7 +28,12 @@ struct TVRootView: View {
                 TVPendingTabView(title: "Settings")
             }
             Tab(value: AppTab.search, role: .search) {
+                #if DEBUG
+                // Test oracle until Task 12 replaces the placeholder: the query that was handed over.
+                TVPendingTabView(title: "Search", oracleID: "search-placeholder", oracleValue: searchNavigation.query)
+                #else
                 TVPendingTabView(title: "Search")
+                #endif
             }
         }
         // Playback context hooks run for every tab and call the coordinator synchronously (never in a Task).
