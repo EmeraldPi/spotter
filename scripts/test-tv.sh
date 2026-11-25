@@ -110,6 +110,15 @@ TV_UNIT_REQUIRED=(
   "TVMenuDismissalTests/menuOnThePlayerClosesOnlyThePresentedPlayer()=1"
   "TVMenuDismissalTests/staleMenuDismissalNeverClosesANewerPlayer()=1"
   "TVMenuDismissalTests/menuOnTheChooserOverThePlayerCancelsOnlyTheAddition()=1"
+  "TVMultiviewCommandsTests/focusChangeOnlyHighlights()=1"
+  "TVMultiviewCommandsTests/clickMovesAudioByVolumeOnly()=1"
+  "TVMultiviewCommandsTests/clickOnTheAudibleTileIsANoOp()=1"
+  "TVMultiviewCommandsTests/removingTheHighlightedTileLeavesASaneState()=1"
+  "TVMultiviewCommandsTests/reconcileKeepsAHighlightWhoseTileSurvives()=1"
+  "TVMultiviewCommandsTests/menuItemsFollowTileState()=1"
+  "TVMultiviewCommandsTests/performRoutesRemoveAndSwap()=1"
+  "TVSurfaceSpikeArgumentTests/parsesFourTiles()=1"
+  "TVSurfaceSpikeArgumentTests/rejectsOtherTileCounts(_:)=6"
 )
 TV_UI_REQUIRED=(
   "TVShellUITests/testRemoteMovesFocusAcrossTabs()=1"
@@ -131,6 +140,13 @@ TV_UI_REQUIRED=(
   "TVPlayerUITests/testSelectRevealsFadedControls()=1"
   "TVPlayerUITests/testArrowRevealsFadedControls()=1"
   "TVPlayerUITests/testControlFocusMovementResetsTheFade()=1"
+  "TVMultiviewUITests/testArrowingHighlightsAndSelectMovesAudio()=1"
+  "TVMultiviewUITests/testArrowingReachesEveryTileAndStaysOnTilesAtTheEdge()=1"
+  "TVMultiviewUITests/testStopAllAsksThenClears()=1"
+  "TVMultiviewUITests/testLayoutChangesOnClickOnly()=1"
+  "TVMultiviewUITests/testTileMenuOffersSwapAndRemove()=1"
+  "TVMultiviewUITests/testRemovingTheFocusedTileKeepsFocusOnATile()=1"
+  "TVMultiviewUITests/testEmptyStateOffersBrowseGames()=1"
 )
 
 run_scheme SpotterTV "${SPOTTER_TV_ONLY_TESTING:-SpotterTVTests}" tv-unit "${TV_UNIT_REQUIRED[@]}"

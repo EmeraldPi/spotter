@@ -44,15 +44,19 @@ import XCTest
         } != nil
     }
 
+    /// The real Multiview tile holds the channel of the row that was added: its label begins with the channel name (the
+    /// first field of `MultiviewTileReadout.accessibilityLabel`) and it is the only tile.
     private func assertMultiviewHoldsChannel(_ app: XCUIApplication, _ name: String, _ message: String) {
         XCTAssertTrue(app.tabBars.buttons["Multiview"].waitForExistence(timeout: 5))
-        let placeholder = element(app, "multiview-placeholder")
-        XCTAssertTrue(placeholder.waitForExistence(timeout: 5), "\(message): no Multiview placeholder")
+        let tile = TVUI.tile(app, 0)
+        XCTAssertTrue(tile.waitForExistence(timeout: 5), "\(message): no Multiview tile")
         let deadline = Date().addingTimeInterval(5)
-        while !((placeholder.value as? String) ?? "").contains(name) && Date() < deadline {
+        while !tile.label.hasPrefix("\(name), ") && Date() < deadline {
             RunLoop.current.run(until: Date().addingTimeInterval(0.3))
         }
-        XCTAssertEqual(placeholder.value as? String, name, "\(message): wrong channel in the Multiview tile")
+        XCTAssertTrue(tile.label.hasPrefix("\(name), "), "\(message): wrong channel in the Multiview tile: '\(tile.label)'")
+        let all = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'multiview-tile.'"))
+        XCTAssertEqual(all.count, 1, "\(message): expected exactly one Multiview tile")
     }
 
     func testWatchHasInitialFocus() throws {

@@ -50,7 +50,12 @@ struct SpotterTVApp: App {
                 // Spike harness: only the exact credential-free loopback fixture plays; an invalid value shows an inert
                 // screen and never falls through to live ESPN/IPTV startup (the existing tree and its `.task` are skipped).
                 if let spike = TVSurfaceSpikeArgument.value {
-                    TVSurfaceSpikeView(url: spike.url)
+                    // One surface on the `.games` path (Task 6), or four engine instances on `.multiview` (Task 9).
+                    if spike.tiles == TVSurfaceSpikeGridView.tileCount {
+                        TVSurfaceSpikeGridView(url: spike.url)
+                    } else {
+                        TVSurfaceSpikeView(url: spike.url)
+                    }
                 } else {
                     Text("Invalid -SpotterSurfaceSpike value").font(.title)
                 }

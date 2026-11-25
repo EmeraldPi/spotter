@@ -99,4 +99,52 @@ import XCTest
         attachment.lifetime = .keepAlways
         test.add(attachment)
     }
+
+    // MARK: Multiview (Task 9)
+
+    /// Attaches the accessibility tree as text (diagnosis for a failed navigation).
+    static func attachTree(_ test: XCTestCase, _ app: XCUIApplication, _ name: String) {
+        let attachment = XCTAttachment(string: app.debugDescription)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        test.add(attachment)
+    }
+
+    /// The trail of the last `focusTile` search, for failure messages.
+    static var lastTrail = ""
+
+    static func tile(_ app: XCUIApplication, _ index: Int) -> XCUIElement {
+        app.descendants(matching: .any)["multiview-tile.\(index)"]
+    }
+
+    /// Moves focus (bounded) until `multiview-tile.<index>` has it: Down from the tab bar, then sideways within the tiles.
+    static func focusTile(_ app: XCUIApplication, index: Int) -> XCUIElement? {
+        var trail: [String] = []
+        defer { lastTrail = trail.joined(separator: " > ") }
+        return focus(in: app, groups: [(.down, 3), (.right, 2), (.left, 2), (.up, 2)]) {
+            trail.append($0.identifier.isEmpty ? $0.label : $0.identifier)
+            return $0.identifier == "multiview-tile.\(index)"
+        }
+    }
+
+    /// The SF Symbol names of the tile menu's items. A menu item is a label-less cell whose child `Other` carries the title
+    /// as its label and the symbol as its identifier (7B A2), so a symbol + title pair cannot match a navigation title or a button.
+    enum TileMenuSymbol {
+        static let swap = "arrow.left.arrow.right"
+        static let remove = "xmark"
+        static let retry = "arrow.clockwise"
+        static let tryNext = "forward.end"
+    }
+
+    static func menuItem(_ app: XCUIApplication, _ title: String, symbol: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: symbol).matching(NSPredicate(format: "label == %@", title)).firstMatch
+    }
+
+    /// Focuses the open context menu's item `title`: the focused non-button cell that contains the titled element.
+    static func focusMenuItem(_ app: XCUIApplication, _ title: String, symbol: String) -> XCUIElement? {
+        focus(in: app, groups: [(.down, 3), (.up, 3)]) {
+            let item = menuItem(app, title, symbol: symbol)
+            return $0.elementType != .button && item.exists && $0.frame.contains(CGPoint(x: item.frame.midX, y: item.frame.midY))
+        }
+    }
 }

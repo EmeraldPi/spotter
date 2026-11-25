@@ -12,14 +12,7 @@ struct TVRootView: View {
                 TVGamesView()
             }
             Tab("Multiview", systemImage: "rectangle.split.2x2", value: AppTab.multiview) {
-                #if DEBUG
-                // Test oracle until Task 9: the channels of the held tiles (Task 7's row-wiring proof).
-                TVPendingTabView(
-                    title: "Multiview", oracleID: "multiview-placeholder",
-                    oracleValue: coordinator.multiview.tiles.map { $0.controller.currentCandidate.channel.name }.joined(separator: ", "))
-                #else
-                TVPendingTabView(title: "Multiview")
-                #endif
+                TVMultiviewView()
             }
             Tab("Sources", systemImage: "antenna.radiowaves.left.and.right", value: AppTab.sources) {
                 TVPendingTabView(title: "Sources")
@@ -78,10 +71,15 @@ struct TVRootView: View {
     }
 
     #if DEBUG
-    /// `-SpotterPlaybackDemo`: presents fake media through the real coordinator and UI. Single-player scenarios only;
-    /// Multiview seeds arrive with Task 9 and the chooser/swap demos with Task 10, so under `-SpotterMultiviewDemo` this does nothing.
+    /// `-SpotterPlaybackDemo` / `-SpotterMultiviewDemo`: presents fake media through the real coordinator and UI. A Multiview
+    /// scenario seeds its tiles (the chooser and swap interactions arrive with Task 10) and the playback scenarios are single-player.
     private func runPlaybackDemo() async {
-        guard InitialMultiviewArgument.value == nil, let scenario = InitialPlaybackArgument.value else { return }
+        if let multiviewScenario = InitialMultiviewArgument.value {
+            applyPlaybackContext()
+            coordinator.seedMultiviewDemo(multiviewScenario)
+            return
+        }
+        guard let scenario = InitialPlaybackArgument.value else { return }
         applyPlaybackContext()
         await coordinator.play(PlaybackPreviewData.request(scenario))
         guard scenario == .replacement else { return }
