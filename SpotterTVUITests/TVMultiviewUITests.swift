@@ -232,4 +232,108 @@ import XCTest
         let games = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'card.' OR identifier BEGINSWITH 'hero.'"))
         XCTAssertTrue(waitUntil(5) { games.count > 0 }, "Browse Games did not open the Games tab")
     }
+
+    // MARK: Chooser and swap picker (Task 10)
+
+    private func channelName(_ label: String) -> String { label.components(separatedBy: ", ").first ?? label }
+
+    private func tileChannels(_ app: XCUIApplication, count: Int = 4) -> [String] {
+        (0..<count).map { channelName(TVUI.tile(app, $0).label) }
+    }
+
+    /// Opens the swap picker for the already-focused tile through its long-press menu.
+    private func openSwapFromMenu(_ app: XCUIApplication) -> Bool {
+        XCUIRemote.shared.press(.select, forDuration: 1.5)
+        guard TVUI.menuItem(app, "Swap Stream", symbol: TVUI.TileMenuSymbol.swap).waitForExistence(timeout: 5) else { return false }
+        guard TVUI.focusMenuItem(app, "Swap Stream", symbol: TVUI.TileMenuSymbol.swap) != nil else { return false }
+        TVUI.press(.select)
+        return element(app, "swap-cancel").waitForExistence(timeout: 5)
+    }
+
+    func testReplacementChooserHoldsFocusUntilMenu() throws {
+        let app = TVUI.launch(["-SpotterInitialTab", "multiview", "-SpotterMultiviewDemo", "replacement"])
+        XCTAssertTrue(app.staticTexts["Incoming: Demo Sports 5"].waitForExistence(timeout: 10), "no chooser")
+        // First focus, before any arrow, is the first Replace row.
+        let first = TVUI.focused(in: app)
+        XCTAssertEqual(TVUI.focusedRow(app, prefix: "replace-choice.")?.identifier, "replace-choice.0", "chooser did not start on the first Replace row: '\(first.label)'")
+        var sawCancel = false
+        var trail: [String] = []
+        for button in [XCUIRemote.Button.down, .down, .down, .down, .right, .right, .left, .up, .up] {
+            TVUI.press(button)
+            let f = TVUI.focused(in: app)
+            trail.append("\(f.identifier)|\(f.label)")
+            XCTAssertTrue(f.label.hasPrefix("Demo Sports") || f.label == "Cancel", "focus escaped the sheet: \(trail)")
+            XCTAssertFalse(f.identifier.hasPrefix("multiview-tile."), "a tile took focus: \(trail)")
+            XCTAssertFalse((f.value as? String) == "Audio selected" || (f.value as? String) == "Muted", "tile state on focus: \(trail)")
+            if f.label == "Cancel" { sawCancel = true }
+        }
+        XCTAssertTrue(sawCancel, "Cancel never took focus; trail \(trail)")
+        TVUI.attach(self, "testChooser-focus-held")
+        TVUI.press(.menu)
+        XCTAssertTrue(gone(app.staticTexts["Incoming: Demo Sports 5"]), "Menu did not dismiss the chooser")
+        XCTAssertTrue(TVUI.tile(app, 3).waitForExistence(timeout: 3))
+        XCTAssertEqual(tiles(app).count, 4)
+        XCTAssertEqual(tileChannels(app), ["Demo Sports 1", "Demo Sports 2", "Demo Sports 3", "Demo Sports 4"])
+    }
+
+    func testChooserCancelButtonCancels() throws {
+        let app = TVUI.launch(["-SpotterInitialTab", "multiview", "-SpotterMultiviewDemo", "replacement"])
+        XCTAssertTrue(app.staticTexts["Incoming: Demo Sports 5"].waitForExistence(timeout: 10))
+        XCTAssertNotNil(TVUI.focus(in: app, groups: [(.down, 6)]) { $0.label == "Cancel" }, "Cancel never took focus")
+        TVUI.press(.select)
+        XCTAssertTrue(gone(app.staticTexts["Incoming: Demo Sports 5"]), "Cancel did not dismiss the chooser")
+        XCTAssertTrue(TVUI.tile(app, 3).waitForExistence(timeout: 3))
+        XCTAssertEqual(tiles(app).count, 4)
+        XCTAssertEqual(tileChannels(app), ["Demo Sports 1", "Demo Sports 2", "Demo Sports 3", "Demo Sports 4"])
+    }
+
+    func testSwapPickerOpensAndMenuCancels() throws {
+        let app = TVUI.launch(["-SpotterInitialTab", "multiview", "-SpotterMultiviewDemo", "swap"])
+        XCTAssertTrue(element(app, "swap-cancel").waitForExistence(timeout: 10), "the swap picker did not open")
+        XCTAssertTrue(app.staticTexts["Swap Stream"].exists || element(app, "Swap Stream").exists, "no Swap Stream title")
+        TVUI.attach(self, "testSwapPicker-open")
+        TVUI.press(.menu)
+        XCTAssertTrue(gone(element(app, "swap-cancel")), "Menu did not dismiss the picker")
+        XCTAssertTrue(TVUI.tile(app, 1).waitForExistence(timeout: 3))
+        XCTAssertEqual(tiles(app).count, 2)
+        XCTAssertEqual(tileChannels(app, count: 2), ["Demo Sports 1", "Demo Sports 2"])
+    }
+
+    func testSwapPickerChoiceReplacesOnlyThatTile() throws {
+        let app = TVUI.launch(["-SpotterInitialTab", "multiview", "-SpotterMultiviewDemo", "swap"])
+        XCTAssertTrue(element(app, "swap-cancel").waitForExistence(timeout: 10))
+        let before = ["Demo Sports 1", "Demo Sports 2"]  // the fixture, known before the picker covered the tiles
+        var chosen: String?
+        var trail: [String] = []
+        for _ in 0..<14 {
+            if let row = TVUI.focusedRow(app, prefix: "swap-choice."), !before.contains(channelName(row.label)), !row.label.contains("already in Multiview") {
+                chosen = channelName(row.label); break
+            }
+            trail.append(TVUI.focusedRow(app, prefix: "swap-choice.")?.label ?? TVUI.focusedLabelOrEmpty(in: app))
+            TVUI.press(.down)
+        }
+        let name = try XCTUnwrap(chosen, "no enabled choice differing from both assignments; trail \(trail)")
+        TVUI.attach(self, "testSwapChoice-focused-\(name)")
+        TVUI.press(.select)
+        XCTAssertTrue(gone(element(app, "swap-cancel")), "picker did not dismiss after choosing")
+        XCTAssertTrue(waitUntil(5) { self.channelName(TVUI.tile(app, 0).label) == name }, "tile 0 did not take '\(name)'")
+        XCTAssertEqual(channelName(TVUI.tile(app, 1).label), "Demo Sports 2", "the other tile changed")
+        XCTAssertEqual(tiles(app).count, 2)
+        TVUI.attach(self, "testSwapChoice-replaced")
+    }
+
+    func testTileMenuSwapOpensThePicker() throws {
+        let app = openFour()
+        guard TVUI.focusTile(app, index: 2) != nil else { return XCTFail("tile 2 never took focus; \(TVUI.lastTrail)") }
+        XCTAssertTrue(openSwapFromMenu(app), "Swap Stream did not open the picker")
+        XCTAssertTrue(element(app, "swap-cancel").exists)
+        TVUI.attach(self, "testTileMenuSwap-picker")
+        TVUI.press(.menu)
+        XCTAssertTrue(gone(element(app, "swap-cancel")), "Menu did not dismiss the picker")
+        XCTAssertEqual(TVUI.focused(in: app).identifier, "multiview-tile.2", "focus did not return to the swapped tile")
+        // V13: Menu reached the scoped setter, so the SAME tile can open it again.
+        XCTAssertTrue(openSwapFromMenu(app), "the picker did not reopen on the same tile")
+        TVUI.press(.menu)
+        XCTAssertTrue(gone(element(app, "swap-cancel")))
+    }
 }

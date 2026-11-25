@@ -48,6 +48,10 @@ struct TVRootView: View {
         .fullScreenCover(item: PlayerPresentation.binding(coordinator: coordinator)) { controller in
             TVPlayerView(controller: controller).id(controller.id)
         }
+        // The Multiview-full chooser, from the root when no player is up (the player presents it itself otherwise).
+        .sheet(item: MultiviewPresentation.admission(coordinator: coordinator, presenter: .root)) { addition in
+            TVReplacementChooser(addition: addition).id(addition.id)
+        }
         #if DEBUG
         .task { await runPlaybackDemo() }
         #endif
@@ -72,11 +76,12 @@ struct TVRootView: View {
 
     #if DEBUG
     /// `-SpotterPlaybackDemo` / `-SpotterMultiviewDemo`: presents fake media through the real coordinator and UI. A Multiview
-    /// scenario seeds its tiles (the chooser and swap interactions arrive with Task 10) and the playback scenarios are single-player.
+    /// scenario seeds its tiles and opens its chooser/picker, and the playback scenarios are single-player.
     private func runPlaybackDemo() async {
         if let multiviewScenario = InitialMultiviewArgument.value {
             applyPlaybackContext()
             coordinator.seedMultiviewDemo(multiviewScenario)
+            await coordinator.presentMultiviewDemoInteraction(multiviewScenario)
             return
         }
         guard let scenario = InitialPlaybackArgument.value else { return }

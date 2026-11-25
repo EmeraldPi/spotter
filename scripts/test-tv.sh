@@ -119,6 +119,10 @@ TV_UNIT_REQUIRED=(
   "TVMultiviewCommandsTests/performRoutesRemoveAndSwap()=1"
   "TVSurfaceSpikeArgumentTests/parsesFourTiles()=1"
   "TVSurfaceSpikeArgumentTests/rejectsOtherTileCounts(_:)=6"
+  "TVSwapDismissalTests/shouldClearOnlyForThePresentedTile()=1"
+  "TVSwapDismissalTests/staleSwapDismissalNeverClearsNewerPicker()=1"
+  "TVSwapDismissalTests/presentedSwapDismissalClearsItAndTouchesNoEngine()=1"
+  "TVSwapDismissalTests/aNonNilSetNeverClears()=1"
 )
 TV_UI_REQUIRED=(
   "TVShellUITests/testRemoteMovesFocusAcrossTabs()=1"
@@ -147,6 +151,12 @@ TV_UI_REQUIRED=(
   "TVMultiviewUITests/testTileMenuOffersSwapAndRemove()=1"
   "TVMultiviewUITests/testRemovingTheFocusedTileKeepsFocusOnATile()=1"
   "TVMultiviewUITests/testEmptyStateOffersBrowseGames()=1"
+  "TVMultiviewUITests/testReplacementChooserHoldsFocusUntilMenu()=1"
+  "TVMultiviewUITests/testChooserCancelButtonCancels()=1"
+  "TVMultiviewUITests/testSwapPickerOpensAndMenuCancels()=1"
+  "TVMultiviewUITests/testSwapPickerChoiceReplacesOnlyThatTile()=1"
+  "TVMultiviewUITests/testTileMenuSwapOpensThePicker()=1"
+  "TVPlayerUITests/testMenuOnTheChooserReturnsToThePlayer()=1"
 )
 
 run_scheme SpotterTV "${SPOTTER_TV_ONLY_TESTING:-SpotterTVTests}" tv-unit "${TV_UNIT_REQUIRED[@]}"

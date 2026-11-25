@@ -157,4 +157,39 @@ import XCTest
         wait(2.5)  // 5.5 s after the reveal, 2.5 s after the move: only a reset keeps the controls
         XCTAssertTrue(app.buttons["Close player"].exists, "moving focus between controls did not reset the fade")
     }
+
+    /// Chooser over the player (7B D13/Q6, review A2): focus stays in the sheet through the fade, Cancel is reachable, and
+    /// Menu returns to the SAME playing player with fresh controls and focus on Add.
+    func testMenuOnTheChooserReturnsToThePlayer() throws {
+        let app = TVUI.launch(["-SpotterMultiviewDemo", "four", "-SpotterOpenGame", TVUI.liveGameID])
+        XCTAssertTrue(TVUI.focused(in: app).label.hasPrefix("Watch, "))
+        TVUI.press(.select)
+        XCTAssertTrue(element(app, "tv-player").waitForExistence(timeout: 5))
+        XCTAssertNotNil(TVUI.focus(in: app, groups: [(.up, 2), (.right, 3), (.left, 3)]) { $0.label == "Add to Multiview" }, "Add never took focus")
+        TVUI.press(.select)
+        XCTAssertTrue(app.staticTexts["Multiview Is Full"].waitForExistence(timeout: 5) || element(app, "Multiview Is Full").waitForExistence(timeout: 2), "no chooser")
+        XCTAssertEqual(TVUI.focusedRow(app, prefix: "replace-choice.")?.identifier, "replace-choice.0", "chooser did not start on the first Replace row")
+        var sawCancel = false
+        for button in [XCUIRemote.Button.down, .down, .down, .down, .right, .left, .up] {
+            TVUI.press(button)
+            let label = TVUI.focused(in: app).label
+            XCTAssertTrue(label.hasPrefix("Demo Sports") || label == "Cancel", "focus escaped to '\(label)'")
+            if label == "Cancel" { sawCancel = true }
+        }
+        XCTAssertTrue(sawCancel, "Cancel never took focus")
+        wait(5)  // beyond the 4 s fade: the sheet must still hold
+        let held = TVUI.focused(in: app).label
+        XCTAssertTrue(held.hasPrefix("Demo Sports") || held == "Cancel", "focus left the sheet after the fade: '\(held)'")
+        TVUI.attach(self, "testChooserOverPlayer-held")
+        TVUI.press(.menu)
+        waitForGone(element(app, "Multiview Is Full"), timeout: 3, "Menu did not cancel the chooser")
+        XCTAssertTrue(element(app, "tv-player").waitForExistence(timeout: 3), "the player is gone")
+        let pause = app.buttons["Pause"]
+        XCTAssertTrue(pause.waitForExistence(timeout: 5), "controls did not return with the playing control")
+        XCTAssertEqual(pause.value as? String, "Playing")
+        let deadline = Date().addingTimeInterval(5)
+        while TVUI.focusedLabelOrEmpty(in: app) != "Add to Multiview" && Date() < deadline { wait(0.3) }
+        XCTAssertEqual(TVUI.focusedLabelOrEmpty(in: app), "Add to Multiview", "focus did not return to Add")
+        TVUI.attach(self, "testChooserOverPlayer-restored")
+    }
 }

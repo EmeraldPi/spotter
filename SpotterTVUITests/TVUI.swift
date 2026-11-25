@@ -147,4 +147,17 @@ import XCTest
             return $0.elementType != .button && item.exists && $0.frame.contains(CGPoint(x: item.frame.midX, y: item.frame.midY))
         }
     }
+
+    /// The row element (identifier beginning with `prefix`) that sits inside the focused cell. A focused list cell is
+    /// label-less/identifier-less, so rows are addressed through their scoped descendant (7B A2, review A2).
+    static func focusedRow(_ app: XCUIApplication, prefix: String) -> XCUIElement? {
+        let cell = focused(in: app)
+        if cell.identifier.hasPrefix(prefix) { return cell }
+        let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix))
+        for index in 0..<rows.count {
+            let row = rows.element(boundBy: index)
+            if cell.frame.contains(CGPoint(x: row.frame.midX, y: row.frame.midY)) { return row }
+        }
+        return nil
+    }
 }

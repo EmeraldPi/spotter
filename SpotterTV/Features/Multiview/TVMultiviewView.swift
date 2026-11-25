@@ -40,6 +40,10 @@ struct TVMultiviewView: View {
             }
         }
         .safeAreaInset(edge: .top) { AudioSessionNotice() }
+        // TV-scoped binding (not the phone's unscoped one): a stale dismissal never clears a newer picker.
+        .sheet(item: TVSwapDismissal.binding(coordinator: coordinator)) { route in
+            TVStreamPicker(tileID: route.tileID)
+        }
         .toolbarColorScheme(MultiviewChromePolicy.forcesDarkChrome(hasTiles: hasTiles) ? .dark : nil, for: .tabBar)
         .onChange(of: focusedTileID) { _, id in commands.focusChanged(to: id) }
         .onChange(of: session.tiles.map(\.id)) { _, ids in commands.reconcile(tileIDs: ids) }

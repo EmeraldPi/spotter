@@ -20,7 +20,11 @@ struct TVPlayerView: View {
         // VoiceOver users cannot rely on the fade, so the controls stay then.
         let showsControls = chrome.isVisible || voiceOverEnabled
         ZStack {
+            // The chooser's presenter: a stable view (never removed with the controls), apart from the info sheet's.
             Color.black.ignoresSafeArea()
+                .sheet(item: MultiviewPresentation.admission(coordinator: coordinator, presenter: .player), onDismiss: restoreAfterChooser) { addition in
+                    TVReplacementChooser(addition: addition).id(addition.id)
+                }
             PlaybackSurface(controller: controller)
                 .allowsHitTesting(false)
                 .ignoresSafeArea()
@@ -70,11 +74,16 @@ struct TVPlayerView: View {
 
     /// The sheet was dismissed (Menu): a fresh quiet window, and focus back on the control that opened it. The controls
     /// may have been removed while the sheet was up, so the focus claim waits for them to be rendered again.
-    private func restoreAfterInfo() {
+    private func restoreAfterInfo() { restoreFocus(to: .info) }
+
+    /// The chooser was dismissed (Menu, Cancel): the same player stays; fresh controls, focus on Add (the opener).
+    private func restoreAfterChooser() { restoreFocus(to: .add) }
+
+    private func restoreFocus(to control: TVPlayerControls.Control) {
         chrome.interact()
         Task {
             try? await Task.sleep(for: .milliseconds(400))
-            focusedControl = .info
+            focusedControl = control
         }
     }
 }

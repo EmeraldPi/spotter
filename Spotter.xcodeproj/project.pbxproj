@@ -138,6 +138,7 @@
 				Features/Multiview/MultiviewFocusKey.swift,
 				Features/Multiview/MultiviewFocusLayout.swift,
 				Features/Multiview/MultiviewGridLayout.swift,
+				Features/Multiview/MultiviewPickerContent.swift,
 				Features/Multiview/MultiviewPickerRoute.swift,
 				Features/Multiview/MultiviewPresentation.swift,
 				Features/Multiview/MultiviewScoreOverlay.swift,
