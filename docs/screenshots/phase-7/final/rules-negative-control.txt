@@ -1,0 +1,8 @@
+--- negative control (disposable copy, one injected line):
+FAIL tv-no-unscoped-swap
+SpotterTV/Features/Multiview/TVMultiviewView.swift:52:let _x = MultiviewPresentation.swap
+exit 1
+FAIL count: 1
+--- escaped form in a second disposable copy:
+FAIL tv-no-unscoped-swap
+SpotterTV/Features/Multiview/TVMultiviewView.swift:52:let _y = "MultiviewPresentation\.swap"

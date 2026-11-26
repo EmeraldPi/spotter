@@ -53,6 +53,12 @@ done
 idiom=$(grep -rln --include='*.swift' 'userInterfaceIdiom' Spotter SpotterTV | sort || true)
 [ "$idiom" = "Spotter/App/RootTabView.swift" ] && echo "PASS tv-no-idiom" || { echo "FAIL tv-no-idiom"; echo "$idiom"; fail=1; }
 
+# 7C Q5 (review 7E): the unscoped phone swap presenter must never be used on TV. TV owns `TVSwapDismissal.binding`, which is
+# scoped to the presented tile; `MultiviewPresentation.swap` clears unconditionally. Matches the literal use and an escaped form
+# (`MultiviewPresentation\.swap`, as in a pattern string), across all TV Swift sources including previews.
+swap=$(grep -rnE --include='*.swift' 'MultiviewPresentation[\\]*\.swap' SpotterTV || true)
+[ -z "$swap" ] && echo "PASS tv-no-unscoped-swap" || { echo "FAIL tv-no-unscoped-swap"; echo "$swap"; fail=1; }
+
 missing=""
 for t in 'KeychainSecretStore()' 'LiveSourceLoading()' 'PlaybackRuntime.live()' \
   'MatchingDriver(isEnabled: !isDemo)' 'PlaybackDriver(isEnabled: !isDemo)' \

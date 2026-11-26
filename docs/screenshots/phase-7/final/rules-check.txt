@@ -1,0 +1,19 @@
+PASS uikit-in-kit
+PASS no-gcd
+PASS no-anyview
+PASS no-geometryreader
+PASS no-logging
+PASS no-legacy-formatters
+PASS modern-modifiers
+PASS no-nanosecond-sleep
+PASS filtering
+PASS no-rivulet
+PASS engine-product
+PASS hosts
+PASS kit-os-branches
+PASS shared-os-branches
+PASS tv-no-idiom
+PASS tv-no-unscoped-swap
+PASS tv-app-wiring
+PASS tv-manifest-exists
+INFO info-force-unwraps: 14 (URL(string:)! and try! in production code)

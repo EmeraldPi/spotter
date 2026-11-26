@@ -1,0 +1,32 @@
+# Task 16 boundary and membership checks, 2026-11-25, HEAD d4c8726
+
+## TV shared-set (three-way; 'approved inventory' = the …0104/…0133 blocks accepted at 561edc3)
+…0104: 119 entries = 116 .swift + 3 other: ['Preview Content/header-nba.json', 'Preview Content/header-soccer-discovery.json', 'PrivacyInfo.xcprivacy']
+…0133: 4 entries: ['FakePlaybackEngine.swift', 'FakePlaybackRuntime.swift', 'PlaybackAppFixtures.swift', 'PrivacyManifestTests.swift']
+…0104 identical to 561edc3 (7D accepted): True | …0133 identical: True
+compiled Spotter/ files in SpotterTV: 116 ; …0104 .swift: 116 ; equal: True
+compiled SpotterTV/ files: 62 ; on disk: 62 ; equal: True ; TVPendingTabView present: False
+…0104 .swift entries missing on disk: []
+resources exist: {'Preview Content/header-nba.json': True, 'Preview Content/header-soccer-discovery.json': True, 'PrivacyInfo.xcprivacy': True}
+
+## iOS set (final test.sh derived data)
+compiled total 176 | repo paths under Spotter/ 175 | generated/other 1 ['GeneratedAssetSymbols.swift']
+repo set == find Spotter -name '*.swift': True 175
+TV/test paths in the iOS list: []
+
+## git boundaries vs main
+git diff --stat main -- SpotterKit: 0 lines (empty = 0)
+git diff --name-only main -- Spotter SpotterTests:
+Spotter/App/Playback/MultiviewViewport.swift
+Spotter/App/Playback/PlaybackAudioSession.swift
+SpotterTests/FakePlaybackRuntime.swift
+SpotterTests/PlaybackAppFixtures.swift
+SpotterTests/PlaybackAudioSessionPolicyTests.swift
+untracked in Spotter SpotterTV SpotterTests SpotterTVTests SpotterTVUITests SpotterKit: 0
+grep MultiviewPresentation.swap SpotterTV: 0 hits
+SHARED_OS_BRANCHES set (rules-check): SHARED_OS_BRANCHES=(Spotter/App/Playback/MultiviewViewport.swift SpotterTests/FakePlaybackRuntime.swift SpotterTests/PlaybackAppFixtures.swift Spotter/App/Playback/PlaybackAudioSession.swift)
+files with #if os() under Spotter SpotterTests:
+Spotter/App/Playback/MultiviewViewport.swift
+Spotter/App/Playback/PlaybackAudioSession.swift
+SpotterTests/FakePlaybackRuntime.swift
+SpotterTests/PlaybackAppFixtures.swift

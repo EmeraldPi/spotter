@@ -1,0 +1,14 @@
+Final-build D6 luma gate, 2026-11-25, build revision d4c8726 (TV product code last changed in 0962f2e), agent Apple TV 8D12AB7B-... tvOS 27.2.
+Pipeline (unchanged): centre crop 1600x900 at x=1120,y=630 of the 3840x2160 originals (both pairs 3840x2160), luma plane (format=gray),
+blend=all_mode=difference, signalstats YAVG. Controls first; thresholds fixed before the run (advance > 1, non-black > 24).
+CONTROL identical frame vs itself (spike-a-1)         DIFF YAVG = 0            (fails > 1: ok)
+CONTROL black 3840x2160 crop                           crop YAVG = 0            (fails > 24: ok)
+CONTROL two fixture frames 45 apart (HLS segment,
+        1920x1080, same fractional crop 800x450 at 560,315)  DIFF YAVG = 8.67681 (passes > 1: ok)
+SPIKE  (TVSpikeUITests/testLoopbackStreamPlaysWithAudio) spike-a-1 / spike-a-2   crop YAVG = 126.829 / 128.214 (both > 24)   DIFF YAVG = 2.02177 (> 1)
+JOINED (TVLoopbackUITests/testLoopbackSourceToPlayerJoinsValidation) joined-1 / joined-2   crop YAVG = 127.158 / 127.512 (both > 24)   DIFF YAVG = 6.01519 (> 1)
+Burn-in clock/frame read by eye from the top-left of the 1920-wide copies of the 3840x2160 originals (the overlay on spike-a-1/2 reads
+"playing · primary · audio ok · seen: idle,loading,playing"):
+  spike : 00:00:23.367 / 701  ->  00:00:25.600 / 768
+  joined: 00:01:38.533 / 2956 ->  00:01:40.233 / 3007
+The testsrc2 pattern elements (grey block/cross/bar, rainbow bar, dotted tracks) also sit at different positions in each pair.
