@@ -178,6 +178,7 @@ TV_UI_REQUIRED=(
   "TVSourcesUITests/testEditorCancelReturnsFocusToTheSameRow()=1"
   "TVSourcesUITests/testRowMenuOffersSourceActions()=1"
   "TVSourcesUITests/testDeleteAsksFirstAndCancelKeepsTheSource()=1"
+  "TVSourcesUITests/testInvalidAddressShowsTheErrorAndCancelStillCloses()=1"
   "TVSearchUITests/testPrefilledQueryShowsResults()=1"
   "TVSearchUITests/testChannelRowPlaysThatChannel()=1"
   "TVSearchUITests/testTeamStarTogglesFavoriteWithoutOpeningTheGame()=1"
@@ -204,6 +205,12 @@ fi
 # The 7D loopback class (source → search → validated player, plain-HTTP save/reopen) is gated the same way (D1): its cases skip
 # without the fixture URL, so the default run excludes the class; the slice gate runs each method by hand on a fresh container.
 RUN_SCHEME_EXTRA=(-skip-testing:SpotterTVUITests/TVSpikeUITests -skip-testing:SpotterTVUITests/TVLoopbackUITests)
+# The gated loopback class never runs here, so a deleted or renamed case would go unnoticed: require every gated method to exist.
+for gated in testPlainHTTPPlaylistLoadsChannelsAndSurvivesRelaunch testLoopbackSourceToPlayerJoinsValidation testCancelDuringAHeldCheckClosesTheEditorAndSavesNothing; do
+  if ! grep -q "func $gated()" SpotterTVUITests/TVLoopbackUITests.swift; then
+    echo "tv-loopback: FAIL gated case missing: $gated"; exit 1
+  fi
+done
 run_scheme SpotterTVUI "${SPOTTER_TV_UI_ONLY_TESTING:-SpotterTVUITests}" tv-ui "${TV_UI_REQUIRED[@]}"
 echo "tv-spike: NOT RUN (gated; not green) — evidence in docs/superpowers/verification/2026-11-24-phase-7-surface-spike.md"
 echo "tv-loopback: NOT RUN (gated; not green) — evidence in docs/superpowers/verification/2026-11-25-phase-7d-loopback.md"
