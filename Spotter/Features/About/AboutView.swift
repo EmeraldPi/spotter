@@ -30,6 +30,9 @@ struct AboutView: View {
                     }
                     .accessibilityElement(children: .combine)
                 }
+                Link(destination: AboutCatalog.privacyPolicyURL) {
+                    Text("Privacy Policy")
+                }
             }
             Section("Notices") {
                 Text(AboutCatalog.espnNotice)

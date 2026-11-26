@@ -30,6 +30,14 @@ struct TVAboutView: View {
                 }
                 .accessibilityElement(children: .combine)
                 .focusable()
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Privacy Policy")
+                    Text(verbatim: AboutCatalog.privacyPolicyURL.absoluteString)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+                .focusable()
             }
             Section("Notices") {
                 Text(AboutCatalog.espnNotice).focusable()

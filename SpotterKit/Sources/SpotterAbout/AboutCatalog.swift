@@ -6,6 +6,7 @@ public enum AboutCatalog {
     public static let aetherEngineVersion = "7.70.0"
 
     public static let sourceURL = URL(string: "https://github.com/EmeraldPi/spotter")!
+    public static let privacyPolicyURL = URL(string: "https://github.com/EmeraldPi/spotter/blob/main/PRIVACY.md")!
     public static let spotterLicenseNotice = "GPL-3.0 (version 3 only) with an App Store / DRM exception."
     public static let espnNotice = "Schedule data from ESPN. Spotter is not affiliated with ESPN."
     public static let contentNotice = "Spotter provides no content; users supply their own IPTV service."

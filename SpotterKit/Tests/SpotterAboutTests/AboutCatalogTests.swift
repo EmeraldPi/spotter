@@ -73,6 +73,10 @@ import Testing
         #expect(Set(AboutCatalog.skills.map(\.id)).count == 3)
     }
 
+    @Test func privacyPolicyURL() {
+        #expect(AboutCatalog.privacyPolicyURL.absoluteString == "https://github.com/EmeraldPi/spotter/blob/main/PRIVACY.md")
+    }
+
     @Test func everyResourceIsReachable() {
         let reachable = Set(AboutCatalog.disclosures.flatMap(\.licenses)).union([.spotter, .gpl3])
         #expect(reachable == Set(LicenseResource.allCases))
