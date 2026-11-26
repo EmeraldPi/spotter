@@ -1,0 +1,61 @@
+Attributes: Button, 0x103e535c0, {{403.0, 830.0}, {227.5, 74.0}}, label: 'Guide · 4', Focused, Selected
+Element subtree:
+ →Button, 0x103e535c0, {{403.0, 830.0}, {227.5, 74.0}}, label: 'Guide · 4', Focused, Selected
+Path to element:
+ →Application, 0x103e48100, pid: 73209, label: 'Spotter'
+  ↳Window (Main), 0x103e49190, {{0.0, 0.0}, {1920.0, 1080.0}}
+   ↳Other, 0x103e4a320, {{0.0, 0.0}, {1920.0, 1080.0}}
+    ↳Other, 0x103e4f040, {{0.0, 0.0}, {1920.0, 1080.0}}
+     ↳Other, 0x103e3c170, {{0.0, 0.0}, {1920.0, 1080.0}}
+      ↳Other, 0x103e4cdf0, {{0.0, 0.0}, {1920.0, 1080.0}}
+       ↳Other, 0x103e50fe0, {{0.0, 0.0}, {1920.0, 1080.0}}
+        ↳Other, 0x103e51110, {{0.0, 0.0}, {1920.0, 1080.0}}
+         ↳Other, 0x103e51240, {{0.0, 0.0}, {1920.0, 1080.0}}
+          ↳Other, 0x103e51370, {{0.0, 0.0}, {1920.0, 1080.0}}
+           ↳Other, 0x103e51810, {{0.0, 0.0}, {1920.0, 1080.0}}
+            ↳Other, 0x103e51940, {{0.0, 0.0}, {1920.0, 1080.0}}
+             ↳Other, 0x103e51a70, {{0.0, 0.0}, {1920.0, 1080.0}}
+              ↳Other, 0x103e51e00, {{0.0, 0.0}, {1920.0, 1080.0}}
+               ↳Other, 0x103e51f30, {{0.0, 0.0}, {1920.0, 1080.0}}
+                ↳Other, 0x103e52060, {{0.0, 0.0}, {1920.0, 1080.0}}
+                 ↳Other, 0x103e52190, {{0.0, 0.0}, {1920.0, 1080.0}}
+                  ↳ScrollView, 0x103e522c0, {{0.0, 0.0}, {1920.0, 1080.0}}
+                   ↳Other, 0x103e523f0, {{0.0, 139.0}, {1840.0, 1561.5}}
+                    ↳Other, 0x103e53360, {{160.0, 830.0}, {659.0, 74.0}}, label: 'Stream type'
+                     ↳Button, 0x103e535c0, {{403.0, 830.0}, {227.5, 74.0}}, label: 'Guide · 4', Focused, Selected
+Query chain:
+ →Find: Target Application 'com.emeraldpi.spotter'
+  Output: {
+    Application, 0x1060c5ae0, pid: 73209, label: 'Spotter'
+  }
+  ↪︎Find: Descendants matching type Button
+    Output: {
+      Button, 0x103e9aa00, {{468.0, -98.8}, {139.5, 31.5}}, identifier: 'sportscourt', label: 'Games'
+      Button, 0x103e9ac60, {{672.5, -98.8}, {165.5, 31.5}}, identifier: 'rectangle.split.2x2', label: 'Multiview'
+      Button, 0x103e9aec0, {{903.0, -99.0}, {144.0, 32.0}}, identifier: 'antenna.radiowaves.left.and.right', label: 'Sources'
+      Button, 0x103e9b120, {{1112.0, -101.0}, {146.0, 36.0}}, identifier: 'gearshape', label: 'Settings'
+      Button, 0x103e9b380, {{1323.0, -99.8}, {129.5, 33.5}}, identifier: 'magnifyingglass', label: 'Search'
+      Button, 0x103e96650, {{436.5, 436.5}, {97.5, 66.0}}, identifier: 'star', label: 'Favorite Grizzlies'
+      Button, 0x103e96780, {{1386.0, 436.5}, {97.5, 66.0}}, identifier: 'star', label: 'Favorite Cavaliers'
+      Button, 0x103e96b10, {{160.0, 668.5}, {1600.0, 133.5}}, label: 'Watch, ESPN FHD, Home Xtream'
+      Button, 0x103e97bb0, {{1657.0, 977.0}, {103.0, 66.0}}, identifier: 'stream-add.guide.0', label: 'Add to Multiview'
+      Button, 0x103e98530, {{1657.0, 1145.0}, {103.0, 66.0}}, identifier: 'stream-add.guide.1', label: 'Add to Multiview'
+      Button, 0x103e98d80, {{1657.0, 1294.5}, {103.0, 66.0}}, identifier: 'stream-add.guide.2', label: 'Add to Multiview'
+      Button, 0x103e99700, {{1657.0, 1443.5}, {103.0, 66.0}}, identifier: 'stream-add.guide.3', label: 'Add to Multiview'
+      Button, 0x103e99830, {{160.0, 1594.5}, {236.5, 66.0}}, label: 'Multiview'
+      Button, 0x103e96fd0, {{160.0, 834.0}, {227.0, 66.0}}, label: 'Broadcast · 7'
+      Button, 0x103e97100, {{403.0, 830.0}, {227.5, 74.0}}, label: 'Guide · 4', Focused, Selected
+      Button, 0x103e97230, {{646.5, 834.0}, {172.5, 66.0}}, label: 'Name · 2'
+      Button, 0x103e97490, {{160.0, 932.0}, {1473.0, 156.0}}, label: 'ESPN FHD, NBA Basketball: Memphis Grizzlies at Cleveland Cavaliers · 9:04 PM–12:04 AM'
+      Button, 0x103e97e10, {{160.0, 1100.0}, {1473.0, 156.0}}, label: 'ESPN HD, NBA Basketball: Memphis Grizzlies at Cleveland Cavaliers · 9:04 PM–12:04 AM'
+      Button, 0x103e98790, {{160.0, 1268.0}, {1473.0, 118.5}}, label: 'Sports 7 4K, NBA Tonight: Grizzlies @ Cavaliers · 8:54 PM–12:04 AM'
+      Button, 0x103e98fe0, {{160.0, 1398.5}, {1473.0, 156.0}}, label: 'NBA League Pass 3: Grizzlies vs Cavaliers HD, Grizzlies at Cavaliers · 9:04 PM–12:04 AM'
+    }
+    ↪︎Find: Elements matching predicate 'label BEGINSWITH "Guide · "'
+      Output: {
+        Button, 0x103e8f010, {{403.0, 830.0}, {227.5, 74.0}}, label: 'Guide · 4', Focused, Selected
+      }
+      ↪︎Find: First Match
+        Output: {
+          Button, 0x103e82fb0, {{403.0, 830.0}, {227.5, 74.0}}, label: 'Guide · 4', Focused, Selected
+        }

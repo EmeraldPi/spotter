@@ -191,6 +191,7 @@ TV_UI_REQUIRED=(
   "TVSettingsUITests/testLicenseScrollsToTheEndWithTheRemote()=1"
   "TVSettingsUITests/testAboutListsTheEngineVersion()=1"
   "TVSettingsUITests/testDiagnosticsToggleFlipsOnClick()=1"
+  "TVRemoteAuditUITests/testSelectedChoiceShowsACheckmark()=1"
 )
 
 run_scheme SpotterTV "${SPOTTER_TV_ONLY_TESTING:-SpotterTVTests}" tv-unit "${TV_UNIT_REQUIRED[@]}"

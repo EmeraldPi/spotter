@@ -1,0 +1,60 @@
+Attributes: Button, 0x1046b16d0, {{418.5, 635.0}, {174.0, 74.0}}, label: 'Dark', Focused, Selected
+Element subtree:
+ →Button, 0x1046b16d0, {{418.5, 635.0}, {174.0, 74.0}}, label: 'Dark', Focused, Selected
+Path to element:
+ →Application, 0x1046ab3c0, pid: 73219, label: 'Spotter'
+  ↳Window (Main), 0x1046a7ae0, {{0.0, 0.0}, {1920.0, 1080.0}}
+   ↳Other, 0x1046ac0e0, {{0.0, 0.0}, {1920.0, 1080.0}}
+    ↳Other, 0x1046ac210, {{0.0, 0.0}, {1920.0, 1080.0}}
+     ↳Other, 0x1046aa930, {{0.0, 0.0}, {1920.0, 1080.0}}
+      ↳Other, 0x104685170, {{0.0, 0.0}, {1920.0, 1080.0}}
+       ↳Other, 0x1046ac340, {{0.0, 0.0}, {1920.0, 1080.0}}
+        ↳Other, 0x1046ac470, {{0.0, 0.0}, {1920.0, 1080.0}}
+         ↳Other, 0x1046ac5a0, {{0.0, 0.0}, {1920.0, 1080.0}}
+          ↳Other, 0x1046acad0, {{0.0, 0.0}, {1920.0, 1080.0}}
+           ↳Other, 0x1046acc00, {{0.0, 0.0}, {1920.0, 1080.0}}
+            ↳Other, 0x1046acd30, {{0.0, 0.0}, {1920.0, 1080.0}}
+             ↳Other, 0x1046ace60, {{0.0, 0.0}, {1920.0, 1080.0}}
+              ↳Other, 0x1046ad1f0, {{0.0, 0.0}, {1920.0, 1080.0}}
+               ↳Other, 0x1046ad320, {{0.0, 0.0}, {1920.0, 1080.0}}
+                ↳Other, 0x1046ad450, {{0.0, 0.0}, {1920.0, 1080.0}}
+                 ↳Other, 0x1046ad580, {{0.0, 0.0}, {1920.0, 1080.0}}
+                  ↳Table, 0x1046ad6b0, {{0.0, 0.0}, {1920.0, 1080.0}}
+                   ↳Cell, 0x1046b0fb0, {{80.0, 633.0}, {1760.0, 78.0}}, label: 'System, Light, Dark'
+                    ↳Other, 0x1046b10e0, {{80.0, 633.0}, {1760.0, 78.0}}
+                     ↳Other, 0x1046b1210, {{80.0, 633.0}, {1760.0, 78.0}}
+                      ↳Other, 0x1046b1340, {{100.0, 635.0}, {492.5, 74.0}}, label: 'Appearance'
+                       ↳Button, 0x1046b16d0, {{418.5, 635.0}, {174.0, 74.0}}, label: 'Dark', Focused, Selected
+Query chain:
+ →Find: Target Application 'com.emeraldpi.spotter'
+  Output: {
+    Application, 0x1046d96b0, pid: 73219, label: 'Spotter'
+  }
+  ↪︎Find: Descendants matching type Button
+    Output: {
+      Button, 0x10da139a0, {{468.0, 64.2}, {139.5, 31.5}}, identifier: 'sportscourt', label: 'Games'
+      Button, 0x10da13c00, {{672.5, 64.2}, {165.5, 31.5}}, identifier: 'rectangle.split.2x2', label: 'Multiview'
+      Button, 0x10da13e60, {{903.0, 64.0}, {144.0, 32.0}}, identifier: 'antenna.radiowaves.left.and.right', label: 'Sources'
+      Button, 0x10da140c0, {{1112.0, 62.0}, {146.0, 36.0}}, identifier: 'gearshape', label: 'Settings'
+      Button, 0x10da14320, {{1323.0, 63.2}, {129.5, 33.5}}, identifier: 'magnifyingglass', label: 'Search'
+      Button, 0x10da0c1f0, {{91.5, 361.0}, {1727.0, 39.5}}, label: 'Favorite Teams'
+      Button, 0x10da0d160, {{93.5, 443.5}, {1725.0, 35.0}}, label: 'League Order'
+      Button, 0x10da0e0d0, {{87.0, 521.0}, {1731.5, 39.5}}, label: 'Hidden Leagues'
+      Button, 0x10da10470, {{1483.5, 776.5}, {91.0, 66.0}}, identifier: 'minus', label: 'Decrease channel refresh interval'
+      Button, 0x10da106d0, {{1729.0, 776.5}, {91.0, 66.0}}, identifier: 'plus', label: 'Increase channel refresh interval'
+      Button, 0x10da10df0, {{1500.0, 868.5}, {91.0, 66.0}}, identifier: 'minus', label: 'Decrease guide refresh interval'
+      Button, 0x10da11050, {{1729.0, 868.5}, {91.0, 66.0}}, identifier: 'plus', label: 'Increase guide refresh interval'
+      Button, 0x10da11e50, {{93.5, 1066.0}, {1725.0, 37.5}}, label: 'About'
+      Button, 0x10da127d0, {{93.5, 1145.5}, {1725.0, 38.5}}, label: 'Diagnostics'
+      Button, 0x10da0f630, {{100.0, 639.0}, {157.0, 66.0}}, label: 'System'
+      Button, 0x10da0f760, {{277.0, 639.0}, {125.5, 66.0}}, label: 'Light'
+      Button, 0x10da0f890, {{418.5, 635.0}, {174.0, 74.0}}, label: 'Dark', Focused, Selected
+    }
+    ↪︎Find: Elements matching predicate 'label BEGINSWITH "Dark"'
+      Output: {
+        Button, 0x10da04d90, {{418.5, 635.0}, {174.0, 74.0}}, label: 'Dark', Focused, Selected
+      }
+      ↪︎Find: First Match
+        Output: {
+          Button, 0x103cf3840, {{418.5, 635.0}, {174.0, 74.0}}, label: 'Dark', Focused, Selected
+        }
