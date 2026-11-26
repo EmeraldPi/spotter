@@ -1,0 +1,5 @@
+screen: search
+verdict: systemOnly([[XCUIAccessibilityAuditType(rawValue: 131072)] Text clipped | type=45 id='' label='Search teams, games, channels' frame=(76.0, 156.0, 1768.0, 72.0) | Text of this UISearchBarTextField may be clipped at larger Dynamic Type sizes.])
+controls checked: ["Search", "Games", "Settings"]
+controls still exposed after the audit: ["Search", "Games", "Settings"]
+reach targets: []

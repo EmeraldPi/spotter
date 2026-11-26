@@ -1,0 +1,5 @@
+screen: settings
+verdict: clean
+controls checked: ["System", "Dark", "Light", "Decrease channel refresh interval", "Increase channel refresh interval", "Diagnostics"]
+controls still exposed after the audit: ["System", "Dark", "Light", "Decrease channel refresh interval", "Increase channel refresh interval", "Diagnostics"]
+reach targets: ["Dark", "Increase channel refresh interval", "Diagnostics"]

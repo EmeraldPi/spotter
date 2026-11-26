@@ -1,0 +1,1 @@
+reduce-motion-end: voiceOver=false reduceMotion=true differentiateWithoutColor=false boldText=false

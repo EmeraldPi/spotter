@@ -1,0 +1,5 @@
+screen: player
+verdict: clean
+controls checked: ["Close player", "Stream information", "Add to Multiview", "Pause", "Mute", "tv-player"]
+controls still exposed after the audit: ["Close player", "Stream information", "Add to Multiview", "Pause", "Mute", "tv-player"]
+reach targets: ["Close player", "Pause"]

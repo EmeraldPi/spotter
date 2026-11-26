@@ -1,0 +1,5 @@
+screen: disclosure
+thrown: none
+duration: 2.4 s
+raw issues: 1
+[XCUIAccessibilityAuditType(rawValue: 8)] Label not human-readable | type=48 id='' label='https://github.com/superuser404notfound/AetherEngine/tree/7.70.0' frame=(100.0, 854.0, 874.0, 35.0) | The accessibilityLabel of this SwiftUI.AccessibilityNode is not human-readable.

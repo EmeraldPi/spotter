@@ -1,0 +1,5 @@
+screen: editor-xtream
+verdict: clean
+controls checked: ["Server", "Username", "Password", "source-editor-add", "source-editor-cancel"]
+controls still exposed after the audit: ["Server", "Username", "Password", "source-editor-add", "source-editor-cancel"]
+reach targets: ["Server", "Username", "Password", "source-editor-cancel"]

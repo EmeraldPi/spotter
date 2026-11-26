@@ -139,6 +139,8 @@ TV_UNIT_REQUIRED=(
   "TVReorderStepTests/edgesAndOutOfRangeAreNil()=1"
   "TVReorderStepTests/movesMatchSwiftUIMoveSemantics()=1"
   "TVLicenseParagraphsTests/splitRoundTripsEveryBundledLicense(_:)=9"
+  "TVRowEndFixtureTests/featuredRowOrderIsStable()=1"
+  "TVRowEndFixtureTests/firstLeagueRowOrderIsStable()=1"
 )
 TV_UI_REQUIRED=(
   "TVShellUITests/testRemoteMovesFocusAcrossTabs()=1"
@@ -192,6 +194,33 @@ TV_UI_REQUIRED=(
   "TVSettingsUITests/testAboutListsTheEngineVersion()=1"
   "TVSettingsUITests/testDiagnosticsToggleFlipsOnClick()=1"
   "TVRemoteAuditUITests/testSelectedChoiceShowsACheckmark()=1"
+  "TVAccessibilityAuditUITests/testAuditAbout()=1"
+  "TVAccessibilityAuditUITests/testAuditChooser()=1"
+  "TVAccessibilityAuditUITests/testAuditDiagnostics()=1"
+  "TVAccessibilityAuditUITests/testAuditEditorM3U()=1"
+  "TVAccessibilityAuditUITests/testAuditEditorXtream()=1"
+  "TVAccessibilityAuditUITests/testAuditFavorites()=1"
+  "TVAccessibilityAuditUITests/testAuditGamePage()=1"
+  "TVAccessibilityAuditUITests/testAuditGames()=1"
+  "TVAccessibilityAuditUITests/testAuditHidden()=1"
+  "TVAccessibilityAuditUITests/testAuditLeagueOrder()=1"
+  "TVAccessibilityAuditUITests/testAuditLicense()=1"
+  "TVAccessibilityAuditUITests/testAuditMultiviewEmpty()=1"
+  "TVAccessibilityAuditUITests/testAuditMultiviewFour()=1"
+  "TVAccessibilityAuditUITests/testAuditPlayer()=1"
+  "TVAccessibilityAuditUITests/testAuditSearch()=1"
+  "TVAccessibilityAuditUITests/testAuditSettings()=1"
+  "TVAccessibilityAuditUITests/testAuditSources()=1"
+  "TVAccessibilityAuditUITests/testAuditSwapPicker()=1"
+  "TVRemoteAuditUITests/testFeaturedRowRightEndStaysOnTheLastCard()=1"
+  "TVRemoteAuditUITests/testLeagueRowRightEndStaysInTheRow()=1"
+  "TVRemoteAuditUITests/testSwapPickerCancelRowCancels()=1"
+  "TVRemoteAuditUITests/testChooserIsPresentedExactlyOnce()=1"
+  "TVRemoteAuditUITests/testFailedTileMenuOffersRetryAndTryNext()=1"
+  "TVRemoteAuditUITests/testStopAllLandsOnBrowseGames()=1"
+  "TVRemoteAuditUITests/testPinFlipsTheRowMenuToItsInverseAndBack()=1"
+  "TVRemoteAuditUITests/testWrongGameIsOfferedSelectableAndClosesTheMenu()=1"
+  "TVRemoteAuditUITests/testConfirmedDeleteRemovesTheSourceAndRecordsTheLanding()=1"
 )
 
 run_scheme SpotterTV "${SPOTTER_TV_ONLY_TESTING:-SpotterTVTests}" tv-unit "${TV_UNIT_REQUIRED[@]}"
@@ -205,13 +234,21 @@ fi
 # It is NOT green: its result lives in the spike record, never in the tv-ui line.
 # The 7D loopback class (source → search → validated player, plain-HTTP save/reopen) is gated the same way (D1): its cases skip
 # without the fixture URL, so the default run excludes the class; the slice gate runs each method by hand on a fresh container.
-RUN_SCHEME_EXTRA=(-skip-testing:SpotterTVUITests/TVSpikeUITests -skip-testing:SpotterTVUITests/TVLoopbackUITests)
+# The 7E assistive-settings class (VoiceOver / Reduce Motion / Differentiate Without Color) mutates simulator-global preferences, so it is
+# gated on SPOTTER_AT_SETTING and driven only by scripts/test-tv-assistive.sh (which switches the setting on and restores it).
+RUN_SCHEME_EXTRA=(-skip-testing:SpotterTVUITests/TVSpikeUITests -skip-testing:SpotterTVUITests/TVLoopbackUITests -skip-testing:SpotterTVUITests/TVAssistiveSettingsUITests)
 # The gated loopback class never runs here, so a deleted or renamed case would go unnoticed: require every gated method to exist.
 for gated in testPlainHTTPPlaylistLoadsChannelsAndSurvivesRelaunch testLoopbackSourceToPlayerJoinsValidation testCancelDuringAHeldCheckClosesTheEditorAndSavesNothing; do
   if ! grep -q "func $gated()" SpotterTVUITests/TVLoopbackUITests.swift; then
     echo "tv-loopback: FAIL gated case missing: $gated"; exit 1
   fi
 done
+for gated in testVoiceOver testReduceMotion testDifferentiateWithoutColor testObservedStateMatchesTheSnapshot; do
+  if ! grep -q "func $gated()" SpotterTVUITests/TVAssistiveSettingsUITests.swift; then
+    echo "tv-assistive: FAIL gated case missing: $gated"; exit 1
+  fi
+done
 run_scheme SpotterTVUI "${SPOTTER_TV_UI_ONLY_TESTING:-SpotterTVUITests}" tv-ui "${TV_UI_REQUIRED[@]}"
 echo "tv-spike: NOT RUN (gated; not green) — evidence in docs/superpowers/verification/2026-11-24-phase-7-surface-spike.md"
 echo "tv-loopback: NOT RUN (gated; not green) — evidence in docs/superpowers/verification/2026-11-25-phase-7d-loopback.md"
+echo "tv-assistive: NOT RUN (gated; not green) — evidence in docs/superpowers/verification/2026-11-25-phase-7-tvos.md"

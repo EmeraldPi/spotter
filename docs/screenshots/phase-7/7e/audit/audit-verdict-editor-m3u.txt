@@ -1,0 +1,5 @@
+screen: editor-m3u
+verdict: clean
+controls checked: ["Playlist URL", "source-editor-add", "source-editor-cancel", "M3U", "Xtream Codes"]
+controls still exposed after the audit: ["Playlist URL", "source-editor-add", "source-editor-cancel", "M3U", "Xtream Codes"]
+reach targets: ["Playlist URL", "source-editor-add", "source-editor-cancel"]

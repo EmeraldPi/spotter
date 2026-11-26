@@ -1,0 +1,2 @@
+expected: voiceover=0 reduce-motion=0 differentiate-without-color=0
+actual:   voiceover=0 reduce-motion=0 differentiate-without-color=0

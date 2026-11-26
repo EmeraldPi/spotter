@@ -1,0 +1,5 @@
+screen: chooser
+verdict: clean
+controls checked: ["Multiview Is Full", "Incoming: Demo Sports 5", "replace-choice.0", "Cancel"]
+controls still exposed after the audit: ["Multiview Is Full", "Incoming: Demo Sports 5", "replace-choice.0", "Cancel"]
+reach targets: ["Cancel", "replace-choice.0"]

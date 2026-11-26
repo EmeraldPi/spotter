@@ -1,0 +1,5 @@
+screen: license
+verdict: clean
+controls checked: ["license-paragraph.0"]
+controls still exposed after the audit: ["license-paragraph.0"]
+reach targets: []

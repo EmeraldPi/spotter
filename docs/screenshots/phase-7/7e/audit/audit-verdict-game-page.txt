@@ -1,0 +1,5 @@
+screen: game-page
+verdict: clean
+controls checked: ["Watch, ", "Broadcast · ", "Guide · ", "Name · ", "stream-row.broadcast.0"]
+controls still exposed after the audit: ["Watch, ", "Broadcast · ", "Guide · ", "Name · ", "stream-row.broadcast.0"]
+reach targets: ["stream-row.broadcast.1", "Broadcast · "]

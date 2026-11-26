@@ -1,0 +1,5 @@
+screen: games
+verdict: clean
+controls checked: ["Today", "Tomorrow", "hero.401910007", "Games", "Multiview", "Sources", "Settings", "Search"]
+controls still exposed after the audit: ["Today", "Tomorrow", "hero.401910007", "Games", "Multiview", "Sources", "Settings", "Search"]
+reach targets: ["Tomorrow", "hero."]

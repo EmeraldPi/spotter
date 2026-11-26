@@ -1,0 +1,4 @@
+screen: favorites
+thrown: none
+duration: 2.4 s
+raw issues: 0

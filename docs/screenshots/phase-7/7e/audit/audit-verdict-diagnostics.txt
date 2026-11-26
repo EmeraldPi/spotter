@@ -1,0 +1,5 @@
+screen: diagnostics
+verdict: clean
+controls checked: ["diagnostics-verbose-toggle"]
+controls still exposed after the audit: ["diagnostics-verbose-toggle"]
+reach targets: ["diagnostics-verbose-toggle"]

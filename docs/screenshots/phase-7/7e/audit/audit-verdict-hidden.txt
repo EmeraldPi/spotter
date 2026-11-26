@@ -1,0 +1,5 @@
+screen: hidden
+verdict: clean
+controls checked: ["hidden-row.0", "Unhide football/nfl"]
+controls still exposed after the audit: ["hidden-row.0", "Unhide football/nfl"]
+reach targets: ["Unhide football/nfl"]

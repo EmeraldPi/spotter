@@ -1,0 +1,1 @@
+focus landing after a confirmed delete of 'Home Xtream': 'Add Source' (rows now 1)

@@ -1,0 +1,5 @@
+screen: league-order
+verdict: clean
+controls checked: ["league-row.0", "Move UEFA Nations League up"]
+controls still exposed after the audit: ["league-row.0", "Move UEFA Nations League up"]
+reach targets: ["Move UEFA Nations League up"]

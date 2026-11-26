@@ -1,0 +1,5 @@
+screen: sources
+verdict: clean
+controls checked: ["source-row.0", "source-row.1", "Add Source"]
+controls still exposed after the audit: ["source-row.0", "source-row.1", "Add Source"]
+reach targets: ["source-row.1", "Add Source"]

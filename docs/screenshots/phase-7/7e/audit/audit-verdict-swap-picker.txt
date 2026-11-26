@@ -1,0 +1,5 @@
+screen: swap-picker
+verdict: clean
+controls checked: ["swap-cancel", "Swap Stream"]
+controls still exposed after the audit: ["swap-cancel", "Swap Stream"]
+reach targets: ["swap-cancel"]

@@ -1,0 +1,5 @@
+screen: multiview-four
+verdict: clean
+controls checked: ["multiview-tile.0", "multiview-tile.1", "multiview-tile.2", "multiview-tile.3", "Stop All", "Grid", "Focus"]
+controls still exposed after the audit: ["multiview-tile.0", "multiview-tile.1", "multiview-tile.2", "multiview-tile.3", "Stop All", "Grid", "Focus"]
+reach targets: ["multiview-tile.0", "multiview-tile.1", "multiview-tile.2", "multiview-tile.3"]

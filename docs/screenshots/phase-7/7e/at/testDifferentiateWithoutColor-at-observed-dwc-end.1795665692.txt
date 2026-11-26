@@ -1,0 +1,1 @@
+dwc-end: voiceOver=false reduceMotion=false differentiateWithoutColor=true boldText=false
