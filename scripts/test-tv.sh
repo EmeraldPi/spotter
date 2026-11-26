@@ -123,6 +123,11 @@ TV_UNIT_REQUIRED=(
   "TVSwapDismissalTests/staleSwapDismissalNeverClearsNewerPicker()=1"
   "TVSwapDismissalTests/presentedSwapDismissalClearsItAndTouchesNoEngine()=1"
   "TVSwapDismissalTests/aNonNilSetNeverClears()=1"
+  "TVLaunchArgumentTests/emptyLibraryFlagIsPresenceOnly()=1"
+  "TVLaunchArgumentTests/offlineScheduleFlagIsPresenceOnlyAndDemoContentWins()=1"
+  "TVSimulatedFileLossTests/missingChannelCacheUnderFreshMetadataWaitsForRefreshNow()=1"
+  "TVSimulatedFileLossTests/missingChannelCacheIsRestoredByRefreshNow()=1"
+  "TVSimulatedFileLossTests/missingIndexWithSecretsPresentReadsEmptyAndReAddWorks()=1"
 )
 TV_UI_REQUIRED=(
   "TVShellUITests/testRemoteMovesFocusAcrossTabs()=1"
@@ -157,6 +162,11 @@ TV_UI_REQUIRED=(
   "TVMultiviewUITests/testSwapPickerChoiceReplacesOnlyThatTile()=1"
   "TVMultiviewUITests/testTileMenuSwapOpensThePicker()=1"
   "TVPlayerUITests/testMenuOnTheChooserReturnsToThePlayer()=1"
+  "TVSourcesUITests/testEmptyLibraryOffersAddSource()=1"
+  "TVSourcesUITests/testTypedPlaylistURLReachesTheField()=1"
+  "TVSourcesUITests/testEditorCancelReturnsFocusToTheSameRow()=1"
+  "TVSourcesUITests/testRowMenuOffersSourceActions()=1"
+  "TVSourcesUITests/testDeleteAsksFirstAndCancelKeepsTheSource()=1"
 )
 
 run_scheme SpotterTV "${SPOTTER_TV_ONLY_TESTING:-SpotterTVTests}" tv-unit "${TV_UNIT_REQUIRED[@]}"
@@ -168,6 +178,9 @@ if [ "${SPOTTER_TV_SKIP_UI:-}" = "1" ]; then
 fi
 # The surface spike is gated on a loopback fixture and skips without it, so the default run excludes it (D3).
 # It is NOT green: its result lives in the spike record, never in the tv-ui line.
-RUN_SCHEME_EXTRA=(-skip-testing:SpotterTVUITests/TVSpikeUITests)
+# The 7D loopback class (source → search → validated player, plain-HTTP save/reopen) is gated the same way (D1): its cases skip
+# without the fixture URL, so the default run excludes the class; the slice gate runs each method by hand on a fresh container.
+RUN_SCHEME_EXTRA=(-skip-testing:SpotterTVUITests/TVSpikeUITests -skip-testing:SpotterTVUITests/TVLoopbackUITests)
 run_scheme SpotterTVUI "${SPOTTER_TV_UI_ONLY_TESTING:-SpotterTVUITests}" tv-ui "${TV_UI_REQUIRED[@]}"
 echo "tv-spike: NOT RUN (gated; not green) — evidence in docs/superpowers/verification/2026-11-24-phase-7-surface-spike.md"
+echo "tv-loopback: NOT RUN (gated; not green) — evidence in docs/superpowers/verification/2026-11-25-phase-7d-loopback.md"

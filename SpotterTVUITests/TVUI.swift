@@ -160,4 +160,116 @@ import XCTest
         }
         return nil
     }
+
+    // MARK: Phase 7D (Sources, Search, Settings, About, Diagnostics)
+
+    /// Launches SpotterTV with exactly `arguments`: no demo flag, so production Sources, Keychain, cache, matching, live
+    /// runtime and validation run (Phase 7D loopback). Pair it with `-SpotterOfflineSchedule` so ESPN is never contacted.
+    static func launchProduction(_ arguments: [String]) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = arguments
+        app.launch()
+        return app
+    }
+
+    static func element(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {
+        app.descendants(matching: .any)[identifier]
+    }
+
+    /// Elements whose identifier begins with `prefix` (rows are addressed by identifier, never by position in a query).
+    static func elements(_ app: XCUIApplication, identifierPrefix prefix: String) -> XCUIElementQuery {
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix))
+    }
+
+    /// The accessibility label of `element` or, when it is empty, of the first labelled descendant that lies inside it.
+    /// A list cell can have an empty wrapper label with a labelled, actionable descendant (`focusedRow`/`menuItem`).
+    private static func actionableLabel(_ element: XCUIElement, in app: XCUIApplication) -> String {
+        if !element.label.isEmpty { return element.label }
+        let frame = element.frame
+        let inner = app.descendants(matching: .any).matching(NSPredicate(format: "label != ''"))
+        for index in 0..<min(inner.count, 80) {
+            let candidate = inner.element(boundBy: index)
+            if frame.contains(CGPoint(x: candidate.frame.midX, y: candidate.frame.midY)) { return candidate.label }
+        }
+        return ""
+    }
+
+    /// LABEL SWEEP, not an AT audit (D10). Every visible actionable control must carry a semantic label (a text field may
+    /// use its placeholder). Cells count only through their labelled descendant. Returns the number of controls checked and
+    /// fails when fewer than `minimum` were found (a zero-hit sweep is vacuous), or when any is unlabelled.
+    @discardableResult
+    static func assertEveryControlIsLabeled(
+        _ app: XCUIApplication, minimum: Int = 1, file: StaticString = #filePath, line: UInt = #line
+    ) -> Int {
+        var checked = 0
+        var unlabeled: [String] = []
+        let groups: [(String, XCUIElementQuery)] = [
+            ("button", app.buttons), ("textField", app.textFields), ("secureTextField", app.secureTextFields),
+            ("searchField", app.searchFields), ("switch", app.switches), ("link", app.links), ("cell", app.cells),
+        ]
+        for (kind, query) in groups {
+            for element in query.allElementsBoundByIndex where element.exists && !element.frame.isEmpty {
+                // Inert wrappers (a cell holding nothing labelled) are not actions; only labelled-or-not controls count.
+                checked += 1
+                var label = kind == "cell" ? actionableLabel(element, in: app) : element.label
+                if label.isEmpty, kind.hasSuffix("Field") { label = element.placeholderValue ?? "" }
+                if label.isEmpty { unlabeled.append("\(kind)@\(element.frame.integral)") }
+            }
+        }
+        XCTAssertGreaterThanOrEqual(checked, minimum, "label sweep found \(checked) controls (< \(minimum)): vacuous", file: file, line: line)
+        XCTAssertTrue(unlabeled.isEmpty, "unlabelled controls: \(unlabeled)", file: file, line: line)
+        return checked
+    }
+
+    /// Presses Down (bounded) until `target` exists and has focus. Returns it on success.
+    static func focusElement(
+        _ app: XCUIApplication, identifier: String, groups: [(XCUIRemote.Button, Int)] = [(.down, 12), (.up, 12)]
+    ) -> XCUIElement? {
+        // A focused list/form cell has no identifier of its own: also match through its scoped descendant (focusedRow).
+        focus(in: app, groups: groups) {
+            $0.identifier == identifier || focusedRow(app, prefix: identifier)?.identifier == identifier
+        } == nil ? nil : element(app, identifier)
+    }
+
+    /// Focuses the control whose label equals `label` (bounded).
+    static func focusLabel(
+        _ app: XCUIApplication, _ label: String, groups: [(XCUIRemote.Button, Int)] = [(.down, 12), (.up, 12)]
+    ) -> XCUIElement? {
+        focus(in: app, groups: groups) { $0.label == label }
+    }
+
+    /// Adds a playlist through the REAL Add Source editor with the tvOS keyboard (Branch A, V-KB passed): Add Source →
+    /// Playlist URL → type → Menu (leaves the keyboard) → Add. Starts on the Sources tab with an empty library. Returns
+    /// false (after recording why in the failure message) when any step cannot be reached; never retries unbounded.
+    static func addPlaylist(_ app: XCUIApplication, url: String) -> Bool {
+        guard focusLabel(app, "Add Source", groups: [(.down, 4)]) != nil else { XCTFail("Add Source never took focus"); return false }
+        press(.select)
+        let field = app.textFields["Playlist URL"]
+        guard field.waitForExistence(timeout: 5) else { XCTFail("editor did not open"); return false }
+        guard focus(in: app, groups: [(.down, 4), (.up, 2)], where: { $0.elementType == .textField }) != nil else {
+            XCTFail("the URL field never took focus"); return false
+        }
+        press(.select)
+        guard app.keyboards.firstMatch.waitForExistence(timeout: 5) else { XCTFail("keyboard did not present"); return false }
+        app.typeText(url)
+        press(.menu)
+        guard (field.value as? String) == url else { XCTFail("the field did not take the typed URL"); return false }
+        guard focusElement(app, identifier: "source-editor-add", groups: [(.down, 8), (.up, 8)]) != nil else {
+            XCTFail("Add unreachable"); return false
+        }
+        guard element(app, "source-editor-add").isEnabled else { XCTFail("Add stayed disabled after typing"); return false }
+        press(.select)
+        return true
+    }
+
+    /// Waits up to `timeout` for `source-row.<index>` whose label contains `text`; returns the label (or "" on timeout).
+    static func sourceRowLabel(_ app: XCUIApplication, index: Int, containing text: String, timeout: TimeInterval) -> String {
+        let row = element(app, "source-row.\(index)")
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if row.exists, row.label.contains(text) { return row.label }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        return ""
+    }
 }

@@ -21,7 +21,8 @@ struct SpotterTVApp: App {
             _preferencesStore = State(initialValue: PreviewData.preferencesStore(
                 InitialPhase5Argument.value.map(Phase5PreviewData.preferences(for:)) ?? PreviewData.preferences))
             _matchStore = State(initialValue: PreviewData.matchStore())
-            _sourcesStore = State(initialValue: PreviewData.demoSourcesStore())
+            _sourcesStore = State(initialValue: TVEmptyLibraryArgument.isEnabled
+                ? PreviewData.sourcesStore() : PreviewData.demoSourcesStore())
             // Demo: fake engines and a no-op runtime; no production engine or audio session is ever created.
             let coordinator = PlaybackCoordinator.preview(scenario: InitialPlaybackArgument.value)
             let playbackDemoActive = InitialPlaybackArgument.value != nil || InitialMultiviewArgument.value != nil
@@ -35,7 +36,13 @@ struct SpotterTVApp: App {
             ? previewCoordinator() : PlaybackCoordinator(runtime: PlaybackRuntime.live()))
         // One preferences store serves the views and the source store's live refresh-interval reads.
         let preferences = PreferencesStore()
+        #if DEBUG
+        // `-SpotterOfflineSchedule`: production everything except an offline, game-less schedule (never contacts ESPN).
+        _scheduleStore = State(initialValue: TVOfflineScheduleArgument.isEnabled
+            ? ScheduleStore(previewGames: []) : ScheduleStore())
+        #else
         _scheduleStore = State(initialValue: ScheduleStore())
+        #endif
         _preferencesStore = State(initialValue: preferences)
         _matchStore = State(initialValue: MatchStore())
         _sourcesStore = State(initialValue: SourcesStore(

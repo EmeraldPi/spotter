@@ -15,7 +15,7 @@ struct TVRootView: View {
                 TVMultiviewView()
             }
             Tab("Sources", systemImage: "antenna.radiowaves.left.and.right", value: AppTab.sources) {
-                TVPendingTabView(title: "Sources")
+                TVSourcesView()
             }
             Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
                 TVPendingTabView(title: "Settings")
