@@ -833,6 +833,7 @@
 				DEVELOPMENT_TEAM = 36A3B5W6RS;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				ASSETCATALOG_COMPILER_APPICON_NAME = PressBox;
 				INFOPLIST_FILE = SpotterTV/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Spotter;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -864,6 +865,7 @@
 				ENABLE_PREVIEWS = YES;
 				EXCLUDED_SOURCE_FILE_NAMES = "header-nba.json header-soccer-discovery.json";
 				GENERATE_INFOPLIST_FILE = YES;
+				ASSETCATALOG_COMPILER_APPICON_NAME = PressBox;
 				INFOPLIST_FILE = SpotterTV/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Spotter;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
