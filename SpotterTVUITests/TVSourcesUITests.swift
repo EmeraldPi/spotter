@@ -138,4 +138,23 @@ import XCTest
         waitForExpectations(timeout: 5)
         XCTAssertEqual(rowCount(app), before, "Cancel must keep every source")
     }
+
+    /// Q7 / review addendum P2 (1): a failed submission keeps the editor open with the exact validation message visible; Cancel is
+    /// still reachable, closes the editor and nothing was saved. Demo mode: the address fails validation before any network.
+    func testInvalidAddressShowsTheErrorAndCancelStillCloses() throws {
+        let app = TVUI.launch(["-SpotterEmptyLibrary", "-SpotterInitialTab", "sources"])
+        XCTAssertTrue(app.staticTexts["No sources yet"].waitForExistence(timeout: 10))
+        XCTAssertTrue(TVUI.typePlaylistURL(app, "not a url"))
+        XCTAssertNotNil(TVUI.focusElement(app, identifier: "source-editor-add", groups: [(.down, 8), (.up, 8)]), "Add unreachable")
+        XCTAssertTrue(TVUI.element(app, "source-editor-add").isEnabled, "Add must be enabled for a nonblank address")
+        TVUI.press(.select)
+        let message = "Enter a full address, like http://example.com:8080."
+        let error = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", message)).firstMatch
+        XCTAssertTrue(error.waitForExistence(timeout: 5), "the validation error is not visible")
+        XCTAssertTrue(TVUI.element(app, "source-editor-cancel").exists, "the editor closed after a failed submission")
+        TVUI.attach(self, "testInvalidAddressShowsTheErrorAndCancelStillCloses-error")
+        closeEditor(app)
+        XCTAssertTrue(app.staticTexts["No sources yet"].exists)
+        XCTAssertEqual(rowCount(app), 0, "no source may be added")
+    }
 }

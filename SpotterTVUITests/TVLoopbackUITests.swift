@@ -11,6 +11,9 @@ import XCTest
     private static let fixture = "http://127.0.0.1:8765/spotter-p7.m3u"
     private static let launchArguments = ["-SpotterOfflineSchedule", "-SpotterInitialTab", "sources"]
 
+    /// A loopback socket that accepts and never answers (held by the fixture runner), so a check stays pending deterministically.
+    private static let heldFixture = "http://127.0.0.1:8766/held.m3u"
+
     override func setUp() async throws { continueAfterFailure = false }
 
     /// The validated fixture playlist URL, or a skip (absent) / failure (anything else).
@@ -109,5 +112,38 @@ import XCTest
         TVUI.attachTree(self, relaunched, "joined-after-menu-tree")
         XCTAssertEqual(TVUI.focusedRow(relaunched, prefix: "search-channel.")?.label, rowLabel, "Menu did not return focus to the selected row")
         TVUI.attach(self, "joined-returned")
+    }
+
+    /// Q7 / review addendum P2 (2): while a source check is HELD (no response, no timing race), the progress state shows, Cancel
+    /// stays enabled and focusable, selecting it closes the editor, and nothing is saved. Gated: needs the held socket.
+    func testCancelDuringAHeldCheckClosesTheEditorAndSavesNothing() throws {
+        let value = ProcessInfo.processInfo.environment["SPOTTER_LOOPBACK_HELD"] ?? ""
+        try XCTSkipIf(value.isEmpty, "SPOTTER_LOOPBACK_HELD not set: gated loopback case, not green")
+        guard value == Self.heldFixture else {
+            XCTFail("SPOTTER_LOOPBACK_HELD is not the permitted held fixture; refusing to launch")
+            throw XCTSkip("refused")
+        }
+        let app = TVUI.launchProduction(Self.launchArguments)
+        XCTAssertTrue(app.staticTexts["No sources yet"].waitForExistence(timeout: 15), "fresh container expected")
+        XCTAssertTrue(TVUI.typePlaylistURL(app, value))
+        XCTAssertNotNil(TVUI.focusElement(app, identifier: "source-editor-add", groups: [(.down, 8), (.up, 8)]), "Add unreachable")
+        TVUI.press(.select)
+        // The check is pending: Add is disabled (submitting) and a progress indicator shows.
+        let deadline = Date().addingTimeInterval(10)
+        while TVUI.element(app, "source-editor-add").isEnabled && Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.3)) }
+        XCTAssertFalse(TVUI.element(app, "source-editor-add").isEnabled, "the check did not start (Add still enabled)")
+        let progress = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label BEGINSWITH 'Connecting' OR label BEGINSWITH 'Waiting for the provider'")).firstMatch
+        XCTAssertTrue(progress.waitForExistence(timeout: 5), "no progress state while the check is held")
+        TVUI.attach(self, "held-check-progress")
+        let cancel = TVUI.element(app, "source-editor-cancel")
+        XCTAssertTrue(cancel.isEnabled, "Cancel must stay enabled during a check")
+        XCTAssertNotNil(TVUI.focusElement(app, identifier: "source-editor-cancel", groups: [(.down, 8), (.up, 8)]), "Cancel unreachable while held")
+        TVUI.press(.select)
+        let gone = NSPredicate(format: "exists == false")
+        expectation(for: gone, evaluatedWith: cancel)
+        waitForExpectations(timeout: 10)
+        XCTAssertTrue(app.staticTexts["No sources yet"].waitForExistence(timeout: 5), "a source was saved")
+        XCTAssertEqual(TVUI.elements(app, identifierPrefix: "source-row.").count, 0)
     }
 }

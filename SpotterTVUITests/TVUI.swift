@@ -298,4 +298,20 @@ import XCTest
     static func openTab(_ app: XCUIApplication, _ title: String) -> Bool {
         focus(in: app, groups: [(.up, 6), (.left, 5), (.right, 5)], where: { $0.label == title }) != nil
     }
+
+    /// Opens the add editor from the empty Sources state, focuses the Playlist URL field and types `text` (Branch A keyboard).
+    /// Leaves the editor open with Add still to be pressed. Returns false (after failing) when a step cannot be reached.
+    static func typePlaylistURL(_ app: XCUIApplication, _ text: String) -> Bool {
+        guard focusLabel(app, "Add Source", groups: [(.down, 4)]) != nil else { XCTFail("Add Source never took focus"); return false }
+        press(.select)
+        let field = app.textFields["Playlist URL"]
+        guard field.waitForExistence(timeout: 5) else { XCTFail("editor did not open"); return false }
+        guard focus(in: app, groups: [(.down, 4), (.up, 2)], where: { $0.elementType == .textField }) != nil else { XCTFail("field never took focus"); return false }
+        press(.select)
+        guard app.keyboards.firstMatch.waitForExistence(timeout: 5) else { XCTFail("keyboard did not present"); return false }
+        app.typeText(text)
+        press(.menu)
+        guard (field.value as? String) == text else { XCTFail("field did not take the typed text"); return false }
+        return true
+    }
 }
