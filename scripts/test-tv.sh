@@ -130,6 +130,14 @@ TV_UNIT_REQUIRED=(
   "TVSimulatedFileLossTests/missingIndexWithSecretsPresentReadsEmptyAndReAddWorks()=1"
   "TVLaunchArgumentTests/noLogosFlagIsPresenceOnlyAndStripsOnlyLogos()=1"
   "TVSearchResultsListTests/restrictingDropsDisabledSourcesNeverGrowsAndKeepsFlags()=1"
+  "TVHourStepperTests/staysInsideEachRange()=1"
+  "TVReorderPersistenceTests/favoritesMoveDownThenUpRoundTrips()=1"
+  "TVReorderPersistenceTests/removeFavoriteKeepsTheOthersInOrder()=1"
+  "TVReorderPersistenceTests/edgeMoveNeverFreezesTheAutomaticLeagueOrder()=1"
+  "TVReorderPersistenceTests/leagueMoveKeepsAbsentSavedIDs()=1"
+  "TVReorderPersistenceTests/stepperRoutesThroughTheSetterAndKeepsTheSibling()=1"
+  "TVReorderStepTests/edgesAndOutOfRangeAreNil()=1"
+  "TVReorderStepTests/movesMatchSwiftUIMoveSemantics()=1"
 )
 TV_UI_REQUIRED=(
   "TVShellUITests/testRemoteMovesFocusAcrossTabs()=1"
@@ -173,6 +181,11 @@ TV_UI_REQUIRED=(
   "TVSearchUITests/testChannelRowPlaysThatChannel()=1"
   "TVSearchUITests/testTeamStarTogglesFavoriteWithoutOpeningTheGame()=1"
   "TVSearchUITests/testTypingInTheSearchFieldChangesResults()=1"
+  "TVSettingsUITests/testFavoritesMoveDownReordersAndRemoveDrops()=1"
+  "TVSettingsUITests/testHiddenLeagueUnhideRemovesTheRow()=1"
+  "TVSettingsUITests/testLeagueOrderMoveUpSwapsTheFirstTwoRows()=1"
+  "TVSettingsUITests/testHourStepperChangesOnClickOnly()=1"
+  "TVSettingsUITests/testAppearancePickerSelectsOnClick()=1"
 )
 
 run_scheme SpotterTV "${SPOTTER_TV_ONLY_TESTING:-SpotterTVTests}" tv-unit "${TV_UNIT_REQUIRED[@]}"

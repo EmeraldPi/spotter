@@ -18,7 +18,7 @@ struct TVRootView: View {
                 TVSourcesView()
             }
             Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
-                TVPendingTabView(title: "Settings")
+                settingsView
             }
             Tab(value: AppTab.search, role: .search) {
                 searchView
@@ -55,6 +55,14 @@ struct TVRootView: View {
             searchNavigation.open(query)
             selection = .search
         })
+    }
+
+    @ViewBuilder private var settingsView: some View {
+        #if DEBUG
+        TVSettingsView(initialPath: Phase5PreviewData.settingsPath(for: InitialPhase5Argument.value))
+        #else
+        TVSettingsView()
+        #endif
     }
 
     @ViewBuilder private var searchView: some View {
