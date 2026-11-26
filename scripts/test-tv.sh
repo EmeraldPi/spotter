@@ -138,6 +138,7 @@ TV_UNIT_REQUIRED=(
   "TVReorderPersistenceTests/stepperRoutesThroughTheSetterAndKeepsTheSibling()=1"
   "TVReorderStepTests/edgesAndOutOfRangeAreNil()=1"
   "TVReorderStepTests/movesMatchSwiftUIMoveSemantics()=1"
+  "TVLicenseParagraphsTests/splitRoundTripsEveryBundledLicense(_:)=9"
 )
 TV_UI_REQUIRED=(
   "TVShellUITests/testRemoteMovesFocusAcrossTabs()=1"
@@ -186,6 +187,9 @@ TV_UI_REQUIRED=(
   "TVSettingsUITests/testLeagueOrderMoveUpSwapsTheFirstTwoRows()=1"
   "TVSettingsUITests/testHourStepperChangesOnClickOnly()=1"
   "TVSettingsUITests/testAppearancePickerSelectsOnClick()=1"
+  "TVSettingsUITests/testLicenseScrollsToTheEndWithTheRemote()=1"
+  "TVSettingsUITests/testAboutListsTheEngineVersion()=1"
+  "TVSettingsUITests/testDiagnosticsToggleFlipsOnClick()=1"
 )
 
 run_scheme SpotterTV "${SPOTTER_TV_ONLY_TESTING:-SpotterTVTests}" tv-unit "${TV_UNIT_REQUIRED[@]}"

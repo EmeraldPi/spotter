@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The Settings tab on tvOS: the phone's single typed stack and sections, with the TV refresh controls and TV list screens.
-/// About, Diagnostics, disclosures and licenses are TV screens too (Task 14); until then they are placeholders.
+/// About, Diagnostics, disclosures and licenses are TV screens too.
 struct TVSettingsView: View {
     @Environment(PreferencesStore.self) private var preferencesStore
     @State private var path: [SettingsRoute] = []
@@ -49,10 +49,10 @@ struct TVSettingsView: View {
                 case .favorites: TVFavoritesSettingsView()
                 case .hiddenLeagues: TVHiddenLeaguesSettingsView()
                 case .leagueOrder: TVLeagueOrderSettingsView()
-                case .about: TVPendingTabView(title: "About")
-                case .diagnostics: TVPendingTabView(title: "Diagnostics")
-                case .disclosure: TVPendingTabView(title: "Open-Source Component")
-                case .license: TVPendingTabView(title: "License")
+                case .about: TVAboutView()
+                case .diagnostics: TVScheduleDiagnosticsView()
+                case .disclosure(let id): TVDisclosureRouteView(id: id)
+                case .license(let resource): TVLicenseTextView(resource: resource)
                 }
             }
         }

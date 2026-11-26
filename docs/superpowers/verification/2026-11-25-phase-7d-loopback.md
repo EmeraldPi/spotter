@@ -87,3 +87,37 @@ simulator. The gated class `SpotterTVUITests/TVLoopbackUITests` is excluded from
   scheme did not compile without `TVSearchResultsList` (compile red).
 - Found by the green run, fixed in the view (not a test accommodation): (1) the team star could not be reached in a `List` cell → results are a
   `ScrollView` of focus sections; (2) after a typed query the player's Menu returned focus to the keyboard → explicit restore to the opening row.
+
+## Tasks 13–14 (non-gated; recorded here with the other 7D evidence)
+
+- Task 13 reds: unit `build-for-testing` failed to compile (`cannot find 'TVHourStepper'/'TVReorderStep' in scope`); `TVSettingsUITests` against the
+  placeholder Settings tab executed 5, 5 failed (`favorites missing`, `two hidden leagues expected`, `league rows missing`, `channel interval
+  missing`, `XCTAssertTrue failed` on the Appearance lookup). First green attempts found three view problems fixed in the product: stepper rows as
+  `LabeledContent` prefixed every child's label with the row title; trailing-edge stepper buttons were skipped by Down from a narrower row
+  (full-width `.focusSection()`s added); the shared appearance `Picker` selects on FOCUS on tvOS 27.2 (`TVAppearanceSection`, click-to-select, replaces
+  it; shared membership 113 → 112).
+- Task 14 reds: unit compile failure (`cannot find 'TVLicenseParagraphs'`); with the three destinations temporarily on the old placeholder,
+  `TVSettingsUITests` executed 8, 5 passed (Task 13) and 3 failed (`the engine version is not shown`, `Diagnostics did not open`, `the license did not load`).
+
+## Slice gate (final Task 14 tree; agent TV simulator only)
+
+- `SPOTTER_DERIVED_DATA=<fresh> scripts/test-tv.sh`: exit 0; `tv-unit: passed=79 failed=0 skipped=0 (functions=58 executions=79)`,
+  `tv-ui: passed=49 failed=0 skipped=0 (functions=49 executions=49)`, `tv-spike: NOT RUN (gated; not green)`,
+  `tv-loopback: NOT RUN (gated; not green)`. The default UI count includes neither gated method.
+- Zero-match negative check (`SPOTTER_TV_ONLY_TESTING=SpotterTVTests/NoSuchSuite`): exit 1, `FAIL zero executed tests` + required cases missing.
+- **Both gated methods on the final build** (the derived data of that `test-tv.sh` run), each after an agent-TV uninstall, each its own `xcodebuild` and fresh
+  result bundle, identity `testPlainHTTPPlaylistLoadsChannelsAndSurvivesRelaunch()` and `testLoopbackSourceToPlayerJoinsValidation()`:
+  **1 executed, 1 passed, 0 skipped, 0 failed, command exit 0** each.
+- Final-build joined measurement (same pipeline and thresholds, controls run first): identical frame DIFF YAVG **0**; black crop YAVG **0**; fixture frames
+  45 apart DIFF YAVG **3.361**; joined-1 / joined-2 crop YAVG **127.148** / **127.380** (both `> 24`); DIFF YAVG **6.398** (`> 1`); dimensions 3840×2160 both;
+  burn-in clock/frame **00:50:50.567 / 91517 → 00:50:52.267 / 91568**. **Gate: PASS.** (The interim-build run recorded above also passed.)
+- iOS `scripts/test.sh`: package **657** (39+28+14+49+21+10+152+81+158+105) and hosted **468**, unchanged; the script exits **149** because the owner iPhone
+  simulator is Shutdown (its in-place mirror), the documented state; the tests themselves passed.
+- `scripts/rules-check.sh`: 17 PASS + 1 INFO. `scripts/release-check.sh`: **15 PASS** (covers `-SpotterEmptyLibrary`, `-SpotterOfflineSchedule`, `-SpotterNoLogos`).
+- Membership: `…0104` 116 `.swift` + 3 resources; the approved inventory, the pbxproj list and the compiled `SpotterTV.SwiftFileList` agree (116 compiled `Spotter/` files,
+  `SpotterTV/` compiled set equals the disk set, no `TVPendingTabView`); `…0133` stays 4. iOS: 176 compiled = 175 on disk + the build-generated `GeneratedAssetSymbols.swift`,
+  no TV path in any iOS list. Boundary: diff vs `phase-7-tvos` is inside the allowlist; `SpotterKit`, `Spotter`, `SpotterTests` untouched; the only `127.0.0.1`
+  literal under `SpotterTV`/`Spotter` is the existing 7B spike line; no source-priority UI (`.onMoveCommand` in the player is unrelated).
+- Fixture teardown: `ffmpeg` and `http.server 8765` stopped (`pgrep` empty) and the agent-TV app uninstalled afterwards (its container held a loopback source).
+- Typing evidence: both V-KB branches resolved to typing works (Sources editor and Search, each probed separately), so **no owner typing step beyond Task 17's
+  ordinary "add your own source and search it on the TV keyboard"** is required for the agent-evidence split.

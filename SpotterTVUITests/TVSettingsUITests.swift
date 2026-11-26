@@ -115,4 +115,59 @@ import XCTest
         XCTAssertFalse(app.buttons["System"].isSelected, "System is still selected after the click")
         TVUI.attach(self, "testAppearancePickerSelectsOnClick-selected")
     }
+
+    // MARK: Task 14: About, licenses, Diagnostics
+
+    /// A license is read with the remote alone: Down walks the paragraphs until the LAST one has focus (stronger than
+    /// `isHittable`), within a bounded number of presses.
+    func testLicenseScrollsToTheEndWithTheRemote() throws {
+        let app = TVUI.launch(["-SpotterPhase5Demo", "license", "-SpotterInitialTab", "settings"])
+        XCTAssertTrue(TVUI.element(app, "license-paragraph.0").waitForExistence(timeout: 10), "the license did not load")
+        let last = TVUI.element(app, "license-last-paragraph")
+        var presses = 0
+        while presses < 200 && !(last.exists && last.hasFocus) {
+            TVUI.press(.down)
+            presses += 1
+        }
+        XCTAssertTrue(last.exists && last.hasFocus, "the last paragraph never took focus in \(presses) presses")
+        TVUI.attach(self, "license-end-focused")
+    }
+
+    /// About: the engine version is shown, external URLs are text (no link elements), the page sweeps clean, and an INTERNAL
+    /// disclosure row still navigates (and sweeps clean) before Menu returns.
+    func testAboutListsTheEngineVersion() throws {
+        let app = TVUI.launch(["-SpotterPhase5Demo", "about", "-SpotterInitialTab", "settings"])
+        let version = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '7.70.0'")).firstMatch
+        XCTAssertTrue(version.waitForExistence(timeout: 10), "the engine version is not shown")
+        XCTAssertEqual(app.links.count, 0, "external URLs must be text, not links")
+        TVUI.assertEveryControlIsLabeled(app, minimum: 3)
+        TVUI.attach(self, "testAboutListsTheEngineVersion-about")
+
+        XCTAssertNotNil(TVUI.focus(in: app, groups: [(.down, 30)]) { $0.label.hasPrefix("AetherEngine, LGPL") }, "the AetherEngine disclosure row never took focus")
+        TVUI.press(.select)
+        let license = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'LGPL-3.0'")).firstMatch
+        XCTAssertTrue(license.waitForExistence(timeout: 5), "the disclosure did not open")
+        XCTAssertEqual(app.links.count, 0)
+        TVUI.assertEveryControlIsLabeled(app, minimum: 2)
+        TVUI.attach(self, "testAboutListsTheEngineVersion-disclosure")
+        TVUI.press(.menu)
+        XCTAssertTrue(version.waitForExistence(timeout: 5), "Menu did not return to About")
+    }
+
+    func testDiagnosticsToggleFlipsOnClick() throws {
+        let app = TVUI.launch(["-SpotterPhase5Demo", "settings", "-SpotterInitialTab", "settings"])
+        XCTAssertTrue(app.staticTexts["24 hours"].waitForExistence(timeout: 10))
+        XCTAssertNotNil(TVUI.focus(in: app, groups: [(.down, 14)]) { $0.label == "Diagnostics" }, "the Diagnostics row never took focus")
+        TVUI.press(.select)
+        let toggle = TVUI.element(app, "diagnostics-verbose-toggle")
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5), "Diagnostics did not open")
+        XCTAssertEqual(toggle.value as? String, "Off")
+        XCTAssertNotNil(TVUI.focus(in: app, groups: [(.down, 14)]) { $0.identifier == "diagnostics-verbose-toggle" || $0.label.hasPrefix("Verbose") }, "the toggle never took focus")
+        TVUI.press(.select)
+        let on = NSPredicate(format: "value == 'On'")
+        expectation(for: on, evaluatedWith: toggle)
+        waitForExpectations(timeout: 5)
+        TVUI.assertEveryControlIsLabeled(app, minimum: 1)
+        TVUI.attach(self, "diagnostics")
+    }
 }
