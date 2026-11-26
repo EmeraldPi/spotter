@@ -272,4 +272,30 @@ import XCTest
         }
         return ""
     }
+
+    /// The Search tab's field (a `.searchable` field is a search field; an explicit `TextField` fallback is a text field).
+    static func searchField(_ app: XCUIApplication) -> XCUIElement {
+        let search = app.searchFields.firstMatch
+        return search.exists ? search : app.textFields["Search teams, games, channels"]
+    }
+
+    /// Types `text` into the Search tab through the tvOS search keyboard. `.searchable` on tvOS shows the field as a non-focus
+    /// target with an inline keyboard BELOW the tab bar, so focus enters the keyboard (Down from the tab bar) and `typeText`
+    /// types through it. Probed separately from the Sources editor (a URL-field result says nothing about Search).
+    static func typeIntoSearch(_ test: XCTestCase, _ app: XCUIApplication, _ text: String) -> Bool {
+        let deadline = Date().addingTimeInterval(10)
+        while !searchField(app).exists && Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.3)) }
+        guard searchField(app).exists else { attachTree(test, app, "no-search-field-tree"); XCTFail("no search field"); return false }
+        guard focus(in: app, groups: [(.down, 2)], where: { $0.frame.minY > 110 }) != nil else {
+            attach(test, "search-keyboard-not-focused"); attachTree(test, app, "search-keyboard-not-focused-tree")
+            XCTFail("focus never entered the search keyboard"); return false
+        }
+        app.typeText(text)
+        return true
+    }
+
+    /// Moves focus to the tab bar and selects the tab named `title` (focusing a tab selects it on tvOS).
+    static func openTab(_ app: XCUIApplication, _ title: String) -> Bool {
+        focus(in: app, groups: [(.up, 6), (.left, 5), (.right, 5)], where: { $0.label == title }) != nil
+    }
 }

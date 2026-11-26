@@ -21,12 +21,7 @@ struct TVRootView: View {
                 TVPendingTabView(title: "Settings")
             }
             Tab(value: AppTab.search, role: .search) {
-                #if DEBUG
-                // Test oracle until Task 12 replaces the placeholder: the query that was handed over.
-                TVPendingTabView(title: "Search", oracleID: "search-placeholder", oracleValue: searchNavigation.query)
-                #else
-                TVPendingTabView(title: "Search")
-                #endif
+                searchView
             }
         }
         // Playback context hooks run for every tab and call the coordinator synchronously (never in a Task).
@@ -60,6 +55,21 @@ struct TVRootView: View {
             searchNavigation.open(query)
             selection = .search
         })
+    }
+
+    @ViewBuilder private var searchView: some View {
+        #if DEBUG
+        if DemoContentArgument.isEnabled {
+            // Demo: searches the injected demo library, never the (never-started) source cache.
+            TVSearchView(
+                navigation: searchNavigation, isSelected: selection == .search,
+                loadDemoContent: { await Phase5PreviewData.content(for: InitialPhase5Argument.value ?? .search) })
+        } else {
+            TVSearchView(navigation: searchNavigation, isSelected: selection == .search)
+        }
+        #else
+        TVSearchView(navigation: searchNavigation, isSelected: selection == .search)
+        #endif
     }
 
     /// The shared Search state; a Phase 5 demo opens its query once, here, not on every appear.

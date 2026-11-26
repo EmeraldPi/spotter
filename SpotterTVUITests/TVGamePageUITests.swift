@@ -130,18 +130,25 @@ import XCTest
     }
 
     func testNoStreamsOffersSearchChannels() throws {
-        let app = TVUI.launch(["-SpotterOpenGame", TVUI.noMatchGameID])
+        // `-SpotterNoLogos`: the same fixture game and teams without either ESPN logo URL (no logo request from this run).
+        let app = TVUI.launch(["-SpotterNoLogos", "-SpotterOpenGame", TVUI.noMatchGameID])
         XCTAssertTrue(app.buttons["Search Channels"].waitForExistence(timeout: 10))
         XCTAssertNotNil(TVUI.focus(in: app, groups: [(.down, 6)]) { $0.label == "Search Channels" }, "button never took focus")
         TVUI.attach(self, "testNoStreamsOffersSearchChannels-focused")
         TVUI.press(.select)
         XCTAssertTrue(app.tabBars.buttons["Search"].waitForExistence(timeout: 5))
-        // tvOS 27.2 does not expose `isSelected` on tab-bar buttons (all report false), so selection is proven by the
-        // Search placeholder being on screen while the game page's own button is gone.
+        // tvOS 27.2 does not expose `isSelected` on tab-bar buttons (all report false), so selection is proven by the real
+        // Search field being on screen while the game page's own button is gone.
+        let field = TVUI.searchField(app)
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "the Search field is not showing")
         XCTAssertFalse(app.buttons["Search Channels"].exists, "the game page is still showing")
-        let placeholder = element(app, "search-placeholder")
-        XCTAssertTrue(placeholder.waitForExistence(timeout: 5))
-        XCTAssertEqual(placeholder.value as? String, TVUI.noMatchSearchQuery)
+        // The handed-over query is visible in the field (value exposed on tvOS 27.2)...
+        XCTAssertEqual(field.value as? String, TVUI.noMatchSearchQuery, "the field does not hold the handed-over query")
+        // ...and the matching GAME is listed. The engine matches every token against ONE team's fields, so neither team alone
+        // matches "Jazz Clippers"; the game's name carries both (a result-only check would pass with the input deleted).
+        let game = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS 'Jazz' AND label CONTAINS 'Clippers'")).firstMatch
+        XCTAssertTrue(game.waitForExistence(timeout: 5), "the no-match game is not listed for the handed-over query")
         TVUI.attach(self, "testNoStreamsOffersSearchChannels-search")
     }
 }

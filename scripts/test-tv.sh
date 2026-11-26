@@ -128,6 +128,8 @@ TV_UNIT_REQUIRED=(
   "TVSimulatedFileLossTests/missingChannelCacheUnderFreshMetadataWaitsForRefreshNow()=1"
   "TVSimulatedFileLossTests/missingChannelCacheIsRestoredByRefreshNow()=1"
   "TVSimulatedFileLossTests/missingIndexWithSecretsPresentReadsEmptyAndReAddWorks()=1"
+  "TVLaunchArgumentTests/noLogosFlagIsPresenceOnlyAndStripsOnlyLogos()=1"
+  "TVSearchResultsListTests/restrictingDropsDisabledSourcesNeverGrowsAndKeepsFlags()=1"
 )
 TV_UI_REQUIRED=(
   "TVShellUITests/testRemoteMovesFocusAcrossTabs()=1"
@@ -167,6 +169,10 @@ TV_UI_REQUIRED=(
   "TVSourcesUITests/testEditorCancelReturnsFocusToTheSameRow()=1"
   "TVSourcesUITests/testRowMenuOffersSourceActions()=1"
   "TVSourcesUITests/testDeleteAsksFirstAndCancelKeepsTheSource()=1"
+  "TVSearchUITests/testPrefilledQueryShowsResults()=1"
+  "TVSearchUITests/testChannelRowPlaysThatChannel()=1"
+  "TVSearchUITests/testTeamStarTogglesFavoriteWithoutOpeningTheGame()=1"
+  "TVSearchUITests/testTypingInTheSearchFieldChangesResults()=1"
 )
 
 run_scheme SpotterTV "${SPOTTER_TV_ONLY_TESTING:-SpotterTVTests}" tv-unit "${TV_UNIT_REQUIRED[@]}"

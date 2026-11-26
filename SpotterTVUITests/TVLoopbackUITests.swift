@@ -41,4 +41,73 @@ import XCTest
         XCTAssertTrue(reopened.contains("M3U") && reopened.contains("1 channel"), "the saved source was not listed after relaunch: '\(reopened)'")
         TVUI.attach(self, "loopback-sources-relaunched")
     }
+
+    /// Finding 4: one installation, real everything. Add the plain-HTTP playlist on the TV keyboard, terminate and relaunch
+    /// WITHOUT uninstall (so playback resolves a persisted channel, not an in-memory result), open the real Search tab, type
+    /// "Loopback" into the real field, select exactly "Loopback Sports HD" → `SearchPlaybackEntry` → `coordinator.play` → the
+    /// real `PlaybackDriver` validation (restrict → lookup → reconcile) → `AetherPlaybackEngine` → `TVPlayerView`. Schedule
+    /// traffic is offline. The video itself is judged off-test (two exported full-resolution screenshots, luma gate).
+    func testLoopbackSourceToPlayerJoinsValidation() throws {
+        let url = try requireFixture()
+        let app = TVUI.launchProduction(Self.launchArguments)
+        XCTAssertTrue(app.staticTexts["No sources yet"].waitForExistence(timeout: 15), "fresh container expected: the library is not empty")
+        XCTAssertTrue(TVUI.addPlaylist(app, url: url))
+        let added = TVUI.sourceRowLabel(app, index: 0, containing: "1 channel", timeout: 30)
+        XCTAssertTrue(added.contains("1 channel"), "production Add did not report one channel: '\(added)'")
+        let sourceName = try XCTUnwrap(added.components(separatedBy: ", ").first, "no source name in '\(added)'")
+
+        // Persistence joined to playback: relaunch on the same install and wait for the LOADED saved row.
+        app.terminate()
+        let relaunched = TVUI.launchProduction(Self.launchArguments)
+        let saved = TVUI.sourceRowLabel(relaunched, index: 0, containing: "1 channel", timeout: 20)
+        XCTAssertTrue(saved.hasPrefix(sourceName) && saved.contains("1 channel"), "the saved source did not reload: '\(saved)'")
+
+        XCTAssertTrue(TVUI.openTab(relaunched, "Search"), "the Search tab never took focus")
+        XCTAssertTrue(TVUI.typeIntoSearch(self, relaunched, "Loopback"))
+        let field = TVUI.searchField(relaunched)
+        XCTAssertEqual(field.value as? String, "Loopback", "the field does not hold the typed query")
+        let rows = TVUI.elements(relaunched, identifierPrefix: "search-channel.")
+        XCTAssertTrue(TVUI.element(relaunched, "search-channel.0").waitForExistence(timeout: 10), "no channel result")
+        XCTAssertEqual(rows.count, 1, "expected exactly one channel result")
+        let rowLabel = TVUI.element(relaunched, "search-channel.0").label
+        XCTAssertTrue(rowLabel.hasPrefix("Loopback Sports HD"), "wrong channel: '\(rowLabel)'")
+        XCTAssertTrue(rowLabel.hasSuffix(sourceName), "the result is not from the added source: '\(rowLabel)'")
+        XCTAssertNotNil(TVUI.focus(in: relaunched, groups: [(.down, 12), (.up, 12)]) {
+            _ in TVUI.focusedRow(relaunched, prefix: "search-channel.")?.identifier == "search-channel.0"
+        }, "the channel row never took focus")
+        TVUI.attach(self, "joined-search-result")
+        TVUI.press(.select)
+
+        let player = TVUI.element(relaunched, "tv-player")
+        XCTAssertTrue(player.waitForExistence(timeout: 15), "the player did not appear")
+        // Before the chrome fades (4 s): the title is the selected channel, and the status is not a failure.
+        let title = player.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Loopback Sports HD")).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 3), "the player does not show 'Loopback Sports HD'")
+        XCTAssertEqual(relaunched.buttons["Pause"].value as? String, "Playing", "intent is not playing (wantsToPlay)")
+        XCTAssertFalse(relaunched.buttons["Retry"].exists, "the player shows a failure")
+        TVUI.attach(self, "joined-player-controls")
+
+        // Past the fade, no remote input: two full-screen captures 1.5 s apart, still the same foreground launch.
+        RunLoop.current.run(until: Date().addingTimeInterval(6))
+        XCTAssertEqual(relaunched.state, .runningForeground, "not foreground at the first capture")
+        TVUI.attach(self, "joined-1")
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        XCTAssertEqual(relaunched.state, .runningForeground, "not foreground at the second capture")
+        TVUI.attach(self, "joined-2")
+        XCTAssertTrue(player.exists, "the player was dismissed")
+        XCTAssertFalse(relaunched.buttons["Retry"].exists, "the player failed during playback")
+
+        TVUI.press(.menu)
+        let gone = NSPredicate(format: "exists == false")
+        expectation(for: gone, evaluatedWith: player)
+        waitForExpectations(timeout: 5)
+        let deadline = Date().addingTimeInterval(5)
+        while TVUI.focusedRow(relaunched, prefix: "search-channel.")?.label != rowLabel && Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        }
+        TVUI.attach(self, "joined-after-menu")
+        TVUI.attachTree(self, relaunched, "joined-after-menu-tree")
+        XCTAssertEqual(TVUI.focusedRow(relaunched, prefix: "search-channel.")?.label, rowLabel, "Menu did not return focus to the selected row")
+        TVUI.attach(self, "joined-returned")
+    }
 }

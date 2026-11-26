@@ -17,7 +17,7 @@ pass() { echo "PASS $1"; }
 fail() { echo "FAIL $1${2:+ ($2)}"; FAILED=1; }
 
 
-DEMO_PATTERN='SpotterDemoContent|SpotterUnitTestHost|SpotterInitialTab|SpotterInitialDay|SpotterOpenGame|SpotterOpenSourceEditor|SpotterInitialStreamKind|SpotterPhase5Demo|SpotterPlaybackDemo|SpotterMultiviewDemo|SpotterProgressDemo|SpotterChromeRevealDemo|Phase5PreviewData|GhostGuardPreview|SpotterSurfaceSpike|SpotterSurfaceSpikeTiles|TVSurfaceSpike|SpotterEmptyLibrary|SpotterOfflineSchedule'
+DEMO_PATTERN='SpotterDemoContent|SpotterUnitTestHost|SpotterInitialTab|SpotterInitialDay|SpotterOpenGame|SpotterOpenSourceEditor|SpotterInitialStreamKind|SpotterPhase5Demo|SpotterPlaybackDemo|SpotterMultiviewDemo|SpotterProgressDemo|SpotterChromeRevealDemo|Phase5PreviewData|GhostGuardPreview|SpotterSurfaceSpike|SpotterSurfaceSpikeTiles|TVSurfaceSpike|SpotterEmptyLibrary|SpotterOfflineSchedule|SpotterNoLogos'
 EXPECTED_FW="AetherLibavcodec.framework
 AetherLibavfilter.framework
 AetherLibavformat.framework
