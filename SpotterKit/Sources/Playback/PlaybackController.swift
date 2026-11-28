@@ -38,6 +38,23 @@ public final class PlaybackController: Identifiable {
     /// Whether the last `.pictureSourceChanged` left a source present; the release path advances the revision
     /// once when that source is lost with the driver.
     @ObservationIgnored private var reportedPictureSource = false
+    /// The picker state: the viewer's last picks per candidate, pending (unacknowledged) picks and the last
+    /// selection the engine itself reported. Pending picks make a late engine event unable to undo a newer pick.
+    @ObservationIgnored private var trackMemory = PlaybackTrackMemory()
+    private struct PendingPick {
+        let token: UUID
+        let id: Int?
+    }
+    @ObservationIgnored private var pendingSubtitle: PendingPick?
+    @ObservationIgnored private var pendingAudio: PendingPick?
+    @ObservationIgnored private var pendingSubtitleTask: Task<Void, Never>?
+    @ObservationIgnored private var pendingAudioTask: Task<Void, Never>?
+    @ObservationIgnored private var engineSubtitleSelection: Int?
+    @ObservationIgnored private var engineAudioSelection: Int?
+    /// True once this attempt's engine reached `.playing`: an empty track list is then a real "no tracks".
+    @ObservationIgnored private var attemptReachedPlaying = false
+    /// The last `setNativeSubtitleRendering` value sent to the attached engine, nil when none was sent yet.
+    @ObservationIgnored private var sentNativeRequest: Bool?
     /// What a PiP controller can be built around right now, read from the attached driver.
     public var pictureSource: PlaybackPictureSource? { observedDriver?.pictureSource }
     /// The policy the next engine is configured with. Set by the owner before `start`; `.standard` is today's behaviour.
@@ -246,6 +263,171 @@ public final class PlaybackController: Identifiable {
         observedDriver?.claimNowPlaying()
     }
 
+    // MARK: Tracks and captions
+
+    /// Whether the audio track can be chosen here. A remote-bypass picture is played by AVPlayer, whose own
+    /// selection owns the audio: the list stays informational.
+    public var canSelectAudio: Bool { mediaFacts.route != .remoteBypass }
+
+    /// Who draws the selected subtitle right now (derived).
+    public var subtitleOwnership: PlaybackSubtitleOwnership {
+        PlaybackSubtitleOwnership.resolve(
+            selected: subtitleTracks.first { $0.id == selectedSubtitleID }, pipActive: isPictureInPictureActive,
+            externalVideo: isExternalVideoActive, route: mediaFacts.route, renditions: nativeRenditions,
+            defaultOrdinal: nativeDefaultOrdinal, ready: isNativeSubtitleReady)
+    }
+
+    /// The cues for the host overlay, straight from the attached engine.
+    public func subtitleFrame() -> PlaybackSubtitleFrame { observedDriver?.currentSubtitleFrame() ?? .empty }
+
+    /// Picks a subtitle track, or Off for nil. Unknown ids are ignored. The pick is published at once, remembered
+    /// for this candidate and waits for the engine to acknowledge it.
+    public func selectSubtitle(id: Int?) {
+        guard observedDriver != nil else { return }
+        let track = id.flatMap { id in subtitleTracks.first { $0.id == id } }
+        guard id == nil || track != nil else { return }
+        guard id != selectedSubtitleID || pendingSubtitle != nil else { return }
+        trackMemory.supersede(kind: .subtitle)
+        trackMemory.remember(
+            track.map { .track(id: $0.id, language: $0.language, codec: $0.codec, channels: $0.channels) } ?? .off,
+            kind: .subtitle, candidate: currentCandidate.id)
+        applyPick(.subtitle, id: id)
+    }
+
+    /// Picks an audio track (there is no Off). Ignored for unknown ids and while the audio list is read-only.
+    public func selectAudio(id: Int) {
+        guard observedDriver != nil, canSelectAudio, let track = audioTracks.first(where: { $0.id == id }) else { return }
+        guard id != selectedAudioID || pendingAudio != nil else { return }
+        trackMemory.supersede(kind: .audio)
+        trackMemory.remember(
+            .track(id: track.id, language: track.language, codec: track.codec, channels: track.channels),
+            kind: .audio, candidate: currentCandidate.id)
+        applyPick(.audio, id: id)
+    }
+
+    /// Publishes a pick, tells the driver and arms the acknowledgement timeout. A new pick replaces the token.
+    private func applyPick(_ kind: PlaybackTrackKind, id: Int?) {
+        let pending = PendingPick(token: UUID(), id: id)
+        switch kind {
+        case .subtitle:
+            pendingSubtitleTask?.cancel()
+            pendingSubtitle = pending
+            if selectedSubtitleID != id { selectedSubtitleID = id }
+            observedDriver?.selectSubtitleTrack(id: id)
+        case .audio:
+            pendingAudioTask?.cancel()
+            pendingAudio = pending
+            if selectedAudioID != id { selectedAudioID = id }
+            if let id { observedDriver?.selectAudioTrack(id: id) }
+        }
+        let task = Task { [weak self, timing] in
+            do { try await timing.sleep(PlaybackTrackMemory.ackTimeout) } catch { return }
+            self?.expirePick(kind, token: pending.token)
+        }
+        if kind == .subtitle { pendingSubtitleTask = task } else { pendingAudioTask = task }
+        updateNativeRequest()
+    }
+
+    private func expirePick(_ kind: PlaybackTrackKind, token: UUID) {
+        switch kind {
+        case .subtitle:
+            guard pendingSubtitle?.token == token else { return }
+            pendingSubtitle = nil
+            pendingSubtitleTask = nil
+            if selectedSubtitleID != engineSubtitleSelection { selectedSubtitleID = engineSubtitleSelection }
+        case .audio:
+            guard pendingAudio?.token == token else { return }
+            pendingAudio = nil
+            pendingAudioTask = nil
+            if selectedAudioID != engineAudioSelection { selectedAudioID = engineAudioSelection }
+        }
+        updateNativeRequest()
+    }
+
+    private func clearPendingPicks() {
+        pendingSubtitleTask?.cancel()
+        pendingAudioTask?.cancel()
+        pendingSubtitleTask = nil
+        pendingAudioTask = nil
+        pendingSubtitle = nil
+        pendingAudio = nil
+        engineSubtitleSelection = nil
+        engineAudioSelection = nil
+    }
+
+    /// Reduces an engine's track list: a pending pick shields the selection until the engine reports it (or the
+    /// timeout adopts the engine's own), then a remembered pick is resolved against the list.
+    private func reduceTracks(_ kind: PlaybackTrackKind, tracks: [PlaybackTrack], selectedID: Int?) {
+        switch kind {
+        case .subtitle:
+            if subtitleTracks != tracks { subtitleTracks = tracks }
+            engineSubtitleSelection = selectedID
+            if let pending = pendingSubtitle {
+                if pending.id == selectedID {
+                    pendingSubtitle = nil
+                    pendingSubtitleTask?.cancel()
+                    pendingSubtitleTask = nil
+                    if selectedSubtitleID != selectedID { selectedSubtitleID = selectedID }
+                }
+            } else if selectedSubtitleID != selectedID {
+                selectedSubtitleID = selectedID
+            }
+        case .audio:
+            if audioTracks != tracks { audioTracks = tracks }
+            engineAudioSelection = selectedID
+            if let pending = pendingAudio {
+                if pending.id == selectedID {
+                    pendingAudio = nil
+                    pendingAudioTask?.cancel()
+                    pendingAudioTask = nil
+                    if selectedAudioID != selectedID { selectedAudioID = selectedID }
+                }
+            } else if selectedAudioID != selectedID {
+                selectedAudioID = selectedID
+            }
+        }
+        resolveMemory(kind)
+        updateNativeRequest()
+    }
+
+    /// Puts a remembered pick back on a fresh engine once its list is authoritative. Idempotent: nothing is sent
+    /// when the pick is already selected or already pending.
+    private func resolveMemory(_ kind: PlaybackTrackKind) {
+        let tracks = kind == .audio ? audioTracks : subtitleTracks
+        let result = trackMemory.resolve(
+            kind: kind, tracks: tracks, authoritative: attemptReachedPlaying, candidate: currentCandidate.id)
+        guard case .applied(let target) = result.resolution else { return }
+        let pending = kind == .audio ? pendingAudio : pendingSubtitle
+        let current = kind == .audio ? selectedAudioID : selectedSubtitleID
+        if let pending { guard pending.id != target else { return } } else { guard current != target else { return } }
+        if kind == .audio, target == nil || !canSelectAudio { return }
+        applyPick(kind, id: target)
+    }
+
+    /// The system asked for captions in `language`: the one automatic pick.
+    private func handleSystemCaptionRequest(language: String?) {
+        guard sessionPolicy == .pictureInPicture,
+            let id = PlaybackCaptionMatching.subtitleID(for: language, in: subtitleTracks)
+        else { return }
+        selectSubtitle(id: id)
+    }
+
+    /// Hands captions to AVKit only while they are natively renderable (OD1-A); a host call is sent only when the
+    /// request changes. Off-device without a native caption it says `false` explicitly, taking over the engine's
+    /// own wireless request so a wrong-language caption can never appear.
+    private func updateNativeRequest() {
+        guard sessionPolicy == .pictureInPicture, let driver = observedDriver else { return }
+        let wanted = subtitleOwnership == .native
+        let offDevice = isPictureInPictureActive || isExternalVideoActive
+        if wanted {
+            guard sentNativeRequest != true else { return }
+        } else {
+            guard sentNativeRequest == true || (offDevice && sentNativeRequest == nil) else { return }
+        }
+        sentNativeRequest = wanted
+        driver.setNativeSubtitleRendering(wanted)
+    }
+
     public func pause() {
         defer { onAvailabilityChange?() }
         wantsToPlay = false
@@ -289,6 +471,7 @@ public final class PlaybackController: Identifiable {
     public func tryNextStream(excluding: Set<ChannelID> = []) -> Bool {
         guard let role = permittedLoadRole(), request.queue.advance(excluding: excluding) else { return false }
         canStartCurrentCandidate = true
+        trackMemory.candidateChanged(to: currentCandidate.id)
         wantsToPlay = true
         isAwaitingExplicitPlay = false
         beginUserLoad(role: role)
@@ -426,6 +609,8 @@ public final class PlaybackController: Identifiable {
         // Subscribe before load; volume is applied before autoplay can begin.
         reconciler.reset()
         isTransportHeld = false
+        attemptReachedPlaying = false
+        sentNativeRequest = nil
         newDriver.onEvent = { [weak self] attemptID, event in self?.receive(event, attempt: attemptID) }
         newDriver.volume = isMuted ? 0 : volume
         // The policy and identity are recorded before anything can load.
@@ -482,17 +667,17 @@ public final class PlaybackController: Identifiable {
         case .liveResumeClamped:
             showNotice()
         case .subtitleTracks(let tracks, let selectedID):
-            if subtitleTracks != tracks { subtitleTracks = tracks }
-            if selectedSubtitleID != selectedID { selectedSubtitleID = selectedID }
+            reduceTracks(.subtitle, tracks: tracks, selectedID: selectedID)
         case .audioTracks(let tracks, let selectedID):
-            if audioTracks != tracks { audioTracks = tracks }
-            if selectedAudioID != selectedID { selectedAudioID = selectedID }
+            reduceTracks(.audio, tracks: tracks, selectedID: selectedID)
         case .mediaFacts(let facts):
             if mediaFacts != facts { mediaFacts = facts }
+            updateNativeRequest()
         case .airPlay(let state):
             if airPlay != state { airPlay = state }
         case .externalVideo(let active):
             if isExternalVideoActive != active { isExternalVideoActive = active }
+            updateNativeRequest()
         case .pictureSourceChanged:
             pictureSourceRevision += 1
             reportedPictureSource = observedDriver?.pictureSource != nil
@@ -509,16 +694,20 @@ public final class PlaybackController: Identifiable {
             if nativeRenditions != renditions { nativeRenditions = renditions }
             if nativeDefaultOrdinal != defaultOrdinal { nativeDefaultOrdinal = defaultOrdinal }
             if isNativeSubtitleReady != ready { isNativeSubtitleReady = ready }
+            updateNativeRequest()
         case .remoteCommand(let command):
             // Only the Picture in Picture policy installs the interceptor; a stray event under another policy is inert.
             if sessionPolicy == .pictureInPicture { onRemoteCommand?(command) }
-        case .systemCaptionRequest:
-            break  // Reduced by a later task (captions); dropped for now.
+        case .systemCaptionRequest(let language):
+            handleSystemCaptionRequest(language: language)
         }
     }
 
     /// Clears every engine-derived media fact; called with the engine so nothing outlives its source.
     private func resetMediaState() {
+        clearPendingPicks()
+        attemptReachedPlaying = false
+        sentNativeRequest = nil
         if !subtitleTracks.isEmpty { subtitleTracks = [] }
         if !audioTracks.isEmpty { audioTracks = [] }
         if selectedSubtitleID != nil { selectedSubtitleID = nil }
@@ -539,6 +728,12 @@ public final class PlaybackController: Identifiable {
         let command = reconciler.observe(newStatus, wantsToPlay: wantsToPlay, pipActive: isPictureInPictureActive)
         status = newStatus
         if newStatus == .playing {
+            if !attemptReachedPlaying {
+                attemptReachedPlaying = true
+                // An empty list is now authoritative: a remembered pick can resolve.
+                resolveMemory(.subtitle)
+                resolveMemory(.audio)
+            }
             if previous != .playing {
                 movingEpoch += 1
                 resolveMotion(true)
@@ -623,6 +818,7 @@ public final class PlaybackController: Identifiable {
     private func reportPictureInPictureSourceLost() {
         isPictureInPictureActive = false
         observedDriver?.setPictureInPictureActive(false)  // the driver agrees before the owner hears of it
+        updateNativeRequest()
         let wasReporting = isReportingLoss
         isReportingLoss = true
         defer { isReportingLoss = wasReporting }
@@ -667,6 +863,7 @@ public final class PlaybackController: Identifiable {
         guard isPictureInPictureActive != active else { return }
         isPictureInPictureActive = active
         observedDriver?.setPictureInPictureActive(active)
+        updateNativeRequest()
     }
 
     // MARK: Recovery

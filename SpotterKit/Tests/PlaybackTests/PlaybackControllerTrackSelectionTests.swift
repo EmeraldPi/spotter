@@ -1,0 +1,288 @@
+import Foundation
+import Testing
+@testable import Playback
+
+@MainActor
+struct PlaybackControllerTrackSelectionTests {
+    private struct Rig {
+        let controller: PlaybackController
+        let factory: FakeEngineFactory
+        let clock: ManualPlaybackClock
+    }
+
+    private func makeRig(policy: PlaybackSessionPolicy = .pictureInPicture, keys: [String] = ["a", "b"]) -> Rig {
+        let factory = FakeEngineFactory()
+        let clock = ManualPlaybackClock()
+        let queue = PlaybackQueue(candidates: keys.map(PlaybackFixtures.candidate), selected: PlaybackFixtures.id(keys[0]))!
+        let controller = PlaybackController(
+            request: PlaybackRequest(game: nil, kind: .name, queue: queue), engineFactory: factory.make,
+            timing: clock.timing)
+        controller.sessionPolicy = policy
+        return Rig(controller: controller, factory: factory, clock: clock)
+    }
+
+    private func started(_ policy: PlaybackSessionPolicy = .pictureInPicture) async -> (Rig, FakePlaybackEngine) {
+        let rig = makeRig(policy: policy)
+        rig.controller.start(role: .primary)
+        await settle()
+        return (rig, rig.factory.engines[0])
+    }
+
+    private func sub(_ id: Int, _ lang: String?, forced: Bool = false, native: Bool = false) -> PlaybackTrack {
+        PlaybackTrack(
+            id: id, language: lang, codec: "subrip", channels: 0, isDefault: false, isForced: forced,
+            isHearingImpaired: false, isNativelyRendered: native)
+    }
+
+    private func aud(_ id: Int, _ lang: String?, channels: Int, codec: String) -> PlaybackTrack {
+        PlaybackTrack(
+            id: id, language: lang, codec: codec, channels: channels, isDefault: false, isForced: false,
+            isHearingImpaired: false, isNativelyRendered: false)
+    }
+
+    private func facts(route: PlaybackVideoRoute) -> PlaybackMediaFacts {
+        PlaybackMediaFacts(
+            videoCodec: nil, codedWidth: nil, codedHeight: nil, pixelAspectRatio: 1, presentedFormat: nil,
+            sourceFormat: nil, audioDecoderLabel: nil, audioDelivery: .none, route: route)
+    }
+
+    private func count(_ entry: String, _ engine: FakePlaybackEngine) -> Int { engine.log.filter { $0 == entry }.count }
+
+    @Test func selectSubtitleCallsDriverAndOffClears() async {
+        let (rig, engine) = await started()
+        engine.emit(.subtitleTracks([sub(3, "eng"), sub(4, "fra")], selectedID: nil))
+        rig.controller.selectSubtitle(id: 3)
+        #expect(rig.controller.selectedSubtitleID == 3)
+        #expect(engine.log.last == "subtitle=3")
+        rig.controller.selectSubtitle(id: nil)
+        #expect(rig.controller.selectedSubtitleID == nil)
+        #expect(engine.log.last == "subtitle=off")
+    }
+
+    @Test func unknownTrackIDIsIgnored() async {
+        let (rig, engine) = await started()
+        engine.emit(.subtitleTracks([sub(3, "eng")], selectedID: nil))
+        engine.emit(.audioTracks([aud(1, "eng", channels: 2, codec: "aac")], selectedID: 1))
+        rig.controller.selectSubtitle(id: 99)
+        rig.controller.selectAudio(id: 99)
+        #expect(!engine.log.contains { $0.hasPrefix("subtitle=") || $0.hasPrefix("audio=") })
+    }
+
+    @Test func audioSelectionKeepsVolumeAndEngine() async {
+        let (rig, engine) = await started()
+        engine.emit(.audioTracks([aud(1, "eng", channels: 2, codec: "aac"), aud(2, "fra", channels: 2, codec: "aac")], selectedID: 1))
+        let volumeEntries = engine.log.filter { $0.hasPrefix("volume=") }.count
+        rig.controller.selectAudio(id: 2)
+        #expect(engine.log.last == "audio=2")
+        #expect(rig.controller.selectedAudioID == 2)
+        #expect(rig.factory.engines.count == 1)
+        #expect(engine.loadCount == 1)
+        #expect(engine.log.filter { $0.hasPrefix("volume=") }.count == volumeEntries)
+    }
+
+    @Test func remoteBypassMakesAudioReadOnly() async {
+        let (rig, engine) = await started()
+        engine.emit(.mediaFacts(facts(route: .remoteBypass)))
+        engine.emit(.audioTracks([aud(1, "eng", channels: 2, codec: "aac"), aud(2, "fra", channels: 2, codec: "aac")], selectedID: 1))
+        #expect(!rig.controller.canSelectAudio)
+        rig.controller.selectAudio(id: 2)
+        #expect(!engine.log.contains { $0.hasPrefix("audio=") })
+        engine.emit(.mediaFacts(facts(route: .loopback)))
+        #expect(rig.controller.canSelectAudio)
+    }
+
+    @Test func onlySystemCaptionRequestAutoSelects() async {
+        let (rig, engine) = await started()
+        engine.emit(.subtitleTracks([sub(3, "fra"), sub(4, "eng")], selectedID: nil))
+        engine.emit(.status(.playing))
+        #expect(!engine.log.contains { $0.hasPrefix("subtitle=") })
+        engine.emit(.systemCaptionRequest(language: "en"))
+        #expect(engine.log.last == "subtitle=4")
+        #expect(rig.controller.selectedSubtitleID == 4)
+        engine.emit(.systemCaptionRequest(language: "ja"))
+        #expect(count("subtitle=4", engine) == 1)
+        #expect(engine.log.filter { $0.hasPrefix("subtitle=") }.count == 1)
+    }
+
+    @Test func nativeHandoffWaitsForRenditionReadiness() async {
+        let (rig, engine) = await started()
+        engine.emit(.subtitleTracks([sub(3, "eng")], selectedID: nil))
+        rig.controller.selectSubtitle(id: 3)
+        engine.emit(.nativeSubtitles(renditions: [PlaybackNativeRendition(ordinal: 0, language: "eng")], defaultOrdinal: 0, ready: false))
+        rig.controller.setPictureInPictureActive(true)
+        #expect(!engine.log.contains("nativeRendering=true"))
+        #expect(rig.controller.subtitleOwnership == .unavailableOffDevice)
+        engine.emit(.nativeSubtitles(renditions: [PlaybackNativeRendition(ordinal: 0, language: "eng")], defaultOrdinal: 0, ready: true))
+        #expect(count("nativeRendering=true", engine) == 1)
+        #expect(rig.controller.subtitleOwnership == .native)
+        rig.controller.setPictureInPictureActive(false)
+        #expect(engine.log.last == "nativeRendering=false")
+        #expect(count("nativeRendering=true", engine) == 1)
+    }
+
+    @Test func nonDefaultPickNeverHandsOff() async {
+        let (rig, engine) = await started()
+        engine.emit(.subtitleTracks([sub(3, "eng"), sub(4, "fra")], selectedID: nil))
+        rig.controller.selectSubtitle(id: 4)
+        engine.emit(.nativeSubtitles(
+            renditions: [PlaybackNativeRendition(ordinal: 0, language: "eng"), PlaybackNativeRendition(ordinal: 1, language: "fra")],
+            defaultOrdinal: 0, ready: true))
+        rig.controller.setPictureInPictureActive(true)
+        #expect(!engine.log.contains("nativeRendering=true"))
+        #expect(rig.controller.subtitleOwnership == .unavailableOffDevice)
+    }
+
+    @Test func pipToAirPlayOverlapKeepsNativeUntilBothEnd() async {
+        let (rig, engine) = await started()
+        engine.emit(.subtitleTracks([sub(3, "eng")], selectedID: nil))
+        engine.emit(.nativeSubtitles(renditions: [PlaybackNativeRendition(ordinal: 0, language: "eng")], defaultOrdinal: 0, ready: true))
+        rig.controller.selectSubtitle(id: 3)
+        rig.controller.setPictureInPictureActive(true)
+        #expect(count("nativeRendering=true", engine) == 1)
+        engine.emit(.externalVideo(true))
+        rig.controller.setPictureInPictureActive(false)
+        #expect(!engine.log.contains("nativeRendering=false"))
+        engine.emit(.externalVideo(false))
+        #expect(count("nativeRendering=false", engine) == 1)
+        #expect(count("nativeRendering=true", engine) == 1)
+    }
+
+    @Test func offWhileOffDeviceSendsFalse() async {
+        let (rig, engine) = await started()
+        engine.emit(.subtitleTracks([sub(3, "eng")], selectedID: nil))
+        engine.emit(.nativeSubtitles(renditions: [PlaybackNativeRendition(ordinal: 0, language: "eng")], defaultOrdinal: 0, ready: true))
+        rig.controller.selectSubtitle(id: 3)
+        rig.controller.setPictureInPictureActive(true)
+        rig.controller.selectSubtitle(id: nil)
+        #expect(engine.log.contains("nativeRendering=false"))
+        #expect(rig.controller.subtitleOwnership == .none)
+    }
+
+    @Test func standardPolicyNeverTouchesNativeRendering() async {
+        let (rig, engine) = await started(.standard)
+        engine.emit(.subtitleTracks([sub(3, "eng")], selectedID: nil))
+        engine.emit(.nativeSubtitles(renditions: [PlaybackNativeRendition(ordinal: 0, language: "eng")], defaultOrdinal: 0, ready: true))
+        rig.controller.selectSubtitle(id: 3)
+        rig.controller.setPictureInPictureActive(true)
+        engine.emit(.externalVideo(true))
+        #expect(!engine.log.contains { $0.hasPrefix("nativeRendering=") })
+        engine.emit(.systemCaptionRequest(language: "en"))
+        #expect(count("subtitle=3", engine) == 1)  // the user's own pick only; the request is dropped
+    }
+
+    // MARK: Memory across reloads
+
+    private func recover(_ rig: Rig) async {
+        rig.factory.engines[0].emit(.liveSourceReset)
+        await rig.clock.advance(by: 1)
+    }
+
+    @Test func recoveryReloadReappliesSubtitlePickOnAuthoritativeList() async {
+        let (rig, engine1) = await started()
+        engine1.emit(.status(.playing))
+        engine1.emit(.subtitleTracks([sub(3, "eng"), sub(4, "fra")], selectedID: nil))
+        rig.controller.selectSubtitle(id: 3)
+        await recover(rig)
+        #expect(rig.factory.engines.count == 2)
+        let engine2 = rig.factory.engines[1]
+        engine2.emit(.subtitleTracks([], selectedID: nil))
+        #expect(!engine2.log.contains("subtitle=3"))
+        engine2.emit(.subtitleTracks([sub(3, "eng")], selectedID: nil))
+        #expect(count("subtitle=3", engine2) == 1)
+        engine2.emit(.subtitleTracks([sub(3, "eng")], selectedID: 3))
+        #expect(count("subtitle=3", engine2) == 1)
+        #expect(rig.controller.selectedSubtitleID == 3)
+    }
+
+    @Test func recoveryReloadRejectsMismatch() async {
+        let (rig, engine1) = await started()
+        engine1.emit(.status(.playing))
+        engine1.emit(.subtitleTracks([sub(3, "eng")], selectedID: nil))
+        rig.controller.selectSubtitle(id: 3)
+        await recover(rig)
+        let engine2 = rig.factory.engines[1]
+        engine2.emit(.subtitleTracks([sub(5, "fra")], selectedID: nil))
+        #expect(!engine2.log.contains { $0.hasPrefix("subtitle=") })
+        #expect(rig.controller.selectedSubtitleID == nil)
+    }
+
+    @Test func recoveryReloadReappliesAudioPick() async {
+        let (rig, engine1) = await started()
+        engine1.emit(.status(.playing))
+        let untagged = aud(2, nil, channels: 2, codec: "ac3")
+        engine1.emit(.audioTracks([aud(1, "eng", channels: 6, codec: "eac3"), untagged], selectedID: 1))
+        rig.controller.selectAudio(id: 2)
+        await recover(rig)
+        let engine2 = rig.factory.engines[1]
+        engine2.emit(.audioTracks([aud(1, "eng", channels: 6, codec: "eac3"), untagged], selectedID: 1))
+        #expect(count("audio=2", engine2) == 1)
+        #expect(rig.controller.selectedAudioID == 2)
+    }
+
+    @Test func emptyListAfterPlayingRejectsRememberedPick() async {
+        let (rig, engine1) = await started()
+        engine1.emit(.status(.playing))
+        engine1.emit(.subtitleTracks([sub(3, "eng")], selectedID: nil))
+        rig.controller.selectSubtitle(id: 3)
+        await recover(rig)
+        let engine2 = rig.factory.engines[1]
+        engine2.emit(.status(.playing))
+        engine2.emit(.subtitleTracks([sub(3, "eng")], selectedID: nil))
+        #expect(!engine2.log.contains("subtitle=3"))  // already rejected by the authoritative empty list at playing
+    }
+
+    // MARK: Pending picks
+
+    @Test func rapidPicksWithLateEventsKeepLastPick() async {
+        let (rig, engine) = await started()
+        let tracks = [sub(3, "eng"), sub(4, "fra")]
+        engine.emit(.subtitleTracks(tracks, selectedID: nil))
+        rig.controller.selectSubtitle(id: 3)
+        rig.controller.selectSubtitle(id: 4)
+        rig.controller.selectSubtitle(id: nil)
+        engine.emit(.subtitleTracks(tracks, selectedID: 3))
+        engine.emit(.subtitleTracks(tracks, selectedID: 4))
+        #expect(rig.controller.selectedSubtitleID == nil)
+        #expect(engine.log.last == "subtitle=off")
+        engine.emit(.subtitleTracks(tracks, selectedID: nil))
+        engine.emit(.subtitleTracks(tracks, selectedID: 3))  // acknowledged: later engine truth is adopted
+        #expect(rig.controller.selectedSubtitleID == 3)
+    }
+
+    @Test func rapidAudioPicksWithLateEventsKeepLastPick() async {
+        let (rig, engine) = await started()
+        let tracks = [aud(1, "eng", channels: 2, codec: "aac"), aud(2, "fra", channels: 2, codec: "aac"), aud(3, "deu", channels: 2, codec: "aac")]
+        engine.emit(.audioTracks(tracks, selectedID: 1))
+        rig.controller.selectAudio(id: 2)
+        rig.controller.selectAudio(id: 3)
+        engine.emit(.audioTracks(tracks, selectedID: 2))
+        #expect(rig.controller.selectedAudioID == 3)
+        engine.emit(.audioTracks(tracks, selectedID: 3))
+        #expect(rig.controller.selectedAudioID == 3)
+        #expect(engine.log.last == "audio=3")
+    }
+
+    @Test func unacknowledgedPickExpiresToEngineTruth() async {
+        let (rig, engine) = await started()
+        let tracks = [sub(3, "eng"), sub(4, "fra")]
+        engine.emit(.subtitleTracks(tracks, selectedID: 3))
+        rig.controller.selectSubtitle(id: 4)
+        engine.emit(.subtitleTracks(tracks, selectedID: 3))
+        #expect(rig.controller.selectedSubtitleID == 4)
+        await rig.clock.advance(by: 3)
+        #expect(rig.controller.selectedSubtitleID == 3)
+    }
+
+    @Test func nextToUnrelatedChannelReusingIDNeverRestores() async {
+        let (rig, engine1) = await started()
+        engine1.emit(.status(.playing))
+        engine1.emit(.subtitleTracks([sub(3, "eng")], selectedID: nil))
+        rig.controller.selectSubtitle(id: 3)
+        #expect(rig.controller.tryNextStream())
+        await settle()
+        let engine2 = rig.factory.engines[1]
+        engine2.emit(.subtitleTracks([sub(3, "eng")], selectedID: nil))
+        #expect(!engine2.log.contains { $0.hasPrefix("subtitle=") })
+        #expect(rig.controller.selectedSubtitleID == nil)
+    }
+}
