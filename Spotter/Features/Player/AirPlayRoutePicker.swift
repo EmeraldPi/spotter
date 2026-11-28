@@ -9,7 +9,6 @@ struct AirPlayRoutePicker: UIViewRepresentable {
         picker.prioritizesVideoDevices = true
         picker.tintColor = .white
         picker.activeTintColor = .white
-        picker.accessibilityLabel = "AirPlay"
         return picker
     }
 

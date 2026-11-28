@@ -15,6 +15,12 @@ import Playback
         }
     }
 
+    @Test func parsesNewDemoScenarios() {
+        #expect(InitialPlaybackArgument.parse([demo, "-SpotterPlaybackDemo", "tracks"]) == .tracks)
+        #expect(InitialPlaybackArgument.parse([demo, "-SpotterPlaybackDemo", "airplay-local"]) == .airplayLocal)
+        #expect(PlaybackDemoScenario.allCases.count == 7)
+    }
+
     @Test func requiresDemoContent() {
         #expect(InitialPlaybackArgument.parse(["-SpotterPlaybackDemo", "single"]) == nil)
     }

@@ -5,4 +5,8 @@ enum PlaybackDemoScenario: String, CaseIterable, Equatable {
     case error
     case connectionLimit = "connection-limit"
     case replacement
+    /// Two subtitle and two audio tracks plus media facts, so both pickers and the info sheet have content.
+    case tracks
+    /// An AirPlay receiver holds the sound while the picture stays on the phone.
+    case airplayLocal = "airplay-local"
 }

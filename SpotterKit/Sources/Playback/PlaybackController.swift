@@ -28,6 +28,9 @@ public final class PlaybackController: Identifiable {
     public private(set) var selectedSubtitleID: Int?
     public private(set) var selectedAudioID: Int?
     public private(set) var mediaFacts: PlaybackMediaFacts = .unknown
+    /// Aspect-fit or aspect-fill for the picture. Session-only: every full load (user or recovery, OD2) resets it to
+    /// Fit; a retained retry and the engine's own internal reloads keep it.
+    public private(set) var videoGravity: PlaybackVideoGravity = .fit
     public private(set) var airPlay: PlaybackAirPlayState = .none
     public private(set) var isExternalVideoActive = false
     public private(set) var nativeRenditions: [PlaybackNativeRendition] = []
@@ -254,6 +257,13 @@ public final class PlaybackController: Identifiable {
     public func showVideoOnReceiver() {
         guard airPlay.pictureCanMoveToReceiver else { return }
         observedDriver?.setAirPlayReceiverShowsVideo(true)
+    }
+
+    /// Applies Fit/Fill to the attached engine at once, with no reload. An equal write does nothing.
+    public func setVideoGravity(_ gravity: PlaybackVideoGravity) {
+        guard gravity != videoGravity else { return }
+        videoGravity = gravity
+        observedDriver?.setVideoGravity(gravity)
     }
 
     /// Whether the screen is captured or mirrored (OD3: a recording reads as mirrored too). Stored, applied to
@@ -628,6 +638,11 @@ public final class PlaybackController: Identifiable {
         newDriver.applySessionPolicy(sessionPolicy, identity: .make(for: request))
         if isPictureInPictureActive { newDriver.setPictureInPictureActive(true) }
         if isScreenMirrored { newDriver.setScreenMirrored(true) }
+        // A fresh engine is Fit already; only an undone Fill is told to it (so `.standard` engines see no new call).
+        if videoGravity != .fit {
+            videoGravity = .fit
+            newDriver.setVideoGravity(.fit)
+        }
         videoRestoreRequired = false
         observedDriver = newDriver
         status = initialStatus

@@ -20,6 +20,8 @@ extension PlaybackCoordinator {
         case .reconnecting: behavior = .reconnects
         case .error: behavior = .fails(.refused)
         case .connectionLimit: behavior = .fails(.connectionLimit)
+        case .tracks: behavior = .withTracks
+        case .airplayLocal: behavior = .airPlayLocal
         case .single, .replacement, nil: behavior = .plays
         }
         let factory: @MainActor (PlaybackRequest) -> PlaybackController = {

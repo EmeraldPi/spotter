@@ -40,21 +40,14 @@ struct PlayerView: View {
                     Task { await coordinator.addToMultiview(request, fromSingleID: id) }
                 },
                 onInteract: { chrome.interact() },
-                pip: pip
+                pip: pip,
+                // Hidden rows take no touches (the first tap reaches the video and only reveals them); the AirPlay
+                // notice between them stays up whatever the chrome is doing.
+                isShown: showsControls
             )
-            .opacity(showsControls ? 1 : 0)
-            // Hidden controls take no touches: the first tap reaches the video and only reveals them.
-            .allowsHitTesting(showsControls)
-            .accessibilityHidden(!showsControls)
-            // Above the bottom row, whatever the chrome is doing.
-            VStack {
-                Spacer()
-                PlayerAirPlayNotice(controller: controller)
-                    .padding(.bottom, 88)
-            }
+            .animation(reduceMotion ? nil : .smooth, value: showsControls)
         }
         .background { SceneCaptureProbe { controller.setScreenMirrored($0) } }
-        .animation(reduceMotion ? nil : .smooth, value: showsControls)
         .onAppear {
             chrome.interact()
             let binding = pip ?? PlayerPiPController(

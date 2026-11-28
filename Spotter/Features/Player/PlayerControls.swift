@@ -1,8 +1,9 @@
 import Playback
 import SwiftUI
 
-/// Close and Info/Add on top, Play/Pause and Mute at the bottom. `PlayerView` fades them after a quiet window (a tap
-/// on the video toggles them); the status overlay never fades. Starts go through the coordinator.
+/// Close, AirPlay, Picture in Picture, Info and Add on top; tracks, Play/Pause, Mute and Fit/Fill at the bottom.
+/// `PlayerView` hides the two rows after a quiet window (a tap on the video toggles them); the status overlay and
+/// the AirPlay notice between the rows never hide. Starts go through the coordinator.
 struct PlayerControls: View {
     let controller: PlaybackController
     let onClose: () -> Void
@@ -11,6 +12,8 @@ struct PlayerControls: View {
     var onInteract: () -> Void = {}
     /// The Picture in Picture binding; nil in previews and before the view has appeared.
     var pip: PlayerPiPController?
+    /// Whether the two control rows are showing. The notice between them is always shown.
+    var isShown = true
     @Environment(PlaybackCoordinator.self) private var coordinator
     @State private var showsInfo = false
     @State private var picker: PlayerTrackPickerKind?
@@ -22,6 +25,7 @@ struct PlayerControls: View {
                 Text(controller.currentCandidate.channel.name)
                     .font(.headline)
                     .lineLimit(1)
+                    .layoutPriority(-1)
                     .foregroundStyle(.white)
                 Spacer()
                 AirPlayRoutePicker()
@@ -41,7 +45,10 @@ struct PlayerControls: View {
                     onAdd()
                 }
             }
+            .rowVisibility(isShown)
             Spacer()
+            // Structural, not an offset: the notice sits directly above the bottom row at any text size.
+            PlayerAirPlayNotice(controller: controller)
             HStack(spacing: 16) {
                 if !controller.subtitleTracks.isEmpty {
                     PlayerControlButton(title: "Subtitles", systemImage: "captions.bubble") {
@@ -73,10 +80,27 @@ struct PlayerControls: View {
                     onInteract()
                     controller.setVolume(controller.isMuted ? 1 : 0)
                 }
+                let gravity = PlayerControlLabels.gravity(controller.videoGravity)
+                PlayerControlButton(title: gravity.title, systemImage: gravity.systemImage, value: gravity.value) {
+                    onInteract()
+                    controller.setVideoGravity(controller.videoGravity == .fit ? .fill : .fit)
+                }
             }
+            .rowVisibility(isShown)
         }
         .padding()
-        .sheet(isPresented: $showsInfo) { StreamInfoView(candidate: controller.currentCandidate) }
+        // The rows are icon-only buttons; capping their scale keeps five of them on one row of a phone.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .sheet(isPresented: $showsInfo) { StreamInfoView(candidate: controller.currentCandidate, controller: controller) }
         .sheet(item: $picker) { PlayerTrackPicker(controller: controller, kind: $0) }
+    }
+}
+
+private extension View {
+    /// A control row that fades and stops taking touches or VoiceOver focus while hidden.
+    func rowVisibility(_ shown: Bool) -> some View {
+        opacity(shown ? 1 : 0)
+            .allowsHitTesting(shown)
+            .accessibilityHidden(!shown)
     }
 }
