@@ -25,4 +25,27 @@ struct PlaybackLoadOptionsTests {
         #expect(options.autoplay == autoplay)
         #expect(options.sharedOutputRole == (role == .primary ? .primary : .secondary))
     }
+
+    @Test(arguments: [PlaybackOutputRole.primary, .secondary], [true, false])
+    func standardLoadOptionsMatchToday(role: PlaybackOutputRole, autoplay: Bool) {
+        #expect(
+            PlaybackLoadOptions.live(role: role, autoplay: autoplay, policy: .standard)
+                == PlaybackLoadOptions.live(role: role, autoplay: autoplay))
+        #expect(!PlaybackLoadOptions.live(role: role, autoplay: autoplay, policy: .standard).prepareNativeSubtitles)
+    }
+
+    @Test func pictureInPictureLoadOptionsPrepareNativeSubtitlesLazily() {
+        let options = PlaybackLoadOptions.live(role: .primary, autoplay: true, policy: .pictureInPicture)
+        #expect(options.prepareNativeSubtitles)
+        #expect(!options.eagerNativeSubtitleReaders)
+        #expect(options.preferredSubtitleLanguages.isEmpty)
+        #expect(options.nativeSubtitlePreferredLanguages.isEmpty)
+        #expect(options.isLive)
+        #expect(options.dvrWindowSeconds == nil)
+        #expect(options.liveJoinProfile == .fastZap)
+        // Only the native-subtitle declaration differs from the standard policy.
+        var expected = PlaybackLoadOptions.live(role: .primary, autoplay: true, policy: .standard)
+        expected.prepareNativeSubtitles = true
+        #expect(options == expected)
+    }
 }

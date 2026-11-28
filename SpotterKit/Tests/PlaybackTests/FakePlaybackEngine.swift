@@ -76,6 +76,24 @@ final class FakePlaybackEngine: PlaybackEngineDriving {
     func pause() { pauseCount += 1; log.append("pause") }
     func stop() { stopCount += 1; log.append("stop"); trace?("\(name):stop") }
 
+    // Media seam commands: each is logged so ordering against load can be asserted.
+    var needsForegroundVideoRestore = false
+    var pictureSource: PlaybackPictureSource?
+    var subtitleFrame = PlaybackSubtitleFrame.empty
+
+    func applySessionPolicy(_ policy: PlaybackSessionPolicy, identity: PlaybackNowPlayingIdentity) {
+        log.append("policy=\(policy == .standard ? "standard" : "pictureInPicture")")
+    }
+    func setPictureInPictureActive(_ active: Bool) { log.append("pip=\(active)") }
+    func claimNowPlaying() { log.append("claim") }
+    func selectSubtitleTrack(id: Int?) { log.append("subtitle=\(id.map(String.init) ?? "off")") }
+    func selectAudioTrack(id: Int) { log.append("audio=\(id)") }
+    func setNativeSubtitleRendering(_ enabled: Bool) { log.append("nativeRendering=\(enabled)") }
+    func setAirPlayReceiverShowsVideo(_ shows: Bool) { log.append("receiverVideo=\(shows)") }
+    func setScreenMirrored(_ mirrored: Bool) { log.append("mirrored=\(mirrored)") }
+    func setVideoGravity(_ gravity: PlaybackVideoGravity) { log.append("gravity=\(gravity == .fit ? "fit" : "fill")") }
+    func currentSubtitleFrame() -> PlaybackSubtitleFrame { subtitleFrame }
+
     /// Emits an event the way an adapter would, tagged with the attempt it belongs to.
     func emit(_ event: PlaybackEngineEvent, attempt: UUID? = nil) {
         guard let id = attempt ?? lastAttemptID else { return }
