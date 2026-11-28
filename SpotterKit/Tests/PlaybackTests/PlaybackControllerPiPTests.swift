@@ -1,0 +1,147 @@
+import AVFoundation
+import Foundation
+import Testing
+@testable import Playback
+
+@MainActor
+struct PlaybackControllerPiPTests {
+    private struct Rig {
+        let controller: PlaybackController
+        let factory: FakeEngineFactory
+        let clock: ManualPlaybackClock
+        var lostCount: LostCounter
+    }
+
+    @MainActor final class LostCounter { var count = 0 }
+
+    private func makeRig() -> Rig {
+        let factory = FakeEngineFactory()
+        let clock = ManualPlaybackClock()
+        let queue = PlaybackQueue(
+            candidates: [PlaybackFixtures.candidate("a"), PlaybackFixtures.candidate("b")],
+            selected: PlaybackFixtures.id("a"))!
+        let request = PlaybackRequest(game: PlaybackFixtures.game(), kind: .broadcast, queue: queue)
+        let controller = PlaybackController(request: request, engineFactory: factory.make, timing: clock.timing)
+        controller.sessionPolicy = .pictureInPicture
+        let counter = LostCounter()
+        controller.onPictureInPictureSourceLost = { counter.count += 1 }
+        return Rig(controller: controller, factory: factory, clock: clock, lostCount: counter)
+    }
+
+    private func startPlaying(_ rig: Rig) async -> FakePlaybackEngine {
+        rig.controller.start(role: .primary)
+        await settle()
+        let engine = rig.factory.engines[0]
+        engine.emit(.status(.playing))
+        return engine
+    }
+
+    private let transient = PlaybackEngineEvent.failed(.unavailable)
+
+    @Test func pictureInPictureFlagReachesDriverAndIsReappliedAtInstall() async {
+        let rig = makeRig()
+        let engine = await startPlaying(rig)
+        rig.controller.setPictureInPictureActive(true)
+        #expect(rig.controller.isPictureInPictureActive)
+        #expect(engine.log.last == "pip=true")
+        rig.controller.setPictureInPictureActive(false)
+        #expect(engine.log.last == "pip=false")
+        rig.controller.setPictureInPictureActive(false)
+        #expect(engine.log.filter { $0 == "pip=false" }.count == 1)  // equal writes are not forwarded
+    }
+
+    @Test func flagSetBeforeStartIsAppliedAfterPolicyAndBeforeLoad() async {
+        let rig = makeRig()
+        rig.controller.setPictureInPictureActive(true)
+        rig.controller.start(role: .primary)
+        await settle()
+        let log = rig.factory.engines[0].log
+        let policy = log.firstIndex(of: "policy=pictureInPicture")
+        let pip = log.firstIndex(of: "pip=true")
+        let load = log.firstIndex(of: "load-enter")
+        #expect(policy != nil && pip != nil && load != nil, "\(log)")
+        if let policy, let pip, let load { #expect(policy < pip && pip < load) }
+    }
+
+    @Test func releaseReportsSourceLossSynchronously() async {
+        let rig = makeRig()
+        let engine = await startPlaying(rig)
+        rig.controller.setPictureInPictureActive(true)
+        engine.emit(transient)  // no settle: everything below happened inside releaseEngine()
+        #expect(rig.lostCount.count == 1)
+        #expect(engine.stopCount == 1)
+        #expect(!rig.controller.isPictureInPictureActive)
+    }
+
+    @Test func ownerSuspendInCallbackStartsNoRecovery() async {
+        let rig = makeRig()
+        let controller = rig.controller
+        controller.onPictureInPictureSourceLost = { [weak controller] in controller?.suspend() }
+        let engine = await startPlaying(rig)
+        controller.setPictureInPictureActive(true)
+        engine.emit(transient)
+        await settle()
+        #expect(rig.clock.pendingSleeps == 0)
+        #expect(controller.status == .paused)
+        #expect(rig.factory.engines.count == 1)
+        await rig.clock.advance(by: 60)
+        #expect(rig.factory.engines.count == 1)
+        #expect(controller.isAwaitingExplicitPlay)
+    }
+
+    @Test func replacementGateFalseCreatesNoEngine() async {
+        let rig = makeRig()
+        let engine = await startPlaying(rig)
+        rig.controller.replacementGate = { false }
+        engine.emit(transient)
+        for _ in 0..<20 { await rig.clock.advance(by: 4) }  // through 1+2+4+8 s and the 45 s budget
+        #expect(rig.factory.engines.count == 1)
+        #expect(rig.controller.status == .paused)
+        #expect(rig.controller.wantsToPlay)
+        #expect(rig.factory.engines[0].log.filter { $0 == "load-enter" }.count == 1)
+        #expect(rig.clock.pendingSleeps == 0)
+    }
+
+    @Test func retainedRetryKeepsPictureInPicture() async {
+        let rig = makeRig()
+        let engine = await startPlaying(rig)
+        rig.controller.setPictureInPictureActive(true)
+        engine.retryResult = true
+        engine.emit(.liveSourceReset)
+        await rig.clock.advance(by: 1)
+        engine.emit(.status(.playing))
+        await settle()
+        #expect(rig.factory.engines.count == 1)
+        #expect(engine.loadCount == 1)
+        #expect(rig.controller.isPictureInPictureActive)
+        #expect(rig.lostCount.count == 0)
+    }
+
+    @Test func restoreAfterBackgroundReleasesEngineAndRequiresExplicitPlay() async {
+        let rig = makeRig()
+        let engine = await startPlaying(rig)
+        engine.needsForegroundVideoRestore = true
+        #expect(rig.controller.restoreAfterBackgroundIfNeeded())
+        #expect(engine.stopCount == 1)
+        #expect(rig.controller.status == .paused)
+        #expect(!rig.controller.wantsToPlay)
+        // An owner resume (the foreground path) never reloads it silently.
+        rig.controller.resume(role: .primary)
+        await settle()
+        #expect(rig.factory.engines.count == 1)
+        // Only an explicit Play does.
+        rig.controller.play()
+        await settle()
+        #expect(rig.factory.engines.count == 2)
+        #expect(rig.factory.engines[1].loadCount == 1)
+        #expect(!rig.controller.isAwaitingExplicitPlay)
+    }
+
+    @Test func restoreIsNoOpWhenVideoRetained() async {
+        let rig = makeRig()
+        let engine = await startPlaying(rig)
+        #expect(!rig.controller.restoreAfterBackgroundIfNeeded())
+        #expect(engine.stopCount == 0)
+        #expect(rig.controller.status == .playing)
+    }
+}

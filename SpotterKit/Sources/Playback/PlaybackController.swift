@@ -43,6 +43,25 @@ public final class PlaybackController: Identifiable {
     /// The policy the next engine is configured with. Set by the owner before `start`; `.standard` is today's behaviour.
     @ObservationIgnored public var sessionPolicy: PlaybackSessionPolicy = .standard
 
+    /// True while the app's Picture in Picture window shows this stream. Set by the owner from the system callbacks;
+    /// cleared by the controller the moment the engine that feeds it is released.
+    public private(set) var isPictureInPictureActive = false
+    /// Told synchronously, inside `releaseEngine()` and before any await, that the picture source behind an active
+    /// Picture in Picture window is gone (engine released, or its source replaced). The owner decides at once
+    /// whether anything may keep running, so no replacement engine can start in a context that forbids it.
+    @ObservationIgnored public var onPictureInPictureSourceLost: (@MainActor () -> Void)?
+    /// Consulted before every engine this controller creates. False means a replacement may not be built now
+    /// (e.g. the app is backgrounded without Picture in Picture): the controller suspends instead.
+    @ObservationIgnored public var replacementGate: (@MainActor () -> Bool)?
+    /// True after the stream was released in a context that must not silently restart (a background recovery
+    /// that lost its picture source, or a video item the policy released). Only an explicit Play, Retry or Next
+    /// reloads it; the foreground resume path does not.
+    @ObservationIgnored public private(set) var isAwaitingExplicitPlay = false
+    /// Counts owner suspensions so a release can tell that its source-loss callback suspended the controller.
+    @ObservationIgnored private var suspensionCount = 0
+    /// True only while `installEngine` releases the previous engine: the replacement is already on its way.
+    @ObservationIgnored private var isInstalling = false
+
     public var currentCandidate: PlaybackCandidate { request.queue.current }
     public var hasNextStream: Bool { request.queue.next() != nil }
     /// False after a reconciliation found the current channel removed or its source disabled: the stream cannot be
@@ -167,6 +186,7 @@ public final class PlaybackController: Identifiable {
         guard !isTerminal, canStartCurrentCandidate, let role = permittedLoadRole() else { return }  // a managed tile asks the session first
         defer { onAvailabilityChange?() }
         wantsToPlay = true
+        isAwaitingExplicitPlay = false
         if observedDriver != nil {
             if audioGate?() ?? true {
                 observedDriver?.play()
@@ -229,6 +249,7 @@ public final class PlaybackController: Identifiable {
     }
 
     func ownerSuspend() {
+        suspensionCount += 1
         cancelRecovery()
         cancelHealthy()
         clearNotice()
@@ -254,7 +275,9 @@ public final class PlaybackController: Identifiable {
     func ownerResume(role: PlaybackOutputRole) {
         let previousRole = activeRole
         activeRole = role
-        guard wantsToPlay, !isTerminal, status != .ended, status != .failed, recoveryTask == nil else { return }
+        guard wantsToPlay, !isTerminal, status != .ended, status != .failed, recoveryTask == nil,
+            !isAwaitingExplicitPlay, !isInstalling
+        else { return }
         if observedDriver != nil && previousRole == role { return }
         beginLoad(role: role)
     }
@@ -271,6 +294,7 @@ public final class PlaybackController: Identifiable {
         clearNotice()
         releaseEngine()
         sessionInvalidated = false
+        isAwaitingExplicitPlay = false
         wantsToPlay = false
         status = .idle
         problem = nil
@@ -301,6 +325,7 @@ public final class PlaybackController: Identifiable {
         cancelRecovery()
         resetEpisode()
         sessionInvalidated = false
+        isAwaitingExplicitPlay = false
         guard let (newDriver, attempt) = installEngine(role: role, initialStatus: .loading) else { return }
         let candidate = currentCandidate
         let autoplay = wantsToPlay
@@ -321,7 +346,15 @@ public final class PlaybackController: Identifiable {
     private func installEngine(
         role: PlaybackOutputRole, initialStatus: PlaybackStatus
     ) -> (any PlaybackEngineDriving, UUID)? {
+        isInstalling = true
         releaseEngine()
+        isInstalling = false
+        // Fence: a context that forbids a replacement engine (the owner may also have suspended this controller
+        // from the source-loss callback above) suspends instead of building one.
+        guard replacementGate?() ?? true else {
+            holdForExplicitPlay()
+            return nil
+        }
         clearNotice()
         problem = nil
         isTerminal = false
@@ -341,6 +374,7 @@ public final class PlaybackController: Identifiable {
         newDriver.volume = isMuted ? 0 : volume
         // The policy and identity are recorded before anything can load.
         newDriver.applySessionPolicy(sessionPolicy, identity: .make(for: request))
+        if isPictureInPictureActive { newDriver.setPictureInPictureActive(true) }
         observedDriver = newDriver
         status = initialStatus
         return (newDriver, attempt)
@@ -401,6 +435,8 @@ public final class PlaybackController: Identifiable {
         case .pictureSourceChanged:
             pictureSourceRevision += 1
             reportedPictureSource = observedDriver?.pictureSource != nil
+            // Any change of the source object kills a window built around the previous one.
+            if isPictureInPictureActive { reportPictureInPictureSourceLost() }
         case .nativeSubtitles(let renditions, let defaultOrdinal, let ready):
             if nativeRenditions != renditions { nativeRenditions = renditions }
             if nativeDefaultOrdinal != defaultOrdinal { nativeDefaultOrdinal = defaultOrdinal }
@@ -481,20 +517,70 @@ public final class PlaybackController: Identifiable {
         // A source can also be live before its first (coalesced) report, so current presence counts too.
         let hadReportedPictureSource = reportedPictureSource || observedDriver?.pictureSource != nil
         reportedPictureSource = false
+        let hadDriver = observedDriver != nil
         if let old = observedDriver {
             observedDriver = nil
             old.onEvent = nil
             old.stop()
         }
         if hadReportedPictureSource { pictureSourceRevision += 1 }
+        // Detached and stopped first, so a re-entrant `suspend()` from the callback is safe.
+        if hadDriver, isPictureInPictureActive { reportPictureInPictureSourceLost() }
+    }
+
+    private func reportPictureInPictureSourceLost() {
+        isPictureInPictureActive = false
+        onPictureInPictureSourceLost?()
+    }
+
+    /// Suspends in a context that must not restart on its own: the session is invalidated and only an explicit
+    /// Play, Retry or Next reloads it. Play intent is kept.
+    private func holdForExplicitPlay() {
+        suspensionCount += 1
+        cancelRecovery()
+        cancelHealthy()
+        clearNotice()
+        sessionInvalidated = true
+        isAwaitingExplicitPlay = true
+        if status != .failed && status != .ended { status = .paused }
+    }
+
+    /// Called when the app returns to the foreground. If the background policy released the video item, the
+    /// stream is released here and shows Play; it never reloads silently. False when nothing needed restoring.
+    @discardableResult
+    public func restoreAfterBackgroundIfNeeded() -> Bool {
+        guard let driver = observedDriver, driver.needsForegroundVideoRestore else { return false }
+        cancelRecovery()
+        cancelHealthy()
+        clearNotice()
+        releaseEngine()
+        wantsToPlay = false
+        sessionInvalidated = true
+        isAwaitingExplicitPlay = true
+        status = .paused
+        return true
+    }
+
+    /// Owner command: forwards the Picture in Picture state to the engine and remembers it for the next engine.
+    public func setPictureInPictureActive(_ active: Bool) {
+        guard isPictureInPictureActive != active else { return }
+        isPictureInPictureActive = active
+        observedDriver?.setPictureInPictureActive(active)
     }
 
     // MARK: Recovery
 
     /// A transient loss on the current engine: stop it and let recovery (running or new) reload.
     private func handleTransient() {
+        let suspensions = suspensionCount
         releaseEngine()
         cancelHealthy()
+        if suspensions != suspensionCount {
+            // The source-loss callback suspended us (backgrounded without Picture in Picture): no recovery.
+            sessionInvalidated = true
+            isAwaitingExplicitPlay = true
+            return
+        }
         if recoveryTask != nil {
             status = .reconnecting
             resolveMotion(false)  // the running action treats this as its failed outcome
@@ -565,7 +651,9 @@ public final class PlaybackController: Identifiable {
         guard canStartCurrentCandidate else { return .terminal }
         let baseline = movingEpoch
         cancelHealthy()
-        guard let (driver, attempt) = installEngine(role: role, initialStatus: .reconnecting) else { return .terminal }
+        guard let (driver, attempt) = installEngine(role: role, initialStatus: .reconnecting) else {
+            return status == .failed ? .terminal : .cancelled
+        }
         let candidate = currentCandidate
         let autoplay = wantsToPlay
         let load = Task<Result<Void, any Error>, Never> {
