@@ -61,6 +61,8 @@ public final class PlaybackController: Identifiable {
     /// controller never acts on them itself; the owner routes them to its single transport path.
     @ObservationIgnored public var onRemoteCommand: (@MainActor (PlaybackRemoteCommand) -> Void)?
     @ObservationIgnored private var reconciler = PlaybackTransportReconciler()
+    /// The last value the owner reported through `setScreenMirrored(_:)`; a fresh engine starts from it.
+    @ObservationIgnored private var isScreenMirrored = false
     /// Play intent was recorded while Picture in Picture kept the engine but audio was not active; the driver is
     /// not told to play until `resumeTransport()`.
     @ObservationIgnored private var isTransportHeld = false
@@ -221,6 +223,21 @@ public final class PlaybackController: Identifiable {
         isTransportHeld = false
         reconciler.expect(true)
         driver.play()
+    }
+
+    /// Moves the picture to the AirPlay receiver. Only while the engine says the picture can move; the engine
+    /// reloads internally, so this is not a Spotter load (gravity and the engine instance are kept).
+    public func showVideoOnReceiver() {
+        guard airPlay.pictureCanMoveToReceiver else { return }
+        observedDriver?.setAirPlayReceiverShowsVideo(true)
+    }
+
+    /// Whether the screen is captured or mirrored (OD3: a recording reads as mirrored too). Stored, applied to
+    /// the attached engine at once and re-applied to every engine this controller creates, before its load.
+    public func setScreenMirrored(_ mirrored: Bool) {
+        guard mirrored != isScreenMirrored else { return }
+        isScreenMirrored = mirrored
+        observedDriver?.setScreenMirrored(mirrored)
     }
 
     /// Re-asserts this stream as the system's Now Playing item. Only the Picture in Picture policy owns it.
@@ -414,6 +431,7 @@ public final class PlaybackController: Identifiable {
         // The policy and identity are recorded before anything can load.
         newDriver.applySessionPolicy(sessionPolicy, identity: .make(for: request))
         if isPictureInPictureActive { newDriver.setPictureInPictureActive(true) }
+        if isScreenMirrored { newDriver.setScreenMirrored(true) }
         videoRestoreRequired = false
         observedDriver = newDriver
         status = initialStatus

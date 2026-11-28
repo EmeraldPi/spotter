@@ -23,11 +23,8 @@ struct PlayerControls: View {
                     .lineLimit(1)
                     .foregroundStyle(.white)
                 Spacer()
-                PlayerControlButton(title: "Stream information", systemImage: "info.circle") { onInteract(); showsInfo = true }
-                PlayerControlButton(title: "Add to Multiview", systemImage: "plus.rectangle.on.rectangle") {
-                    onInteract()
-                    onAdd()
-                }
+                AirPlayRoutePicker()
+                    .frame(width: 44, height: 44)
                 if let pip {
                     let state = PlayerPiPButtonState.make(isPossible: pip.isPossible, isActive: pip.isActive)
                     PlayerControlButton(title: state.title, systemImage: state.systemImage, value: state.value) {
@@ -36,6 +33,11 @@ struct PlayerControls: View {
                     }
                     .disabled(!state.isEnabled)
                     .accessibilityIdentifier(state.identifier)
+                }
+                PlayerControlButton(title: "Stream information", systemImage: "info.circle") { onInteract(); showsInfo = true }
+                PlayerControlButton(title: "Add to Multiview", systemImage: "plus.rectangle.on.rectangle") {
+                    onInteract()
+                    onAdd()
                 }
             }
             Spacer()

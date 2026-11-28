@@ -45,7 +45,14 @@ struct PlayerView: View {
             // Hidden controls take no touches: the first tap reaches the video and only reveals them.
             .allowsHitTesting(showsControls)
             .accessibilityHidden(!showsControls)
+            // Above the bottom row, whatever the chrome is doing.
+            VStack {
+                Spacer()
+                PlayerAirPlayNotice(controller: controller)
+                    .padding(.bottom, 88)
+            }
         }
+        .background { SceneCaptureProbe { controller.setScreenMirrored($0) } }
         .animation(reduceMotion ? nil : .smooth, value: showsControls)
         .onAppear {
             chrome.interact()
