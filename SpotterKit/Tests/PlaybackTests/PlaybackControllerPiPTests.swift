@@ -207,11 +207,56 @@ struct PlaybackControllerPiPTests {
         let engine = await startPlaying(rig)
         engine.needsForegroundVideoRestore = true
         rig.controller.suspend()  // released with the requirement captured
-        rig.controller.reconcile(channelsByID: [:], enabledSources: [], completeSources: [])
+        // Only the CURRENT candidate goes away; the next one stays available.
+        rig.controller.reconcile(
+            channelsByID: [PlaybackFixtures.id("b"): PlaybackFixtures.channel("b")],
+            enabledSources: [PlaybackFixtures.sourceID], completeSources: [PlaybackFixtures.sourceID])
         #expect(rig.controller.status == .failed)
         #expect(!rig.controller.restoreAfterBackgroundIfNeeded())
         #expect(rig.controller.status == .failed)
         #expect(rig.controller.problem == .sourceUnavailable)
+        #expect(rig.controller.hasNextStream)
+        #expect(rig.controller.tryNextStream())  // the failure UI's Try next stream still works
+        await settle()
+        #expect(rig.factory.engines.count == 2)
+    }
+
+    @Test func sameEngineSourceChangeCancellingAnActiveRecoveryHoldsForExplicitPlay() async {
+        let rig = makeRig()
+        let controller = rig.controller
+        controller.onPictureInPictureSourceLost = { [weak controller] in controller?.suspend() }
+        let engine = await startPlaying(rig)
+        controller.setPictureInPictureActive(true)
+        engine.retryResult = true
+        engine.emit(.status(.rebuffering))
+        engine.emit(.liveSourceReset)
+        await rig.clock.advance(by: 1)  // retained retry accepted, watching for motion
+        #expect(engine.log.filter { $0 == "retry" }.count == 1)
+        engine.emit(.pictureSourceChanged)  // same engine: suspends and cancels the recovery
+        #expect(controller.status == .paused)
+        #expect(controller.isAwaitingExplicitPlay)
+        #expect(!engine.needsForegroundVideoRestore)  // the driver never reported a release
+        #expect(controller.restoreAfterBackgroundIfNeeded())
+        #expect(!controller.wantsToPlay)
+        controller.resume(role: .primary)
+        await settle()
+        await rig.clock.advance(by: 60)
+        #expect(rig.factory.engines.count == 1)
+    }
+
+    @Test func sameEngineSourceChangeWithoutRecoveryKeepsOrdinarySuspendAndResume() async {
+        let rig = makeRig()
+        let controller = rig.controller
+        controller.onPictureInPictureSourceLost = { [weak controller] in controller?.suspend() }
+        let engine = await startPlaying(rig)
+        controller.setPictureInPictureActive(true)
+        engine.emit(.pictureSourceChanged)  // an ordinary exit: no recovery was running
+        #expect(!controller.isAwaitingExplicitPlay)
+        #expect(!controller.restoreAfterBackgroundIfNeeded())
+        controller.resume(role: .primary)
+        await settle()
+        #expect(rig.factory.engines.count == 2)
+        #expect(controller.wantsToPlay)
     }
 
     @Test func standardPolicyNeverCapturesOrConsumesTheRestoreRequirement() async {

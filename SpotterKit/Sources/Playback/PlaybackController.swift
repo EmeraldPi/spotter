@@ -443,7 +443,14 @@ public final class PlaybackController: Identifiable {
             pictureSourceRevision += 1
             reportedPictureSource = observedDriver?.pictureSource != nil
             // Any change of the source object kills a window built around the previous one.
-            if isPictureInPictureActive { reportPictureInPictureSourceLost() }
+            if isPictureInPictureActive {
+                let suspensions = suspensionCount
+                let wasRecovering = isRecovering
+                reportPictureInPictureSourceLost()
+                // Suspending an ACTIVE recovery from here leaves nothing to resume it honestly: hold for Play.
+                // An ordinary PiP exit (no recovery running) keeps the plain suspend/resume path.
+                if wasRecovering, suspensions != suspensionCount { holdAfterCallbackSuspension() }
+            }
         case .nativeSubtitles(let renditions, let defaultOrdinal, let ready):
             if nativeRenditions != renditions { nativeRenditions = renditions }
             if nativeDefaultOrdinal != defaultOrdinal { nativeDefaultOrdinal = defaultOrdinal }
