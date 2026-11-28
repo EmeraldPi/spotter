@@ -478,7 +478,8 @@ public final class PlaybackController: Identifiable {
         // Detaching the driver makes `pictureSource` nil without any engine event. What matters is what was last
         // REPORTED, not the driver's current value: a source can go nil and a terminal event can detach the driver
         // before the adapter's coalesced refresh reports it.
-        let hadReportedPictureSource = reportedPictureSource
+        // A source can also be live before its first (coalesced) report, so current presence counts too.
+        let hadReportedPictureSource = reportedPictureSource || observedDriver?.pictureSource != nil
         reportedPictureSource = false
         if let old = observedDriver {
             observedDriver = nil

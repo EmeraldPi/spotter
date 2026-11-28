@@ -190,6 +190,15 @@ struct PlaybackControllerMediaStateTests {
         #expect(controller.pictureSourceRevision == reported + 1)
     }
 
+    @Test func stopBeforeTheFirstReportStillAdvancesRevision() async {
+        let (controller, engine) = await started(policy: .pictureInPicture)
+        // The source is live but the adapter's coalesced event has not fired yet.
+        engine.pictureSource = .playerLayer(AVPlayerLayer())
+        let before = controller.pictureSourceRevision
+        controller.stop()
+        #expect(controller.pictureSourceRevision == before + 1)
+    }
+
     @Test func standardPolicyNeverAdvancesPictureSourceRevisionOnRelease() async {
         let (controller, engine) = await started(policy: .standard)
         engine.pictureSource = .playerLayer(AVPlayerLayer())

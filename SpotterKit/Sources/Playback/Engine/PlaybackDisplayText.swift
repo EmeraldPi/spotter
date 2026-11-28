@@ -23,30 +23,58 @@ public enum PlaybackDisplayText {
         guard !forbidden.contains(where: { lowered.contains($0) }) else { return nil }
         let words = lowered.split { !$0.isLetter && !$0.isNumber && $0 != "_" }
         guard !words.contains(where: { credentialWords.contains(String($0)) }) else { return nil }
-        // A detached Basic credential: "Basic" followed by a base64-shaped token (padding optional).
-        let tokens = lowered.split(whereSeparator: \.isWhitespace).map(String.init)
-        for (index, token) in tokens.enumerated() where token == "basic" && index + 1 < tokens.count {
-            let next = tokens[index + 1]
-            if next.count >= 6, next.allSatisfy({ $0.isLetter || $0.isNumber || "+/=_-".contains($0) }) { return nil }
-        }
+        guard !carriesBasicCredential(trimmed) else { return nil }
         for token in trimmed.split(whereSeparator: \.isWhitespace) {
             if let url = URL(string: String(token)), url.scheme != nil || url.host() != nil { return nil }
         }
-        // A secret of three or more characters matches anywhere; a one- or two-character secret matches a whole
-        // word, so it cannot blank every name that merely contains that letter pair.
-        let wordSet = Set(words.map(String.init))
+        // A secret of three or more characters matches anywhere. A one- or two-character secret matches only at
+        // text boundaries (see `occurs`), so it cannot blank every name that merely contains that letter pair.
         let leaks = knownSecrets.contains { secret in
             let folded = secret.lowercased()
             if folded.isEmpty { return false }
-            return folded.count >= 3 ? lowered.contains(folded) : wordSet.contains(folded)
+            return folded.count >= 3 ? lowered.contains(folded) : occurs(folded, in: lowered)
         }
         guard !leaks else { return nil }
         return trimmed
     }
 
+    /// True when `secret` appears in `text` as a unit: an edge that is a letter or digit must not touch another
+    /// letter or digit, and an edge that is punctuation (`a-`) needs no boundary, so the credential is never
+    /// split ("al" is not found inside "alaska", "a-" is found inside "a-team").
+    private static func occurs(_ secret: String, in text: String) -> Bool {
+        guard let first = secret.first, let last = secret.last else { return false }
+        var searchStart = text.startIndex
+        while let range = text.range(of: secret, range: searchStart..<text.endIndex) {
+            let leftOK = !(first.isLetter || first.isNumber)
+                || range.lowerBound == text.startIndex
+                || !(text[text.index(before: range.lowerBound)].isLetter
+                    || text[text.index(before: range.lowerBound)].isNumber)
+            let rightOK = !(last.isLetter || last.isNumber)
+                || range.upperBound == text.endIndex
+                || !(text[range.upperBound].isLetter || text[range.upperBound].isNumber)
+            if leftOK && rightOK { return true }
+            searchStart = text.index(after: range.lowerBound)
+        }
+        return false
+    }
+
+    /// "Basic" followed, across spaces, brackets or other punctuation, by a base64 payload that decodes to
+    /// `user:password` (a 0x3A byte). A name like "Basic Sports" decodes to no colon and stays a name.
+    private static func carriesBasicCredential(_ text: String) -> Bool {
+        // Base64 is case-sensitive, so tokens keep their case; only the scheme word is compared folded.
+        let tokens = text.split { !($0.isLetter || $0.isNumber || "+=_-".contains($0)) }.map(String.init)
+        for (index, token) in tokens.enumerated() where token.lowercased() == "basic" && index + 1 < tokens.count {
+            var payload = tokens[index + 1].replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+            while payload.count % 4 != 0 { payload += "=" }
+            if let data = Data(base64Encoded: payload), data.contains(0x3A) { return true }
+        }
+        return false
+    }
+
     /// Credential-shaped pieces of a stream URL. Credential fields (user, password, query values, and any URL
     /// nested inside a query value, recursively) are kept at any length; path segments (extension stripped) are
-    /// kept only from three characters so ordinary short words are not over-matched.
+    /// kept only from three characters so ordinary short words are not over-matched. Xtream user/password path
+    /// slots are kept at any length.
     public static func secrets(in url: URL) -> [String] {
         collectSecrets(in: url, depth: 0)
     }
@@ -63,8 +91,15 @@ public enum PlaybackDisplayText {
                 pieces.append(contentsOf: collectSecrets(in: nested, depth: depth + 1))
             }
         }
-        for segment in url.path(percentEncoded: false).split(separator: "/") {
-            let piece = String(segment.split(separator: ".").first ?? segment)
+        let segments = url.path(percentEncoded: false).split(separator: "/").map(String.init)
+        // Xtream slots (`/live|movie|series/<user>/<password>/<id>`) are credentials at ANY length.
+        for (index, segment) in segments.enumerated()
+        where ["live", "movie", "series"].contains(segment.lowercased()) && index + 2 < segments.count {
+            pieces.append(segments[index + 1])
+            pieces.append(segments[index + 2])
+        }
+        for segment in segments {
+            let piece = String(segment.split(separator: ".").first ?? Substring(segment))
             if piece.count >= 3 { pieces.append(piece) }
         }
         return pieces.filter { !$0.isEmpty }

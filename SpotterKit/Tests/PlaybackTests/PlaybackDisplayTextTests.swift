@@ -7,7 +7,7 @@ struct PlaybackDisplayTextTests {
     @Test(arguments: [
         "Lakers @ Celtics", "http://u:p@h/live/1.ts", "ESPN?token=1", "rtmp://x", "www.x.tv", "a\u{0}b",
         String(repeating: "a", count: 121), "Bearer abc123", "ESPN Bearer", "Authorization Basic dXNlcjpwYXNz",
-        "/live/user/pass/1.ts", "live/user/pass", "Password hunter2", "api_key abc", "Basic dXNlcjpwYXNz",
+        "/live/user/pass/1.ts", "live/user/pass", "Password hunter2", "api_key abc", "Basic dXNlcjpwYXNz", "Basic dTpw", "[Basic dTpw]", "(basic dXNlcjpwYXNz)", "ESPN - Basic dXNlcjpwYXNz",
         "ESPN basic dXNlcjpwYXNzd29yZA",
     ])
     func unsafeNamesAreRejected(raw: String) {
@@ -127,6 +127,54 @@ struct PlaybackDisplayTextTests {
         let identity = PlaybackNowPlayingIdentity.make(
             for: shortCredentialRequest(channelName: "Alaska Sports", gameName: "Lakers vs Celtics"))
         #expect(identity == PlaybackNowPlayingIdentity(title: "Lakers vs Celtics", subtitle: "Alaska Sports"))
+    }
+
+    @Test(arguments: ["Basic Sports", "Basic Cable HD", "Basic Training"])
+    func basicAsAnOrdinaryWordSurvives(name: String) {
+        #expect(PlaybackDisplayText.safe(name) == name)
+    }
+
+    private func xtreamRequest(path: String, channelName: String, gameName: String?) -> PlaybackRequest {
+        let base = PlaybackFixtures.channel("a")
+        let channel = Channel(
+            id: base.id, sourceID: base.sourceID, name: channelName, normalizedName: "n",
+            streamURL: URL(string: "http://h11.example.invalid\(path)")!)
+        let queue = PlaybackQueue(
+            candidates: [PlaybackCandidate(channel: channel, sourceName: "S")], selected: channel.id)!
+        var game: Game?
+        if let gameName {
+            let existing = PlaybackFixtures.game()
+            game = Game(
+                id: existing.id, league: existing.league, startDate: existing.startDate, name: gameName,
+                shortName: existing.shortName, status: existing.status, away: existing.away, home: existing.home,
+                broadcasts: existing.broadcasts)
+        }
+        return PlaybackRequest(game: game, kind: .name, queue: queue)
+    }
+
+    /// Production accepts a 2-character Xtream password (`PlaybackLogPrivacyTests`) and punctuation credentials.
+    @Test(arguments: [
+        ("/live/abcd/cd/7.ts", "cd"), ("/live/abcd/cd/7.ts", "ESPN CD"), ("/live/abcd/cd/7.ts", "abcd"),
+        ("/live/abcd/a-/7.ts", "a-"), ("/live/abcd/a-/7.ts", "ESPN a- HD"), ("/live/abcd/a-/7.ts", "A-Team"),
+        ("/movie/wxyz/q_/9.mkv", "q_"),
+    ])
+    func xtreamPathCredentialsOfAnyLengthNeverReachTitleOrSubtitle(path: String, leak: String) {
+        let channelOnly = PlaybackNowPlayingIdentity.make(for: xtreamRequest(path: path, channelName: leak, gameName: nil))
+        #expect(channelOnly == PlaybackNowPlayingIdentity(title: "Live stream", subtitle: nil))
+        let withGame = PlaybackNowPlayingIdentity.make(
+            for: xtreamRequest(path: path, channelName: leak, gameName: "Lakers vs Celtics"))
+        #expect(withGame == PlaybackNowPlayingIdentity(title: "Lakers vs Celtics", subtitle: nil))
+        let leakyGame = PlaybackNowPlayingIdentity.make(for: xtreamRequest(path: path, channelName: "ESPN FHD", gameName: leak))
+        #expect(leakyGame == PlaybackNowPlayingIdentity(title: "ESPN FHD", subtitle: nil))
+    }
+
+    @Test func shortXtreamSlotsDoNotBlankOrdinaryNames() {
+        for name in ["Alaska Sports", "TSN 1", "Cardiff City", "ABCD Network"] {
+            let identity = PlaybackNowPlayingIdentity.make(
+                for: xtreamRequest(path: "/live/abcd/cd/7.ts", channelName: name, gameName: "Lakers vs Celtics"))
+            let expectedSubtitle: String? = name == "ABCD Network" ? nil : name
+            #expect(identity == PlaybackNowPlayingIdentity(title: "Lakers vs Celtics", subtitle: expectedSubtitle))
+        }
     }
 
     @Test func detachedBearerAndRelativePathNeverReachTitleOrSubtitle() {

@@ -356,10 +356,16 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
             // deliver the player's current value.
             Task { @MainActor [weak self, weak lifetime] in
                 guard let self, let lifetime else { return }
-                self.deliverExternal(
-                    lifetime.readExternal(), generation: generation, lifetime: lifetime, epoch: epoch)
+                self.handleExternalCallback(generation: generation, lifetime: lifetime, epoch: epoch)
             }
         }
+    }
+
+    /// The one handler for a KVO callback's main-actor hop. The binding generation is checked BEFORE the live
+    /// value is read, so a callback from a replaced binding never touches the new state at all.
+    private func handleExternalCallback(generation: Int, lifetime: Lifetime, epoch: UInt64) {
+        guard lifetime.externalGeneration == generation else { return }
+        deliverExternal(lifetime.readExternal(), generation: generation, lifetime: lifetime, epoch: epoch)
     }
 
     /// Delivers an external-playback value only if it belongs to the current binding and changes the last value.
@@ -378,16 +384,10 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
         return lifetime.externalGeneration
     }
 
-    /// Test seam: a KVO callback's main-actor hop for `generation` running now (re-reads the live value).
+    /// Test seam: a KVO callback's main-actor hop for `generation`, through the production handler.
     func deliverCurrentExternalForTesting(generation: Int) {
         guard let lifetime else { return }
-        deliverExternal(lifetime.readExternal(), generation: generation, lifetime: lifetime, epoch: bridge.epoch)
-    }
-
-    /// Test seam: a KVO callback for `generation` arriving now.
-    func deliverExternalForTesting(_ active: Bool, generation: Int) {
-        guard let lifetime else { return }
-        deliverExternal(active, generation: generation, lifetime: lifetime, epoch: bridge.epoch)
+        handleExternalCallback(generation: generation, lifetime: lifetime, epoch: bridge.epoch)
     }
 
     private func refreshMedia(_ lifetime: Lifetime, epoch: UInt64) {

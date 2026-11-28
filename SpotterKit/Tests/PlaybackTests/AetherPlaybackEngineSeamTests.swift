@@ -132,40 +132,48 @@ struct AetherPlaybackEngineSeamTests {
         #expect(pip.adapter.observesMediaForTesting)
     }
 
-    @Test func staleExternalPlaybackCallbackIsFencedByBindingGeneration() throws {
+    @MainActor private final class Live {
+        var value = false
+        var reads = 0
+        func read() -> Bool { reads += 1; return value }
+    }
+
+    private func externals(_ events: Events) -> [Bool] {
+        events.received.compactMap { if case .externalVideo(let active) = $0 { active } else { nil } }
+    }
+
+    @Test func staleBindingCallbackNeverReadsOrDelivers() throws {
         let rig = try adopt(.pictureInPicture)
         defer { rig.adapter.stop() }
-        func externals() -> [Bool] {
-            rig.events.received.compactMap { if case .externalVideo(let active) = $0 { active } else { nil } }
-        }
-        // A → nil: A's queued `true` arrives after the nil binding already said false.
-        let a = rig.adapter.bindExternalPlaybackForTesting(AVPlayer())
-        rig.adapter.deliverExternalForTesting(false, generation: a)
-        let toNil = rig.adapter.bindExternalPlaybackForTesting(nil)
-        rig.adapter.deliverExternalForTesting(true, generation: a)
-        #expect(externals().last == false)
-        // A → B: A's late value never overrides B's.
-        let b = rig.adapter.bindExternalPlaybackForTesting(AVPlayer())
-        #expect(b > toNil)
-        rig.adapter.deliverExternalForTesting(true, generation: b)
-        rig.adapter.deliverExternalForTesting(false, generation: a)
-        rig.adapter.deliverExternalForTesting(false, generation: toNil)
-        #expect(externals().last == true)
-        // Equal values are not re-emitted.
-        let before = externals().count
-        rig.adapter.deliverExternalForTesting(true, generation: b)
-        #expect(externals().count == before)
+        let a = Live()
+        let b = Live()
+        // A → nil → B. Each callback goes through the production handler.
+        let genA = rig.adapter.bindExternalPlaybackForTesting(AVPlayer(), read: a.read)
+        _ = rig.adapter.bindExternalPlaybackForTesting(nil)
+        let genB = rig.adapter.bindExternalPlaybackForTesting(AVPlayer(), read: b.read)
+        a.value = true
+        let readsBefore = a.reads
+        rig.adapter.deliverCurrentExternalForTesting(generation: genA)
+        #expect(a.reads == readsBefore)  // the generation is checked before the value is read
+        #expect(externals(rig.events).last != true)
+        b.value = true
+        rig.adapter.deliverCurrentExternalForTesting(generation: genB)
+        #expect(b.reads == 1)
+        #expect(externals(rig.events).last == true)
+        // A late callback from A cannot override B.
+        rig.adapter.deliverCurrentExternalForTesting(generation: genA)
+        #expect(externals(rig.events).last == true)
+        // Equal current values are not re-emitted.
+        let count = externals(rig.events).count
+        rig.adapter.deliverCurrentExternalForTesting(generation: genB)
+        #expect(externals(rig.events).count == count)
     }
 
     @Test func externalPlaybackDeliversTheCurrentValueNotTheCapturedOne() throws {
         let rig = try adopt(.pictureInPicture)
         defer { rig.adapter.stop() }
-        final class Live { var value = false }
         let live = Live()
-        let generation = rig.adapter.bindExternalPlaybackForTesting(AVPlayer(), read: { live.value })
-        func externals() -> [Bool] {
-            rig.events.received.compactMap { if case .externalVideo(let active) = $0 { active } else { nil } }
-        }
+        let generation = rig.adapter.bindExternalPlaybackForTesting(AVPlayer(), read: live.read)
         // Two same-binding callbacks are queued (true, then false). They run late and out of order, but each
         // delivers the player's current value, so the last word is the real state.
         live.value = true
@@ -173,7 +181,7 @@ struct AetherPlaybackEngineSeamTests {
         live.value = false
         rig.adapter.deliverCurrentExternalForTesting(generation: generation)
         rig.adapter.deliverCurrentExternalForTesting(generation: generation)  // the older "true" callback runs last
-        #expect(externals().suffix(2) == [true, false])
-        #expect(externals().last == false)
+        #expect(externals(rig.events).suffix(2) == [true, false])
+        #expect(externals(rig.events).last == false)
     }
 }
