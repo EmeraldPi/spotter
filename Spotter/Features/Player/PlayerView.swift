@@ -10,6 +10,8 @@ struct PlayerView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @State private var chrome = AutoHidingVisibility()
+    /// Built on appear, once the coordinator is in the environment.
+    @State private var pip: PlayerPiPController?
 
     var body: some View {
         // VoiceOver users cannot tap the video to reveal controls, so they stay visible then.
@@ -36,7 +38,8 @@ struct PlayerView: View {
                     let request = controller.request
                     Task { await coordinator.addToMultiview(request, fromSingleID: id) }
                 },
-                onInteract: { chrome.interact() }
+                onInteract: { chrome.interact() },
+                pip: pip
             )
             .opacity(showsControls ? 1 : 0)
             // Hidden controls take no touches: the first tap reaches the video and only reveals them.
@@ -44,8 +47,19 @@ struct PlayerView: View {
             .accessibilityHidden(!showsControls)
         }
         .animation(reduceMotion ? nil : .smooth, value: showsControls)
-        .onAppear { chrome.interact() }
-        .onDisappear { chrome.cancel() }
+        .onAppear {
+            chrome.interact()
+            let binding = pip ?? PlayerPiPController(
+                controller: controller, coordinator: coordinator,
+                makeSystem: { AVPictureInPictureSystemController(source: $0) })
+            pip = binding
+            binding.sync()
+        }
+        .onChange(of: controller.pictureSourceRevision) { pip?.sync() }
+        .onDisappear {
+            chrome.cancel()
+            pip?.stop()
+        }
         .sheet(item: MultiviewPresentation.admission(coordinator: coordinator, presenter: .player)) { addition in
             MultiviewReplacementChooser(addition: addition).id(addition.id)
         }

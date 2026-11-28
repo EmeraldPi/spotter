@@ -148,6 +148,7 @@ final class PlaybackCoordinator {
             if interruption == .awaitingActive { interruption = .none }
             // A video item the background policy released is never reloaded silently: it shows Play.
             if wasBackgrounded { _ = singlePlayer?.restoreAfterBackgroundIfNeeded() }
+            singlePlayer?.claimNowPlaying()  // under `.pictureInPicture` only; the controller guards the policy
         }
         syncEngines()
     }
@@ -334,6 +335,7 @@ final class PlaybackCoordinator {
         if let old = singlePlayer {
             old.onAvailabilityChange = nil
             old.onPictureInPictureSourceLost = nil
+            old.onRemoteCommand = nil
             old.stop()
         }
         let controller = controllerFactory(request)
@@ -341,6 +343,11 @@ final class PlaybackCoordinator {
         controller.onPictureInPictureSourceLost = { [weak self, weak controller] in
             guard let self, let controller else { return }
             self.pictureInPictureSourceLost(of: controller)
+        }
+        // Lock screen, Control Center and the Picture in Picture window all end in `handleRemote`.
+        controller.onRemoteCommand = { [weak self, weak controller] command in
+            guard let self, let controller else { return }
+            self.handleRemote(singleID: controller.id, command: command)
         }
         // Only a foreground single may build a replacement engine (a background recovery must never restart).
         controller.replacementGate = { [weak self] in self?.isForegroundEligible ?? false }
@@ -359,6 +366,7 @@ final class PlaybackCoordinator {
         guard let single = singlePlayer, single.id == id else { return }
         single.onAvailabilityChange = nil
         single.onPictureInPictureSourceLost = nil
+        single.onRemoteCommand = nil
         single.stop()
         singlePlayer = nil
         if problem == .sourceUnavailable { problem = nil }
@@ -377,6 +385,26 @@ final class PlaybackCoordinator {
         single.play()
         syncEngines()
         await finishUserStart(of: single)
+    }
+
+    /// The one entry for every transport route that does not start in Spotter's own button: the lock screen and
+    /// Control Center (interceptor) and the Picture in Picture window (engine status reconciliation). A stale ID or an
+    /// unsupported command is inert. Pause applies synchronously; Play activates audio first, like the button.
+    func handleRemote(singleID: UUID, command: PlaybackRemoteCommand) {
+        guard let single = singlePlayer, single.id == singleID else { return }
+        let playing: Bool
+        switch command {
+        case .play: playing = true
+        case .pause: playing = false
+        case .togglePlayPause: playing = !single.wantsToPlay
+        case .unsupported: return
+        }
+        if playing {
+            Task { await setPlaying(singleID: singleID, playing: true) }
+        } else {
+            single.pause()
+            syncEngines()
+        }
     }
 
     /// Fresh load of the current stream with new play intent (explicit Retry).
@@ -399,6 +427,7 @@ final class PlaybackCoordinator {
     /// is still the presented player and still wants to play.
     private func finishUserStart(of single: PlaybackController) async {
         guard await waitForAudio(), singlePlayer === single, single.wantsToPlay, singleEligible else { return }
+        single.resumeTransport()  // a Play held for audio while Picture in Picture kept the engine; otherwise a no-op
         syncEngines()
     }
 
@@ -632,6 +661,7 @@ final class PlaybackCoordinator {
         if let origin {
             origin.onAvailabilityChange = nil
             origin.onPictureInPictureSourceLost = nil
+            origin.onRemoteCommand = nil
             origin.stop()
             singlePlayer = nil
         }

@@ -9,6 +9,8 @@ struct PlayerControls: View {
     let onAdd: () -> Void
     /// A control was used: the owner restarts its quiet window.
     var onInteract: () -> Void = {}
+    /// The Picture in Picture binding; nil in previews and before the view has appeared.
+    var pip: PlayerPiPController?
     @Environment(PlaybackCoordinator.self) private var coordinator
     @State private var showsInfo = false
 
@@ -25,6 +27,15 @@ struct PlayerControls: View {
                 PlayerControlButton(title: "Add to Multiview", systemImage: "plus.rectangle.on.rectangle") {
                     onInteract()
                     onAdd()
+                }
+                if let pip {
+                    let state = PlayerPiPButtonState.make(isPossible: pip.isPossible, isActive: pip.isActive)
+                    PlayerControlButton(title: state.title, systemImage: state.systemImage, value: state.value) {
+                        onInteract()
+                        pip.toggle()
+                    }
+                    .disabled(!state.isEnabled)
+                    .accessibilityIdentifier(state.identifier)
                 }
             }
             Spacer()

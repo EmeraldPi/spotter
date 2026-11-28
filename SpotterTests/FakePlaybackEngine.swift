@@ -26,6 +26,8 @@ final class FakePlaybackEngine: PlaybackEngineDriving {
     var retryAccepts = false
     /// Scripts the engine's report that the background policy released the video item.
     var needsForegroundVideoRestore = false
+    /// Scripts what a Picture in Picture controller could be built around.
+    var pictureSource: PlaybackPictureSource?
     var onEvent: (@MainActor (UUID, PlaybackEngineEvent) -> Void)?
     var volume: Float = 1
 
@@ -47,7 +49,10 @@ final class FakePlaybackEngine: PlaybackEngineDriving {
         retryCount += 1
         return retryAccepts
     }
-    func play() { playCount += 1 }
+    func play() {
+        playCount += 1
+        trace("\(name):play")
+    }
     func pause() { pauseCount += 1 }
     func stop() {
         stopCount += 1
