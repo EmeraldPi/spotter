@@ -66,7 +66,7 @@ final class PlayerPiPController {
             reportActive(false)
             old.stop()
         }
-        (old as? AVPictureInPictureSystemController)?.invalidate()
+        old.invalidate()
         update(possible: false)
     }
 

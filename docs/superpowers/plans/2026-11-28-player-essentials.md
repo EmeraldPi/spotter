@@ -409,7 +409,7 @@ Expected: compile failure.
 
 - [ ] **Step 5: Confirm pass**
 
-Run the Step 2 package command → 5 executed, PASS. Run the Step 2 `xcodebuild` command → 20 executed (8 + 7 + 3 + 2), PASS. Then run `swift test --package-path SpotterKit`, `scripts/test.sh` and `SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test-tv.sh` (TV counts as after Task 2).
+Run the Step 2 package command → 7 executed, PASS (actual). Run the Step 2 `xcodebuild` command → 23 executed (actual: transport 9 [plan 8 + the `ownPauseIsNotReportedBackAsAWindowCommand` echo test] + controller 9 [7 + 2 delivery tests from fix round 1] + button 3 + plist 2), PASS. Then run `swift test --package-path SpotterKit`, `scripts/test.sh` and `SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test-tv.sh` (TV counts as after Task 2).
 
 - [ ] **Step 6: Commit**: `git add SpotterKit Spotter SpotterTests AGENTS.md && git commit -m "feat: route PiP and lock-screen transport through the coordinator and bind PiP to both engine routes"`
 

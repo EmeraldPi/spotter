@@ -18,5 +18,7 @@ protocol PlayerPiPSystemControlling: AnyObject {
     var isPictureInPictureActive: Bool { get }
     func start()
     func stop()
+    /// Drops every observation and delegate; nothing from this controller is delivered afterwards.
+    func invalidate()
     var events: (@MainActor (PlayerPiPSystemEvent) -> Void)? { get set }
 }

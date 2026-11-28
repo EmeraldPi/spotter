@@ -13,6 +13,7 @@ final class FakePiPSystem: PlayerPiPSystemControlling {
     var isPictureInPictureActive = false
     private(set) var startCount = 0
     private(set) var stopCount = 0
+    private(set) var invalidateCount = 0
     private(set) var lastHandler: (@MainActor (PlayerPiPSystemEvent) -> Void)?
     var events: (@MainActor (PlayerPiPSystemEvent) -> Void)? {
         didSet { if let events { lastHandler = events } }
@@ -20,7 +21,9 @@ final class FakePiPSystem: PlayerPiPSystemControlling {
 
     func start() { startCount += 1 }
     func stop() { stopCount += 1 }
-    func fire(_ event: PlayerPiPSystemEvent) { events?(event) }
+    func invalidate() { invalidateCount += 1 }
+    /// Delivers like the real controller's delegate shims: through `MainActorDelivery`, never around it.
+    func fire(_ event: PlayerPiPSystemEvent) { MainActorDelivery.run { self.events?(event) } }
     func fireEvenIfRetired(_ event: PlayerPiPSystemEvent) { lastHandler?(event) }
 }
 
@@ -98,6 +101,8 @@ final class FakePiPSystem: PlayerPiPSystemControlling {
         rig.engine.emit(.pictureSourceChanged)
         rig.pip.sync()
         #expect(first.stopCount == 1)
+        #expect(first.invalidateCount == 1)
+        #expect(rig.built.systems[1].invalidateCount == 0)
         #expect(!rig.single.isPictureInPictureActive)
         #expect(!rig.pip.isActive)
         #expect(rig.built.systems.count == 2)
@@ -127,8 +132,8 @@ final class FakePiPSystem: PlayerPiPSystemControlling {
         rig.engine.emit(.pictureSourceChanged)
         rig.pip.sync()
         #expect(!rig.single.isPictureInPictureActive)
-        rig.built.systems[0].fire(.willStart)
-        #expect(rig.single.isPictureInPictureActive)  // before didStart
+        rig.built.systems[0].fire(.willStart)  // through the real delivery helper, no await before the assertion
+        #expect(rig.single.isPictureInPictureActive)  // set synchronously, before didStart and any later turn
         #expect(rig.env.hub.engines[0].pipLog.last == "pip=true")
         rig.built.systems[0].fire(.didStart)
         #expect(rig.single.isPictureInPictureActive)
@@ -156,5 +161,31 @@ final class FakePiPSystem: PlayerPiPSystemControlling {
         let state = PlayerPiPButtonState.make(isPossible: rig.pip.isPossible, isActive: rig.pip.isActive)
         #expect(state.value == "Exit")
         #expect(state.isEnabled)
+    }
+
+    @Test func mainThreadDeliveryRunsInlineSoWillStartBeatsBackgroundContext() async {
+        let rig = await rig()
+        rig.engine.pictureSource = layer()
+        rig.engine.emit(.pictureSourceChanged)
+        rig.pip.sync()
+        // An automatic inline start: willStart, then the scene goes to the background, with no turn in between.
+        rig.built.systems[0].fire(.willStart)
+        rig.env.context(.games, .background)
+        #expect(rig.engine.stopCount == 0)  // still eligible: PiP was already active
+        #expect(rig.single.isPictureInPictureActive)
+    }
+
+    @Test func offMainDeliveryFallsBackToAMainActorTask() async {
+        final class Flag: @unchecked Sendable { var count = 0 }  // written on the main actor, read after it ran
+        let box = Flag()
+        await withCheckedContinuation { continuation in
+            Thread.detachNewThread {
+                MainActorDelivery.run {
+                    box.count += 1  // runs on the main actor
+                    continuation.resume()
+                }
+            }
+        }
+        #expect(box.count == 1)
     }
 }

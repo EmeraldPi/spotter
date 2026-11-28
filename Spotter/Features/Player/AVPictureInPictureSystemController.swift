@@ -32,7 +32,7 @@ final class AVPictureInPictureSystemController: NSObject, PlayerPiPSystemControl
         possibleObservation = controller.observe(\.isPictureInPicturePossible, options: [.initial, .new]) {
             [weak self] _, change in
             guard let possible = change.newValue else { return }
-            Task { @MainActor [weak self] in self?.events?(.possibleChanged(possible)) }
+            MainActorDelivery.run { [weak self] in self?.events?(.possibleChanged(possible)) }
         }
     }
 
@@ -50,22 +50,22 @@ final class AVPictureInPictureSystemController: NSObject, PlayerPiPSystemControl
 
 extension AVPictureInPictureSystemController: AVPictureInPictureControllerDelegate {
     nonisolated func pictureInPictureControllerWillStartPictureInPicture(_ controller: AVPictureInPictureController) {
-        Task { @MainActor in self.events?(.willStart) }
+        MainActorDelivery.run { self.events?(.willStart) }
     }
 
     nonisolated func pictureInPictureControllerDidStartPictureInPicture(_ controller: AVPictureInPictureController) {
-        Task { @MainActor in self.events?(.didStart) }
+        MainActorDelivery.run { self.events?(.didStart) }
     }
 
     nonisolated func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
-        Task { @MainActor in self.events?(.didStop) }
+        MainActorDelivery.run { self.events?(.didStop) }
     }
 
     nonisolated func pictureInPictureController(
         _ controller: AVPictureInPictureController,
         failedToStartPictureInPictureWithError error: any Error
     ) {
-        Task { @MainActor in self.events?(.failedToStart) }
+        MainActorDelivery.run { self.events?(.failedToStart) }
     }
 
     nonisolated func pictureInPictureController(
@@ -73,7 +73,7 @@ extension AVPictureInPictureSystemController: AVPictureInPictureControllerDelega
         restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler:
             @escaping @Sendable (Bool) -> Void
     ) {
-        Task { @MainActor in
+        MainActorDelivery.run {
             if let events = self.events {
                 events(.restoreUI(completion: { completionHandler($0) }))
             } else {
