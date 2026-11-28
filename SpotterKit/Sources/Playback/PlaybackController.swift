@@ -22,6 +22,24 @@ public final class PlaybackController: Identifiable {
     public private(set) var isTerminal = false
     private var isRecovering = false
 
+    // Media state reduced from engine events (player essentials). All guarded: equal writes are skipped.
+    public private(set) var subtitleTracks: [PlaybackTrack] = []
+    public private(set) var audioTracks: [PlaybackTrack] = []
+    public private(set) var selectedSubtitleID: Int?
+    public private(set) var selectedAudioID: Int?
+    public private(set) var mediaFacts: PlaybackMediaFacts = .unknown
+    public private(set) var airPlay: PlaybackAirPlayState = .none
+    public private(set) var isExternalVideoActive = false
+    public private(set) var nativeRenditions: [PlaybackNativeRendition] = []
+    public private(set) var nativeDefaultOrdinal: Int?
+    public private(set) var isNativeSubtitleReady = false
+    /// Bumped whenever the engine reports a new picture source object (nil → native, native → software, …).
+    public private(set) var pictureSourceRevision = 0
+    /// What a PiP controller can be built around right now, read from the attached driver.
+    public var pictureSource: PlaybackPictureSource? { observedDriver?.pictureSource }
+    /// The policy the next engine is configured with. Set by the owner before `start`; `.standard` is today's behaviour.
+    @ObservationIgnored public var sessionPolicy: PlaybackSessionPolicy = .standard
+
     public var currentCandidate: PlaybackCandidate { request.queue.current }
     public var hasNextStream: Bool { request.queue.next() != nil }
     /// False after a reconciliation found the current channel removed or its source disabled: the stream cannot be
@@ -318,6 +336,8 @@ public final class PlaybackController: Identifiable {
         // Subscribe before load; volume is applied before autoplay can begin.
         newDriver.onEvent = { [weak self] attemptID, event in self?.receive(event, attempt: attemptID) }
         newDriver.volume = isMuted ? 0 : volume
+        // The policy and identity are recorded before anything can load.
+        newDriver.applySessionPolicy(sessionPolicy, identity: .make(for: request))
         observedDriver = newDriver
         status = initialStatus
         return (newDriver, attempt)
@@ -363,7 +383,41 @@ public final class PlaybackController: Identifiable {
             startRecovery(trigger: .reset)
         case .liveResumeClamped:
             showNotice()
+        case .subtitleTracks(let tracks, let selectedID):
+            if subtitleTracks != tracks { subtitleTracks = tracks }
+            if selectedSubtitleID != selectedID { selectedSubtitleID = selectedID }
+        case .audioTracks(let tracks, let selectedID):
+            if audioTracks != tracks { audioTracks = tracks }
+            if selectedAudioID != selectedID { selectedAudioID = selectedID }
+        case .mediaFacts(let facts):
+            if mediaFacts != facts { mediaFacts = facts }
+        case .airPlay(let state):
+            if airPlay != state { airPlay = state }
+        case .externalVideo(let active):
+            if isExternalVideoActive != active { isExternalVideoActive = active }
+        case .pictureSourceChanged:
+            pictureSourceRevision += 1
+        case .nativeSubtitles(let renditions, let defaultOrdinal, let ready):
+            if nativeRenditions != renditions { nativeRenditions = renditions }
+            if nativeDefaultOrdinal != defaultOrdinal { nativeDefaultOrdinal = defaultOrdinal }
+            if isNativeSubtitleReady != ready { isNativeSubtitleReady = ready }
+        case .systemCaptionRequest, .remoteCommand:
+            break  // Reduced by later tasks (captions, transport); dropped for now.
         }
+    }
+
+    /// Clears every engine-derived media fact; called with the engine so nothing outlives its source.
+    private func resetMediaState() {
+        if !subtitleTracks.isEmpty { subtitleTracks = [] }
+        if !audioTracks.isEmpty { audioTracks = [] }
+        if selectedSubtitleID != nil { selectedSubtitleID = nil }
+        if selectedAudioID != nil { selectedAudioID = nil }
+        if mediaFacts != .unknown { mediaFacts = .unknown }
+        if airPlay != .none { airPlay = .none }
+        if isExternalVideoActive { isExternalVideoActive = false }
+        if !nativeRenditions.isEmpty { nativeRenditions = [] }
+        if nativeDefaultOrdinal != nil { nativeDefaultOrdinal = nil }
+        if isNativeSubtitleReady { isNativeSubtitleReady = false }
     }
 
     private var isFinished: Bool { status == .failed || status == .ended }
@@ -416,6 +470,7 @@ public final class PlaybackController: Identifiable {
         rungLoad?.cancel()
         rungLoad = nil
         attemptID = nil
+        resetMediaState()
         guard let old = observedDriver else { return }
         observedDriver = nil
         old.onEvent = nil

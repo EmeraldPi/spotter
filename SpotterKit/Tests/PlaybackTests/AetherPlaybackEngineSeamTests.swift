@@ -15,10 +15,15 @@ struct AetherPlaybackEngineSeamTests {
         adapter.applySessionPolicy(policy, identity: identity)
         let engine = try AetherEngine()
         adapter.adoptForTesting(engine, attemptID: UUID())
+        events.adapter = adapter
         return (adapter, engine, events)
     }
 
-    @MainActor private final class Events { var received: [PlaybackEngineEvent] = [] }
+    /// Keeps the adapter alive for the test: the engine's hooks hold it weakly.
+    @MainActor private final class Events {
+        var received: [PlaybackEngineEvent] = []
+        var adapter: AetherPlaybackEngine?
+    }
 
     @Test func standardConfigureLeavesEngineAsToday() throws {
         let (adapter, engine, _) = try adopted(policy: .standard)

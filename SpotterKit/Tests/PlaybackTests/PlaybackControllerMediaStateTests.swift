@@ -64,8 +64,6 @@ struct PlaybackControllerMediaStateTests {
 
     @Test func fullLoadResetsTrackFactsAirPlayAndNativeState() async {
         let (controller, firstEngine) = await started()
-        let factory = FakeEngineFactory()
-        _ = factory
         firstEngine.emit(.subtitleTracks([english], selectedID: 1))
         firstEngine.emit(.audioTracks([english], selectedID: 1))
         firstEngine.emit(.airPlay(PlaybackAirPlayState(pictureStaysLocal: true, pictureCanMoveToReceiver: false)))
