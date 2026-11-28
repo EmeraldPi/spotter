@@ -168,6 +168,7 @@ import Testing
     @Test func retainedRetryKeepsPictureInPictureOnSameEngine() async {
         let rig = await playing()
         await background(rig)
+        let clears = rig.env.runtime.clearCount
         rig.engine.retryAccepts = true
         rig.engine.emit(.status(.rebuffering))
         rig.engine.emit(.liveSourceReset)
@@ -178,6 +179,7 @@ import Testing
         await rig.clock.advance(by: 100)  // past the motion watchdog
         #expect(rig.env.hub.engines.count == 1)
         #expect(rig.engine.stopCount == 0)
+        #expect(rig.env.runtime.clearCount == clears)  // audio demand never dropped, not even briefly
         #expect(rig.env.runtime.calls.last != "clear")
         #expect(rig.single.isPictureInPictureActive)
     }

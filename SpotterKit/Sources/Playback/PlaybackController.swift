@@ -492,6 +492,7 @@ public final class PlaybackController: Identifiable {
         isTerminal = !newProblem.isAutomaticallyRecoverable
         isAwaitingExplicitPlay = false
         releaseEngine()
+        videoRestoreRequired = false
         problem = newProblem
         status = .failed
         wantsToPlay = wantsToPlay && !isTerminal
@@ -505,6 +506,7 @@ public final class PlaybackController: Identifiable {
         clearNotice()
         isTerminal = true
         releaseEngine()
+        videoRestoreRequired = false
         status = .ended
         wantsToPlay = false
         sessionInvalidated = false
@@ -527,7 +529,10 @@ public final class PlaybackController: Identifiable {
         reportedPictureSource = false
         let hadDriver = observedDriver != nil
         // Read before detaching: afterwards the requirement would be unreachable.
-        if observedDriver?.needsForegroundVideoRestore == true { videoRestoreRequired = true }
+        // Only the Picture in Picture policy releases video in the background; `.standard` is today's behaviour.
+        if sessionPolicy == .pictureInPicture, observedDriver?.needsForegroundVideoRestore == true {
+            videoRestoreRequired = true
+        }
         if let old = observedDriver {
             observedDriver = nil
             old.onEvent = nil
@@ -536,6 +541,13 @@ public final class PlaybackController: Identifiable {
         if hadReportedPictureSource { pictureSourceRevision += 1 }
         // Detached and stopped first, so a re-entrant `suspend()` from the callback is safe.
         if hadDriver, isPictureInPictureActive { reportPictureInPictureSourceLost() }
+    }
+
+    /// A source-loss callback suspended the controller mid-recovery: the stream is held for an explicit Play, so a
+    /// foreground return never starts another engine on its own.
+    private func holdAfterCallbackSuspension() {
+        sessionInvalidated = true
+        isAwaitingExplicitPlay = true
     }
 
     private func reportPictureInPictureSourceLost() {
@@ -563,6 +575,8 @@ public final class PlaybackController: Identifiable {
     /// stream is released here and shows Play; it never reloads silently. False when nothing needed restoring.
     @discardableResult
     public func restoreAfterBackgroundIfNeeded() -> Bool {
+        // A finished stream keeps its failure/ended UI; restore never rewrites it.
+        guard sessionPolicy == .pictureInPicture, !isTerminal, !isFinished else { return false }
         let heldIntent = isAwaitingExplicitPlay && wantsToPlay
         let live = observedDriver?.needsForegroundVideoRestore == true
         guard live || videoRestoreRequired || heldIntent else { return false }
@@ -594,8 +608,7 @@ public final class PlaybackController: Identifiable {
         cancelHealthy()
         if suspensions != suspensionCount {
             // The source-loss callback suspended us (backgrounded without Picture in Picture): no recovery.
-            sessionInvalidated = true
-            isAwaitingExplicitPlay = true
+            holdAfterCallbackSuspension()
             return
         }
         if recoveryTask != nil {
@@ -690,8 +703,12 @@ public final class PlaybackController: Identifiable {
             if error is CancellationError { return .transient }  // released by a transient event
             let failure = (error as? PlaybackProblem) ?? .unsupported
             if failure.isAutomaticallyRecoverable {
+                let suspensions = suspensionCount
                 releaseEngine()
-                guard isCurrent(token) else { return .cancelled }  // the release may have suspended us
+                guard isCurrent(token) else {  // the release may have suspended us
+                    if suspensions != suspensionCount { holdAfterCallbackSuspension() }
+                    return .cancelled
+                }
                 status = .reconnecting
                 return .transient
             }
@@ -702,8 +719,12 @@ public final class PlaybackController: Identifiable {
             let moved = await waitForMotion(after: baseline)
             guard isCurrent(token) else { return .cancelled }
             if moved { return .moving }
+            let suspensions = suspensionCount
             releaseEngine()
-            guard isCurrent(token) else { return .cancelled }
+            guard isCurrent(token) else {
+                if suspensions != suspensionCount { holdAfterCallbackSuspension() }
+                return .cancelled
+            }
             status = .reconnecting
             return .transient
         }

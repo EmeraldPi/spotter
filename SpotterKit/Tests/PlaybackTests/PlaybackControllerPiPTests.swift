@@ -192,6 +192,39 @@ struct PlaybackControllerPiPTests {
         await rig.clock.advance(by: 46)  // motion budget expires; the rung releases engine 2
         #expect(controller.status == .paused)
         #expect(rig.factory.engines.count == 2)
+        // Foreground return: the cancelled rung left the explicit-play hold, so nothing restarts silently.
+        #expect(controller.isAwaitingExplicitPlay)
+        #expect(controller.restoreAfterBackgroundIfNeeded())
+        #expect(!controller.wantsToPlay)
+        controller.resume(role: .primary)
+        await settle()
+        await rig.clock.advance(by: 10)
+        #expect(rig.factory.engines.count == 2)
+    }
+
+    @Test func releasedVideoThenSourceDisabledKeepsTheFailureOnForeground() async {
+        let rig = makeRig()
+        let engine = await startPlaying(rig)
+        engine.needsForegroundVideoRestore = true
+        rig.controller.suspend()  // released with the requirement captured
+        rig.controller.reconcile(channelsByID: [:], enabledSources: [], completeSources: [])
+        #expect(rig.controller.status == .failed)
+        #expect(!rig.controller.restoreAfterBackgroundIfNeeded())
+        #expect(rig.controller.status == .failed)
+        #expect(rig.controller.problem == .sourceUnavailable)
+    }
+
+    @Test func standardPolicyNeverCapturesOrConsumesTheRestoreRequirement() async {
+        let rig = makeRig()
+        rig.controller.sessionPolicy = .standard
+        let engine = await startPlaying(rig)
+        engine.needsForegroundVideoRestore = true
+        rig.controller.suspend()
+        #expect(!rig.controller.restoreAfterBackgroundIfNeeded())
+        rig.controller.resume(role: .primary)  // today's foreground path still reloads
+        await settle()
+        #expect(rig.factory.engines.count == 2)
+        #expect(rig.controller.wantsToPlay)
     }
 
     @Test func restoreAfterBackgroundReleasesEngineAndRequiresExplicitPlay() async {
