@@ -60,6 +60,51 @@ import Testing
         #expect(rig.engine.stopCount == 0)
     }
 
+    @Test func staleBackgroundDemandUpdateNeverRunsAfterAClose() async {
+        let rig = await playing()
+        let demands = rig.env.runtime.demands.count
+        rig.env.context(.games, .background)  // queues the (false, true) re-issue
+        rig.env.coordinator.closeSingle(id: rig.single.id)  // clears demand before that task starts
+        await settle()
+        #expect(rig.env.runtime.calls.last == "clear")
+        #expect(rig.env.runtime.demands.count == demands)
+    }
+
+    @Test func staleForegroundDemandUpdateNeverRunsAfterAClose() async {
+        let rig = await playing()
+        await background(rig)
+        let demands = rig.env.runtime.demands.count
+        rig.env.context(.games, .active)  // queues the (true, true) re-issue
+        rig.env.coordinator.closeSingle(id: rig.single.id)
+        await settle()
+        #expect(rig.env.runtime.calls.last == "clear")
+        #expect(rig.env.runtime.demands.count == demands)
+    }
+
+    @Test func foregroundAfterBackgroundHoldShowsPlayNotPause() async {
+        let rig = await playing()
+        await background(rig)
+        rig.engine.emit(.failed(.unavailable))
+        await rig.clock.advance(by: 60)
+        #expect(rig.single.wantsToPlay)
+        rig.env.context(.games, .active)
+        await settle()
+        #expect(!rig.single.wantsToPlay)
+        #expect(rig.env.runtime.calls.last == "clear")
+    }
+
+    @Test func foregroundWithPlayIntentAfterSuspendedVideoReleaseShowsPlay() async {
+        let rig = await playing()
+        rig.engine.needsForegroundVideoRestore = true
+        rig.env.coordinator.setPictureInPictureActive(singleID: rig.single.id, active: false)
+        await background(rig)  // no PiP: the coordinator suspends and discards the driver
+        #expect(rig.engine.stopCount == 1)
+        rig.env.context(.games, .active)
+        await settle()
+        #expect(!rig.single.wantsToPlay)
+        #expect(rig.env.hub.engines.count == 1)
+    }
+
     @Test func withoutPiPBackgroundStillSuspendsAndClears() async {
         let rig = await playing(pip: false)
         await background(rig)
@@ -124,10 +169,13 @@ import Testing
         let rig = await playing()
         await background(rig)
         rig.engine.retryAccepts = true
+        rig.engine.emit(.status(.rebuffering))
         rig.engine.emit(.liveSourceReset)
         await rig.clock.advance(by: 1)
-        rig.engine.emit(.status(.playing))
+        #expect(rig.engine.retryCount == 1)
+        rig.engine.emit(.status(.playing))  // a real nonplaying -> playing edge
         await settle()
+        await rig.clock.advance(by: 100)  // past the motion watchdog
         #expect(rig.env.hub.engines.count == 1)
         #expect(rig.engine.stopCount == 0)
         #expect(rig.env.runtime.calls.last != "clear")

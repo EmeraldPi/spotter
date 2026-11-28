@@ -11,6 +11,7 @@ final class FakePlaybackEngine: PlaybackEngineDriving {
     private(set) var playCount = 0
     private(set) var pauseCount = 0
     private(set) var claimCount = 0
+    private(set) var retryCount = 0
     private(set) var lastRole: PlaybackOutputRole?
     private(set) var loadedChannel: String?
     private(set) var lastAttemptID: UUID?
@@ -42,7 +43,10 @@ final class FakePlaybackEngine: PlaybackEngineDriving {
         trace("\(name):load=\(role)")
     }
 
-    func retryLiveSourceRecovery() -> Bool { retryAccepts }
+    func retryLiveSourceRecovery() -> Bool {
+        retryCount += 1
+        return retryAccepts
+    }
     func play() { playCount += 1 }
     func pause() { pauseCount += 1 }
     func stop() {

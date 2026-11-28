@@ -283,7 +283,8 @@ final class PlaybackCoordinator {
         activationTask = Task { [weak self] in
             var outcome: Bool?
             do {
-                guard let runtime = self?.runtime else { return }
+                // A demand cleared or replaced before this task first ran must never reach the runtime.
+                guard let runtime = self?.runtime, self?.generation == mine else { return }
                 try await runtime.setDemand(keepsScreenAwake: keepsScreenAwake, needsAudio: true)
                 outcome = true
             } catch is CancellationError {

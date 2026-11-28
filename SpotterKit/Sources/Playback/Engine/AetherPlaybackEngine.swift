@@ -74,6 +74,9 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
     @ObservationIgnored private var lifetime: Lifetime?
     @ObservationIgnored private var bridge: PlaybackEngineBridge!
     @ObservationIgnored private var policy: PlaybackSessionPolicy = .standard
+    /// The Picture in Picture flag the owner last set. The engine is created inside `load`, so a value set
+    /// before that is applied when the engine attaches.
+    @ObservationIgnored private var pictureInPictureActive = false
     @ObservationIgnored private var identity = PlaybackNowPlayingIdentity(title: "Live stream", subtitle: nil)
 
     init(logTag: String, makeEngine: @escaping @MainActor () throws -> AetherEngine = { try AetherEngine() }) {
@@ -106,6 +109,7 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
         subscribe(lifetime, epoch: epoch)
         self.lifetime = lifetime
         surfaceEngine = engine
+        if pictureInPictureActive { engine.pictureInPictureActive = true }
         lifetime.activeLoads += 1
         defer {
             lifetime.activeLoads -= 1
@@ -158,7 +162,10 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
     }
 
     var needsForegroundVideoRestore: Bool { lifetime?.engine.needsForegroundVideoRestore ?? false }
-    func setPictureInPictureActive(_ active: Bool) { lifetime?.engine.pictureInPictureActive = active }
+    func setPictureInPictureActive(_ active: Bool) {
+        pictureInPictureActive = active
+        lifetime?.engine.pictureInPictureActive = active
+    }
     func claimNowPlaying() {
         guard let lifetime, lifetime.policy == .pictureInPicture else { return }
         lifetime.engine.claimNowPlaying()
@@ -204,6 +211,7 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
         subscribe(lifetime, epoch: epoch)
         self.lifetime = lifetime
         surfaceEngine = engine
+        if pictureInPictureActive { engine.pictureInPictureActive = true }
     }
 
     private func configure(

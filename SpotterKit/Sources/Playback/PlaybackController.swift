@@ -59,6 +59,9 @@ public final class PlaybackController: Identifiable {
     @ObservationIgnored public private(set) var isAwaitingExplicitPlay = false
     /// Counts owner suspensions so a release can tell that its source-loss callback suspended the controller.
     @ObservationIgnored private var suspensionCount = 0
+    /// Captured by `releaseEngine()` before the driver is detached: the released engine reported that the
+    /// background policy dropped its video item, so a foreground return must not silently reload.
+    @ObservationIgnored private var videoRestoreRequired = false
     /// True while the source-loss callback runs inside `releaseEngine()`. The owner's reaction must not load
     /// anything on this controller: a stop, a suspend or a replacement is already in progress.
     @ObservationIgnored private var isReportingLoss = false
@@ -228,6 +231,7 @@ public final class PlaybackController: Identifiable {
     public func retry() {
         guard canStartCurrentCandidate, let role = permittedLoadRole() else { return }
         wantsToPlay = true
+        isAwaitingExplicitPlay = false  // an explicit action ends the hold before the audio-gated path runs
         beginUserLoad(role: role)
         onAvailabilityChange?()
     }
@@ -238,6 +242,7 @@ public final class PlaybackController: Identifiable {
         guard let role = permittedLoadRole(), request.queue.advance(excluding: excluding) else { return false }
         canStartCurrentCandidate = true
         wantsToPlay = true
+        isAwaitingExplicitPlay = false
         beginUserLoad(role: role)
         onAvailabilityChange?()
         return true
@@ -296,6 +301,7 @@ public final class PlaybackController: Identifiable {
         releaseEngine()
         sessionInvalidated = false
         isAwaitingExplicitPlay = false
+        videoRestoreRequired = false
         wantsToPlay = false
         status = .idle
         problem = nil
@@ -327,6 +333,7 @@ public final class PlaybackController: Identifiable {
         resetEpisode()
         sessionInvalidated = false
         isAwaitingExplicitPlay = false
+        videoRestoreRequired = false
         guard let (newDriver, attempt) = installEngine(role: role, initialStatus: .loading) else { return }
         let candidate = currentCandidate
         let autoplay = wantsToPlay
@@ -374,6 +381,7 @@ public final class PlaybackController: Identifiable {
         // The policy and identity are recorded before anything can load.
         newDriver.applySessionPolicy(sessionPolicy, identity: .make(for: request))
         if isPictureInPictureActive { newDriver.setPictureInPictureActive(true) }
+        videoRestoreRequired = false
         observedDriver = newDriver
         status = initialStatus
         return (newDriver, attempt)
@@ -482,6 +490,7 @@ public final class PlaybackController: Identifiable {
         clearNotice()
         // Mark recovery state before publishing the failure.
         isTerminal = !newProblem.isAutomaticallyRecoverable
+        isAwaitingExplicitPlay = false
         releaseEngine()
         problem = newProblem
         status = .failed
@@ -517,6 +526,8 @@ public final class PlaybackController: Identifiable {
         let hadReportedPictureSource = reportedPictureSource || observedDriver?.pictureSource != nil
         reportedPictureSource = false
         let hadDriver = observedDriver != nil
+        // Read before detaching: afterwards the requirement would be unreachable.
+        if observedDriver?.needsForegroundVideoRestore == true { videoRestoreRequired = true }
         if let old = observedDriver {
             observedDriver = nil
             old.onEvent = nil
@@ -529,6 +540,7 @@ public final class PlaybackController: Identifiable {
 
     private func reportPictureInPictureSourceLost() {
         isPictureInPictureActive = false
+        observedDriver?.setPictureInPictureActive(false)  // the driver agrees before the owner hears of it
         let wasReporting = isReportingLoss
         isReportingLoss = true
         defer { isReportingLoss = wasReporting }
@@ -551,11 +563,14 @@ public final class PlaybackController: Identifiable {
     /// stream is released here and shows Play; it never reloads silently. False when nothing needed restoring.
     @discardableResult
     public func restoreAfterBackgroundIfNeeded() -> Bool {
-        guard let driver = observedDriver, driver.needsForegroundVideoRestore else { return false }
+        let heldIntent = isAwaitingExplicitPlay && wantsToPlay
+        let live = observedDriver?.needsForegroundVideoRestore == true
+        guard live || videoRestoreRequired || heldIntent else { return false }
         cancelRecovery()
         cancelHealthy()
         clearNotice()
         releaseEngine()
+        videoRestoreRequired = false
         wantsToPlay = false
         sessionInvalidated = true
         isAwaitingExplicitPlay = true
@@ -676,6 +691,7 @@ public final class PlaybackController: Identifiable {
             let failure = (error as? PlaybackProblem) ?? .unsupported
             if failure.isAutomaticallyRecoverable {
                 releaseEngine()
+                guard isCurrent(token) else { return .cancelled }  // the release may have suspended us
                 status = .reconnecting
                 return .transient
             }
@@ -687,6 +703,7 @@ public final class PlaybackController: Identifiable {
             guard isCurrent(token) else { return .cancelled }
             if moved { return .moving }
             releaseEngine()
+            guard isCurrent(token) else { return .cancelled }
             status = .reconnecting
             return .transient
         }

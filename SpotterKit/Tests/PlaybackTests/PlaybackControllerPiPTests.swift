@@ -107,14 +107,91 @@ struct PlaybackControllerPiPTests {
         let engine = await startPlaying(rig)
         rig.controller.setPictureInPictureActive(true)
         engine.retryResult = true
+        engine.emit(.status(.rebuffering))
         engine.emit(.liveSourceReset)
         await rig.clock.advance(by: 1)
-        engine.emit(.status(.playing))
+        #expect(engine.log.filter { $0 == "retry" }.count == 1)
+        engine.emit(.status(.playing))  // a real nonplaying -> playing edge satisfies the motion watchdog
         await settle()
+        await rig.clock.advance(by: 100)
         #expect(rig.factory.engines.count == 1)
         #expect(engine.loadCount == 1)
+        #expect(engine.stopCount == 0)
+        #expect(rig.controller.status == .playing)
         #expect(rig.controller.isPictureInPictureActive)
         #expect(rig.lostCount.count == 0)
+    }
+
+    @Test func sameEngineSourceChangeForwardsFalseToDriver() async {
+        let rig = makeRig()
+        let engine = await startPlaying(rig)
+        rig.controller.setPictureInPictureActive(true)
+        engine.emit(.pictureSourceChanged)
+        #expect(!rig.controller.isPictureInPictureActive)
+        #expect(rig.lostCount.count == 1)
+        #expect(engine.log.last == "pip=false")
+        rig.controller.setPictureInPictureActive(true)
+        rig.controller.setPictureInPictureActive(false)
+        #expect(engine.log.suffix(2) == ["pip=true", "pip=false"])
+    }
+
+    @Test func backgroundHoldKeepsIntentThenForegroundPublishesPause() async {
+        let rig = makeRig()
+        let engine = await startPlaying(rig)
+        rig.controller.replacementGate = { false }
+        engine.emit(transient)
+        for _ in 0..<5 { await rig.clock.advance(by: 4) }
+        #expect(rig.controller.wantsToPlay)
+        #expect(rig.controller.isAwaitingExplicitPlay)
+        #expect(rig.controller.restoreAfterBackgroundIfNeeded())
+        #expect(!rig.controller.wantsToPlay)
+        #expect(rig.controller.isAwaitingExplicitPlay)
+    }
+
+    @Test func nextAfterHeldCandidateBecomesUnavailableClearsTheHold() async {
+        let rig = makeRig()
+        let engine = await startPlaying(rig)
+        var open = false
+        rig.controller.replacementGate = { open }
+        engine.emit(transient)
+        for _ in 0..<5 { await rig.clock.advance(by: 4) }
+        #expect(rig.controller.isAwaitingExplicitPlay)
+        // The held candidate is removed by a complete snapshot, then the audio gate is closed for Next.
+        rig.controller.reconcile(
+            channelsByID: [PlaybackFixtures.id("b"): PlaybackFixtures.channel("b")],
+            enabledSources: [PlaybackFixtures.sourceID], completeSources: [PlaybackFixtures.sourceID])
+        open = true
+        rig.controller.audioGate = { false }
+        #expect(rig.controller.tryNextStream())
+        #expect(!rig.controller.isAwaitingExplicitPlay)
+        #expect(rig.controller.wantsToPlay)
+    }
+
+    @Test func restoreRequirementIsCapturedBeforeTheEngineIsDetached() async {
+        let rig = makeRig()
+        let engine = await startPlaying(rig)
+        engine.needsForegroundVideoRestore = true
+        rig.controller.suspend()  // the coordinator's background suspend discards the driver
+        #expect(rig.controller.wantsToPlay)
+        #expect(rig.controller.restoreAfterBackgroundIfNeeded())
+        #expect(!rig.controller.wantsToPlay)
+        rig.controller.resume(role: .primary)
+        await settle()
+        #expect(rig.factory.engines.count == 1)
+    }
+
+    @Test func recoveryTokenIsRecheckedAfterAReleaseThatSuspended() async {
+        let rig = makeRig()
+        let controller = rig.controller
+        controller.onPictureInPictureSourceLost = { [weak controller] in controller?.suspend() }
+        let engine = await startPlaying(rig)
+        engine.emit(transient)
+        await rig.clock.advance(by: 1)  // the rung builds engine 2 and starts watching for motion
+        #expect(rig.factory.engines.count == 2)
+        controller.setPictureInPictureActive(true)
+        await rig.clock.advance(by: 46)  // motion budget expires; the rung releases engine 2
+        #expect(controller.status == .paused)
+        #expect(rig.factory.engines.count == 2)
     }
 
     @Test func restoreAfterBackgroundReleasesEngineAndRequiresExplicitPlay() async {

@@ -36,6 +36,16 @@ struct AetherPlaybackEngineSeamTests {
         if case .systemCaptionRequest = event { true } else { false }
     }
 
+    @Test func pictureInPictureFlagSetBeforeTheEngineExistsIsAppliedWhenItAttaches() throws {
+        let adapter = AetherPlaybackEngine(logTag: "seam")
+        defer { adapter.stop() }
+        adapter.applySessionPolicy(.pictureInPicture, identity: identity)
+        adapter.setPictureInPictureActive(true)
+        let engine = try AetherEngine()
+        adapter.adoptForTesting(engine, attemptID: UUID())
+        #expect(engine.pictureInPictureActive)
+    }
+
     @Test func standardConfigureLeavesEngineAsToday() throws {
         let rig = try adopt(.standard)
         defer { rig.adapter.stop() }
