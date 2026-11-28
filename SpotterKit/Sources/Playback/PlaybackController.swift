@@ -57,6 +57,13 @@ public final class PlaybackController: Identifiable {
     /// that lost its picture source, or a video item the policy released). Only an explicit Play, Retry or Next
     /// reloads it; the foreground resume path does not.
     @ObservationIgnored public private(set) var isAwaitingExplicitPlay = false
+    /// Receives interceptor commands and reconciler output (a Picture in Picture window's own play/pause). The
+    /// controller never acts on them itself; the owner routes them to its single transport path.
+    @ObservationIgnored public var onRemoteCommand: (@MainActor (PlaybackRemoteCommand) -> Void)?
+    @ObservationIgnored private var reconciler = PlaybackTransportReconciler()
+    /// Play intent was recorded while Picture in Picture kept the engine but audio was not active; the driver is
+    /// not told to play until `resumeTransport()`.
+    @ObservationIgnored private var isTransportHeld = false
     /// Counts owner suspensions so a release can tell that its source-loss callback suspended the controller.
     @ObservationIgnored private var suspensionCount = 0
     /// Captured by `releaseEngine()` before the driver is detached: the released engine reported that the
@@ -193,7 +200,12 @@ public final class PlaybackController: Identifiable {
         isAwaitingExplicitPlay = false
         if observedDriver != nil {
             if audioGate?() ?? true {
+                isTransportHeld = false
+                reconciler.expect(true)
                 observedDriver?.play()
+            } else if isPictureInPictureActive {
+                // The window keeps the engine; reloading would end it. The owner activates audio, then resumes.
+                isTransportHeld = true
             } else {
                 deferLoad(role: role)  // a fresh live load follows audio activation
             }
@@ -202,9 +214,25 @@ public final class PlaybackController: Identifiable {
         }
     }
 
+    /// Completes a Play that was held for audio while Picture in Picture kept the engine: tells the driver to play
+    /// once, and only if the intent still stands and audio is active now. Otherwise a no-op.
+    public func resumeTransport() {
+        guard isTransportHeld, wantsToPlay, !isTerminal, audioGate?() ?? true, let driver = observedDriver else { return }
+        isTransportHeld = false
+        reconciler.expect(true)
+        driver.play()
+    }
+
+    /// Re-asserts this stream as the system's Now Playing item. Only the Picture in Picture policy owns it.
+    public func claimNowPlaying() {
+        guard sessionPolicy == .pictureInPicture else { return }
+        observedDriver?.claimNowPlaying()
+    }
+
     public func pause() {
         defer { onAvailabilityChange?() }
         wantsToPlay = false
+        isTransportHeld = false
         cancelHealthy()
         if isRecovering {
             cancelRecovery()
@@ -213,7 +241,10 @@ public final class PlaybackController: Identifiable {
             status = .paused
             return
         }
-        observedDriver?.pause()
+        if let driver = observedDriver {
+            reconciler.expect(false)
+            driver.pause()
+        }
     }
 
     public func setVolume(_ newVolume: Float) {
@@ -376,6 +407,8 @@ public final class PlaybackController: Identifiable {
             return nil
         }
         // Subscribe before load; volume is applied before autoplay can begin.
+        reconciler.reset()
+        isTransportHeld = false
         newDriver.onEvent = { [weak self] attemptID, event in self?.receive(event, attempt: attemptID) }
         newDriver.volume = isMuted ? 0 : volume
         // The policy and identity are recorded before anything can load.
@@ -389,7 +422,10 @@ public final class PlaybackController: Identifiable {
 
     private func loadSucceeded(attempt: UUID) {
         guard attempt == attemptID, let observedDriver else { return }
-        if !wantsToPlay { observedDriver.pause() }
+        if !wantsToPlay {
+            reconciler.expect(false)
+            observedDriver.pause()
+        }
     }
 
     private func loadFailed(_ error: any Error, attempt: UUID) {
@@ -455,8 +491,11 @@ public final class PlaybackController: Identifiable {
             if nativeRenditions != renditions { nativeRenditions = renditions }
             if nativeDefaultOrdinal != defaultOrdinal { nativeDefaultOrdinal = defaultOrdinal }
             if isNativeSubtitleReady != ready { isNativeSubtitleReady = ready }
-        case .systemCaptionRequest, .remoteCommand:
-            break  // Reduced by later tasks (captions, transport); dropped for now.
+        case .remoteCommand(let command):
+            // Only the Picture in Picture policy installs the interceptor; a stray event under another policy is inert.
+            if sessionPolicy == .pictureInPicture { onRemoteCommand?(command) }
+        case .systemCaptionRequest:
+            break  // Reduced by a later task (captions); dropped for now.
         }
     }
 
@@ -479,16 +518,20 @@ public final class PlaybackController: Identifiable {
     /// Applies an engine phase. Only a nonmoving → playing change counts as motion evidence.
     private func applyStatus(_ newStatus: PlaybackStatus) {
         let previous = status
+        let command = reconciler.observe(newStatus, wantsToPlay: wantsToPlay, pipActive: isPictureInPictureActive)
         status = newStatus
         if newStatus == .playing {
             if previous != .playing {
                 movingEpoch += 1
                 resolveMotion(true)
                 armHealthy()
+                claimNowPlaying()
             }
         } else {
             cancelHealthy()
         }
+        // A window-driven pause or play that Spotter did not cause: the owner routes it through its transport path.
+        if let command, sessionPolicy == .pictureInPicture { onRemoteCommand?(command) }
     }
 
     private func finish(with newProblem: PlaybackProblem) {
@@ -527,6 +570,8 @@ public final class PlaybackController: Identifiable {
         rungLoad?.cancel()
         rungLoad = nil
         attemptID = nil
+        isTransportHeld = false
+        reconciler.reset()
         resetMediaState()
         // Detaching the driver makes `pictureSource` nil without any engine event. What matters is what was last
         // REPORTED, not the driver's current value: a source can go nil and a terminal event can detach the driver
