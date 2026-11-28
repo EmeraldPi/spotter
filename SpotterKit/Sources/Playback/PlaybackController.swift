@@ -35,6 +35,9 @@ public final class PlaybackController: Identifiable {
     public private(set) var isNativeSubtitleReady = false
     /// Bumped whenever the engine reports a new picture source object (nil → native, native → software, …).
     public private(set) var pictureSourceRevision = 0
+    /// Whether the last `.pictureSourceChanged` left a source present; the release path advances the revision
+    /// once when that source is lost with the driver.
+    @ObservationIgnored private var reportedPictureSource = false
     /// What a PiP controller can be built around right now, read from the attached driver.
     public var pictureSource: PlaybackPictureSource? { observedDriver?.pictureSource }
     /// The policy the next engine is configured with. Set by the owner before `start`; `.standard` is today's behaviour.
@@ -397,6 +400,7 @@ public final class PlaybackController: Identifiable {
             if isExternalVideoActive != active { isExternalVideoActive = active }
         case .pictureSourceChanged:
             pictureSourceRevision += 1
+            reportedPictureSource = observedDriver?.pictureSource != nil
         case .nativeSubtitles(let renditions, let defaultOrdinal, let ready):
             if nativeRenditions != renditions { nativeRenditions = renditions }
             if nativeDefaultOrdinal != defaultOrdinal { nativeDefaultOrdinal = defaultOrdinal }
@@ -471,13 +475,17 @@ public final class PlaybackController: Identifiable {
         rungLoad = nil
         attemptID = nil
         resetMediaState()
-        guard let old = observedDriver else { return }
-        // Detaching the driver makes `pictureSource` nil without any engine event, so say so once.
-        let hadPictureSource = old.pictureSource != nil
-        observedDriver = nil
-        old.onEvent = nil
-        old.stop()
-        if hadPictureSource { pictureSourceRevision += 1 }
+        // Detaching the driver makes `pictureSource` nil without any engine event. What matters is what was last
+        // REPORTED, not the driver's current value: a source can go nil and a terminal event can detach the driver
+        // before the adapter's coalesced refresh reports it.
+        let hadReportedPictureSource = reportedPictureSource
+        reportedPictureSource = false
+        if let old = observedDriver {
+            observedDriver = nil
+            old.onEvent = nil
+            old.stop()
+        }
+        if hadReportedPictureSource { pictureSourceRevision += 1 }
     }
 
     // MARK: Recovery

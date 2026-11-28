@@ -23,25 +23,50 @@ public enum PlaybackDisplayText {
         guard !forbidden.contains(where: { lowered.contains($0) }) else { return nil }
         let words = lowered.split { !$0.isLetter && !$0.isNumber && $0 != "_" }
         guard !words.contains(where: { credentialWords.contains(String($0)) }) else { return nil }
+        // A detached Basic credential: "Basic" followed by a base64-shaped token (padding optional).
+        let tokens = lowered.split(whereSeparator: \.isWhitespace).map(String.init)
+        for (index, token) in tokens.enumerated() where token == "basic" && index + 1 < tokens.count {
+            let next = tokens[index + 1]
+            if next.count >= 6, next.allSatisfy({ $0.isLetter || $0.isNumber || "+/=_-".contains($0) }) { return nil }
+        }
         for token in trimmed.split(whereSeparator: \.isWhitespace) {
             if let url = URL(string: String(token)), url.scheme != nil || url.host() != nil { return nil }
         }
-        guard !knownSecrets.contains(where: { !$0.isEmpty && lowered.contains($0.lowercased()) }) else { return nil }
+        // A secret of three or more characters matches anywhere; a one- or two-character secret matches a whole
+        // word, so it cannot blank every name that merely contains that letter pair.
+        let wordSet = Set(words.map(String.init))
+        let leaks = knownSecrets.contains { secret in
+            let folded = secret.lowercased()
+            if folded.isEmpty { return false }
+            return folded.count >= 3 ? lowered.contains(folded) : wordSet.contains(folded)
+        }
+        guard !leaks else { return nil }
         return trimmed
     }
 
-    /// Credential-shaped pieces of a stream URL: user, password, query values and path segments (extension
-    /// stripped). Pieces shorter than three characters are ignored so ordinary words are not over-matched.
+    /// Credential-shaped pieces of a stream URL. Credential fields (user, password, query values, and any URL
+    /// nested inside a query value, recursively) are kept at any length; path segments (extension stripped) are
+    /// kept only from three characters so ordinary short words are not over-matched.
     public static func secrets(in url: URL) -> [String] {
+        collectSecrets(in: url, depth: 0)
+    }
+
+    private static func collectSecrets(in url: URL, depth: Int) -> [String] {
+        guard depth < 4 else { return [] }
         var pieces: [String] = []
         if let user = url.user(percentEncoded: false) { pieces.append(user) }
         if let password = url.password(percentEncoded: false) { pieces.append(password) }
-        if let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems {
-            pieces.append(contentsOf: items.compactMap(\.value))
+        for item in URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? [] {
+            guard let value = item.value, !value.isEmpty else { continue }
+            pieces.append(value)
+            if let nested = URL(string: value), nested.scheme != nil || nested.host() != nil {
+                pieces.append(contentsOf: collectSecrets(in: nested, depth: depth + 1))
+            }
         }
         for segment in url.path(percentEncoded: false).split(separator: "/") {
-            pieces.append(String(segment.split(separator: ".").first ?? segment))
+            let piece = String(segment.split(separator: ".").first ?? segment)
+            if piece.count >= 3 { pieces.append(piece) }
         }
-        return pieces.filter { $0.count >= 3 }
+        return pieces.filter { !$0.isEmpty }
     }
 }

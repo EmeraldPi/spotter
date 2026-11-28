@@ -81,7 +81,7 @@ Each item names its owning test(s).
 
 **Files:** Create the `Engine/` files above. Modify `PlaybackEngineDriving.swift`, `PlaybackEngineEvent.swift`, `PlaybackLoadOptions.swift`, `AetherPlaybackEngine.swift`, `PlaybackController.swift`, `SpotterKit/Tests/PlaybackTests/FakePlaybackEngine.swift`. Test: `PlaybackFactSanitizerTests.swift`, `PlaybackDisplayTextTests.swift`, `PlaybackEngineConfigurationTests.swift`, `PlaybackLoadOptionsTests.swift` (extend), `PlaybackPictureSourceTrackerTests.swift`, `PlaybackRemoteCommandMappingTests.swift`, `AetherPlaybackEngineSeamTests.swift`, `PlaybackControllerMediaStateTests.swift`.
 
-**Interfaces (produced; `public`, `Sendable` unless noted):**
+**Interfaces (produced; `public`, `Sendable` unless noted; `PlaybackPictureSourceTracker` and `PlaybackRemoteCommandMapping` are adapter-only, internal to the Playback module):**
 - `struct PlaybackTrack: Equatable, Identifiable { let id: Int; let language: String?; let codec: String?; let channels: Int; let isDefault, isForced, isHearingImpaired, isNativelyRendered: Bool }`, plus `static func sanitized(id:rawLanguage:rawCodec:channels:isDefault:isForced:isHearingImpaired:isNativelyRendered:) -> PlaybackTrack`. Language passes `PlaybackFactSanitizer.languageTag`, codec passes `.codec`, and a negative `channels` becomes 0.
 - `enum PlaybackTrackKind { case audio, subtitle }`
 - `enum PlaybackVideoFormat { sdr, hdr10, hdr10Plus, dolbyVision, hlg }`; `enum PlaybackAudioDelivery { none, noAudioInSource, streamCopy, bridged, decoded, droppedNoPipeline, playerManaged }`; `enum PlaybackVideoRoute { none, remoteBypass, loopback, software, audio }`
@@ -89,14 +89,14 @@ Each item names its owning test(s).
 - `struct PlaybackAirPlayState: Equatable { pictureStaysLocal, pictureCanMoveToReceiver: Bool; static let none }`
 - `struct PlaybackNativeRendition: Equatable { ordinal: Int; language: String? }`. The language is sanitized; `displayName` is never carried.
 - `enum PlaybackPictureSource` (not Sendable): `.playerLayer(AVPlayerLayer)` / `.sampleBuffer(SoftwarePiPSource)`, with `var identity: ObjectIdentifier`.
-- `struct PlaybackPictureSourceTracker { mutating func update(native: AnyObject?, software: AnyObject?) -> Bool }`. It prefers native and returns true only when the chosen object's identity (or nil-ness) changed.
+- `struct PlaybackPictureSourceTracker` (adapter-only, internal) `{ mutating func update(native: AnyObject?, software: AnyObject?) -> Bool }`. It prefers native and returns true only when the chosen object's identity (or nil-ness) changed.
 - `enum PlaybackSessionPolicy: Equatable { case standard, pictureInPicture }`
 - `struct PlaybackEngineConfiguration: Equatable { backgroundPlaybackEnabled: Bool; backgroundTeardownGraceSeconds: Double; ownsNowPlaying: Bool; rendererAudioSessionActivationEnabled, deactivatesAudioSessionOnStop: Bool; maximumSubtitleOffsetSeconds: Double; static func make(for: PlaybackSessionPolicy) -> Self }`
 - `PlaybackLoadOptions.live(policy: PlaybackSessionPolicy) -> PlaybackLoadOptions`. `.live` stays, equal to `.live(policy: .standard)`. Only `.pictureInPicture` sets `prepareNativeSubtitles = true`, and `eagerNativeSubtitleReaders` stays false.
 - `enum PlaybackDisplayText { static func safe(_ raw: String?) -> String? }`. It trims, then rejects empty, > 120 characters, control characters and any of `://`, `@`, `?`, `=`, `%`, `\`, `www.`, plus any token that parses as `URL` with a scheme or host.
 - `struct PlaybackNowPlayingIdentity: Equatable { title: String; subtitle: String?; static func make(for: PlaybackRequest) -> Self }`. The title is the safe game name, else the safe channel name, else `"Live stream"`. The subtitle is the safe channel name only when a game title was used, else nil.
 - `enum PlaybackNowPlayingInfo { static func dictionary(for: PlaybackNowPlayingIdentity) -> [String: String] }`. Its keys are `"title"` and `"artist"` (artist = subtitle ?? `"Spotter"`). The hosted test pins them to `MPMediaItemPropertyTitle`/`Artist` (Task 3).
-- `enum PlaybackRemoteCommand: Equatable { case play, pause, togglePlayPause, unsupported }`; `enum PlaybackRemoteCommandMapping { static func map(_ command: NowPlayingRemoteCommand) -> PlaybackRemoteCommand }` (lives in the adapter module, imports AetherEngine)
+- `enum PlaybackRemoteCommand: Equatable { case play, pause, togglePlayPause, unsupported }`; `enum PlaybackRemoteCommandMapping { static func map(_ command: NowPlayingRemoteCommand) -> PlaybackRemoteCommand }` (adapter-only, internal; lives in the adapter module, imports AetherEngine)
 - `enum PlaybackVideoGravity: Equatable { case fit, fill }`
 - `struct PlaybackSubtitleLine: Identifiable { id: Int; start, end: Double; content: Content; enum Content { case text(String); case image(CGImage, position: CGRect) } }` (not Sendable)
 - `struct PlaybackSubtitleFrame { lines: [PlaybackSubtitleLine]; sourceTime: Double?; followsPicture: Bool; static let empty }`

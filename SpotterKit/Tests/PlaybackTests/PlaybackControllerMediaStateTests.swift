@@ -166,7 +166,7 @@ struct PlaybackControllerMediaStateTests {
     }
 
     @Test func releasingAPresentPictureSourceAdvancesRevisionOnce() async {
-        let (controller, engine) = await started()
+        let (controller, engine) = await started(policy: .pictureInPicture)
         engine.pictureSource = .playerLayer(AVPlayerLayer())
         engine.emit(.pictureSourceChanged)
         let before = controller.pictureSourceRevision
@@ -177,8 +177,30 @@ struct PlaybackControllerMediaStateTests {
         #expect(controller.pictureSourceRevision == before + 1)
     }
 
+    @Test func sourceLostThenTerminalEventBeforeRefreshStillAdvancesRevision() async {
+        let (controller, engine) = await started(policy: .pictureInPicture)
+        engine.pictureSource = .playerLayer(AVPlayerLayer())
+        engine.emit(.pictureSourceChanged)
+        let reported = controller.pictureSourceRevision
+        // The source disappears, but the adapter's coalesced refresh has not reported it yet...
+        engine.pictureSource = nil
+        // ...and a terminal event detaches the driver first.
+        engine.emit(.status(.ended))
+        #expect(controller.status == .ended)
+        #expect(controller.pictureSourceRevision == reported + 1)
+    }
+
+    @Test func standardPolicyNeverAdvancesPictureSourceRevisionOnRelease() async {
+        let (controller, engine) = await started(policy: .standard)
+        engine.pictureSource = .playerLayer(AVPlayerLayer())
+        #expect(controller.pictureSource == nil)
+        let before = controller.pictureSourceRevision
+        controller.stop()
+        #expect(controller.pictureSourceRevision == before)
+    }
+
     @Test func releasingWithNoPictureSourceDoesNotAdvanceRevision() async {
-        let (controller, _) = await started()
+        let (controller, _) = await started(policy: .pictureInPicture)
         let before = controller.pictureSourceRevision
         controller.stop()
         #expect(controller.pictureSourceRevision == before)

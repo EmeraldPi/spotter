@@ -78,10 +78,17 @@ final class FakePlaybackEngine: PlaybackEngineDriving {
 
     // Media seam commands: each is logged so ordering against load can be asserted.
     var needsForegroundVideoRestore = false
-    var pictureSource: PlaybackPictureSource?
+    /// Mirrors the adapter: a `.standard` engine never exposes a picture source.
+    var pictureSource: PlaybackPictureSource? {
+        get { appliedPolicy == .pictureInPicture ? storedPictureSource : nil }
+        set { storedPictureSource = newValue }
+    }
+    private var storedPictureSource: PlaybackPictureSource?
+    private(set) var appliedPolicy = PlaybackSessionPolicy.standard
     var subtitleFrame = PlaybackSubtitleFrame.empty
 
     func applySessionPolicy(_ policy: PlaybackSessionPolicy, identity: PlaybackNowPlayingIdentity) {
+        appliedPolicy = policy
         log.append("policy=\(policy == .standard ? "standard" : "pictureInPicture")")
     }
     func setPictureInPictureActive(_ active: Bool) { log.append("pip=\(active)") }

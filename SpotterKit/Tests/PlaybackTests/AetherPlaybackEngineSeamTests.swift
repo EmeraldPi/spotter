@@ -52,6 +52,7 @@ struct AetherPlaybackEngineSeamTests {
         #expect(engine.nowPlayingCommandInterceptor == nil)
         #expect(rig.adapter.loadOptions() == PlaybackLoadOptions.live(role: .primary, autoplay: true))
         #expect(!rig.adapter.observesMediaForTesting)
+        #expect(rig.adapter.pictureSource == nil)
     }
 
     @Test func pictureInPictureConfigureOwnsNowPlaying() throws {
@@ -154,5 +155,25 @@ struct AetherPlaybackEngineSeamTests {
         let before = externals().count
         rig.adapter.deliverExternalForTesting(true, generation: b)
         #expect(externals().count == before)
+    }
+
+    @Test func externalPlaybackDeliversTheCurrentValueNotTheCapturedOne() throws {
+        let rig = try adopt(.pictureInPicture)
+        defer { rig.adapter.stop() }
+        final class Live { var value = false }
+        let live = Live()
+        let generation = rig.adapter.bindExternalPlaybackForTesting(AVPlayer(), read: { live.value })
+        func externals() -> [Bool] {
+            rig.events.received.compactMap { if case .externalVideo(let active) = $0 { active } else { nil } }
+        }
+        // Two same-binding callbacks are queued (true, then false). They run late and out of order, but each
+        // delivers the player's current value, so the last word is the real state.
+        live.value = true
+        rig.adapter.deliverCurrentExternalForTesting(generation: generation)
+        live.value = false
+        rig.adapter.deliverCurrentExternalForTesting(generation: generation)
+        rig.adapter.deliverCurrentExternalForTesting(generation: generation)  // the older "true" callback runs last
+        #expect(externals().suffix(2) == [true, false])
+        #expect(externals().last == false)
     }
 }

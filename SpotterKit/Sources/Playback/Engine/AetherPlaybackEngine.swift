@@ -21,6 +21,8 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
         /// Bumped on every rebind, so a callback queued for an earlier player can never be delivered.
         var externalGeneration = 0
         var lastExternal: Bool?
+        /// Reads the CURRENT external-playback value of the bound player (nil player reads false).
+        var readExternal: () -> Bool = { false }
         var observesMedia = false
         /// The policy this engine was configured with. Fixed for the lifetime: a later `applySessionPolicy`
         /// only affects the next load.
@@ -147,7 +149,9 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
     }
 
     var pictureSource: PlaybackPictureSource? {
-        guard let engine = lifetime?.engine else { return nil }
+        // `.standard` engines (tiles, tvOS) never track or publish a picture source.
+        guard let lifetime, lifetime.policy == .pictureInPicture else { return nil }
+        let engine = lifetime.engine
         if let layer = engine.nativePlayerLayer { return .playerLayer(layer) }
         if let source = engine.softwarePiPSource { return .sampleBuffer(source) }
         return nil
@@ -341,16 +345,19 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
         lifetime.externalPlayback = nil
         lifetime.externalGeneration += 1
         let generation = lifetime.externalGeneration
+        lifetime.readExternal = { [weak player] in player?.isExternalPlaybackActive ?? false }
         guard let player else {
             deliverExternal(false, generation: generation, lifetime: lifetime, epoch: epoch)
             return
         }
         lifetime.externalPlayback = player.observe(\.isExternalPlaybackActive, options: [.initial, .new]) {
-            [weak self, weak lifetime] observed, _ in
-            let active = observed.isExternalPlaybackActive
+            [weak self, weak lifetime] _, _ in
+            // The flag is re-read after the actor hop, so same-binding callbacks that arrive out of order still
+            // deliver the player's current value.
             Task { @MainActor [weak self, weak lifetime] in
                 guard let self, let lifetime else { return }
-                self.deliverExternal(active, generation: generation, lifetime: lifetime, epoch: epoch)
+                self.deliverExternal(
+                    lifetime.readExternal(), generation: generation, lifetime: lifetime, epoch: epoch)
             }
         }
     }
@@ -363,10 +370,18 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
     }
 
     /// Test seam: rebinds as a `$currentAVPlayer` change would and returns the new binding generation.
-    func bindExternalPlaybackForTesting(_ player: AVPlayer?) -> Int {
+    /// `read` replaces the bound player's live value so ordering can be scripted.
+    func bindExternalPlaybackForTesting(_ player: AVPlayer?, read: (() -> Bool)? = nil) -> Int {
         guard let lifetime else { return -1 }
         bindExternalPlayback(player, lifetime: lifetime, epoch: bridge.epoch)
+        if let read { lifetime.readExternal = read }
         return lifetime.externalGeneration
+    }
+
+    /// Test seam: a KVO callback's main-actor hop for `generation` running now (re-reads the live value).
+    func deliverCurrentExternalForTesting(generation: Int) {
+        guard let lifetime else { return }
+        deliverExternal(lifetime.readExternal(), generation: generation, lifetime: lifetime, epoch: bridge.epoch)
     }
 
     /// Test seam: a KVO callback for `generation` arriving now.
