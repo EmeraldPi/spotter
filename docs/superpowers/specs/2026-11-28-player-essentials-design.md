@@ -1,6 +1,6 @@
 # Player essentials — Design (Scope A: iOS single-player)
 
-Date: 2026-11-28 · Status: Draft (this doc) · Base: `main` @4413a41 · Branch: `player-improvements`
+Date: 2026-11-28 · Status: Approved 2026-11-28 (owner answers recorded below) · Base: `main` @4413a41 · Branch: `player-improvements`
 
 ## Size
 
@@ -135,7 +135,9 @@ possible). `prepareForItemReplacement` is not needed (active PiP forces the hand
 **AirPlay entry/exit.** The picker is the system view (no custom route logic). Native route: the
 receiver gets the stream; nothing else to do. Software route: while `$airPlayPictureStaysLocal`
 is true the player shows an inline notice (copy for builder; states the picture stays on the
-device) and offers "Show on TV" exactly while `$airPlayPictureCanMoveToReceiver` is true, calling
+device) and offers "Show on TV" exactly while `$airPlayPictureCanMoveToReceiver` is true
+(owner-confirmed 2026-11-28: inline-notice action; engine reloads at the playhead, brief
+rejoin), calling
 `setAirPlayReceiverShowsVideo(true)` (engine reloads at the playhead onto the native route —
 Codecs without a native route, e.g. VP9 / AV1-without-hardware / MPEG-2 / VC-1 / forced-software,
 keep the notice with no action). `setScreenMirrored(_:)` is fed from `sceneCaptureState` so a
@@ -145,7 +147,8 @@ B-parity item; the engine's two flags already answer it truthfully).
 
 **Subtitle/audio pickers: data source + native-rendition handoff.** Pickers list the engine's
 `$subtitleTracks` / `$audioTracks` (`TrackInfo.id` is the selection key; display name falls back
-through language → codec/channels, never raw bytes). Selection calls
+through language → codec/channels, never raw bytes; untagged → codec/channels style,
+e.g. "Stereo · ac3"). Selection calls
 `selectSubtitleTrack(index:)` / `selectAudioTrack(index:)` — both are session-preserving reloads
 (native holds its last picture; elsewhere ~0.5–1 s; rapid picks merge) — and `clearSubtitle()`
 for Off. Load options add `prepareNativeSubtitles = true` with `eagerNativeSubtitleReaders = false`
@@ -177,8 +180,10 @@ The rows live in the existing Stream information sheet (medium detent), extended
 binding (stale-dismissal rule holds). Rotation is free (cover + surface already ignore safe area);
 Fit/Fill toggles `videoGravity` `.resizeAspect` ↔ `.resizeAspectFill` live (no reload; software-PiP
 geometry follows gravity by engine contract). The toggle is session-only and resets to Fit on each
-load. No `AVPlayerViewController` (its card/commands would fight the custom transport and cost
-AVKit's Now Playing ownership; all `owns*NowPlaying*` flags stay off in Scope A).
+load. No `AVPlayerViewController` (its card/commands would fight the custom transport).
+Now Playing lock-screen card is ON (owner call 2026-11-28, Scope A sub-scope): identity via
+`setNowPlayingInfo`, remote command ownership, single-vs-tile arbitration via
+`claimNowPlaying()`; tiles stay silent.
 
 **VoiceOver / Dynamic Type.** New buttons get `title` + `value` (PiP "Picture in Picture",
 "Enter/Exit"; route picker keeps the system label; pickers announce selection state; Fit/Fill
@@ -226,18 +231,15 @@ Minor — builder's call, no owner input needed:
 - `PlayerPiPController` naming/placement and the `keepsBackgroundAudio` options-field shape.
 - Demo-scenario and fixture design within the existing DEBUG/`release-check.sh` gates.
 
-Theirs — owner must answer (most important first):
+Owner answers (approved 2026-11-28):
 
-1. **Now Playing / lock-screen card: in or out?** The bare-layer player publishes nothing to the
-   lock screen or Control Center today, and Scope A leaves all `owns*NowPlaying*` flags off — so a
-   background-PiP stream has no lock-screen transport and Audio background mode needs a review
-   justification anyway. If the owner wants the card + remote commands, that is a real sub-scope
-   (identity via `setNowPlayingInfo`, command ownership, single-vs-tile arbitration through
-   `claimNowPlaying()`), not a drive-by. Call made for Scope A: OFF; owner confirms or expands.
-2. **PiP enablement vs App Store review risk:** `UIBackgroundModes = audio` is required for
-   leave-the-app PiP and invites a background-audio justification at submission. Owner confirms the
-   plist capability is acceptable (code defaults to no background audio until PiP is actually used).
-3. **Autoplay-audio UX on the "Show on TV" reload:** `setAirPlayReceiverShowsVideo(true)` reloads
-   at the playhead (brief rejoin). Owner confirms the inline-notice action (vs a confirm sheet).
-4. **"Unknown" track languages:** engine lists tracks whose language is untagged. Owner confirms the
-   fallback row label (proposed: codec/channels, e.g. "English" → "Stereo · ac3" when untagged).
+1. **Now Playing / lock-screen card: ON** — add the card (expands Scope A): identity via
+   `setNowPlayingInfo`, remote command ownership, single-vs-tile arbitration via
+   `claimNowPlaying()`; tiles stay silent. Documented as a sub-scope (see Fullscreen behavior).
+2. **UIBackgroundModes audio: YES allowed** — the plist capability is acceptable (code defaults
+   to no background audio until PiP is actually used; App Review justification recorded, see
+   Constraints).
+3. **"Show on TV" reload UX: inline-notice action** — engine reloads at the playhead, brief
+   rejoin; copy in doc (see AirPlay entry/exit).
+4. **Untagged track languages: fallback row label codec/channels** (e.g. untagged →
+   "Stereo · ac3" style; see subtitle/audio picker data source).
