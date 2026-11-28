@@ -1,3 +1,4 @@
+/// Adapter-only: internal to the Playback module, used by `AetherPlaybackEngine`. Not an app-facing API.
 /// Detects replacement of the engine's picture source. The native layer is not a published property, so the
 /// adapter asks again at every moment it could have changed; this says whether the answer is a different object.
 struct PlaybackPictureSourceTracker {

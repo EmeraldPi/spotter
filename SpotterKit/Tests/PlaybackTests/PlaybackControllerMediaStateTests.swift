@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Testing
 @testable import Playback
@@ -62,14 +63,23 @@ struct PlaybackControllerMediaStateTests {
         #expect(controller.selectedSubtitleID == nil)
     }
 
-    @Test func fullLoadResetsTrackFactsAirPlayAndNativeState() async {
-        let (controller, firstEngine) = await started()
-        firstEngine.emit(.subtitleTracks([english], selectedID: 1))
-        firstEngine.emit(.audioTracks([english], selectedID: 1))
-        firstEngine.emit(.airPlay(PlaybackAirPlayState(pictureStaysLocal: true, pictureCanMoveToReceiver: false)))
-        firstEngine.emit(.externalVideo(true))
-        firstEngine.emit(.nativeSubtitles(renditions: [PlaybackNativeRendition(ordinal: 0, language: "en")], defaultOrdinal: 0, ready: true))
-        controller.stop()
+    private let facts = PlaybackMediaFacts(
+        videoCodec: "h264", codedWidth: 1920, codedHeight: 1080, pixelAspectRatio: 1, presentedFormat: .sdr,
+        sourceFormat: .sdr, audioDecoderLabel: "Decoded", audioDelivery: .decoded, route: .loopback)
+
+    /// Seeds every engine-derived fact so a reset has something to clear.
+    private func seedEverything(_ engine: FakePlaybackEngine) {
+        engine.emit(.subtitleTracks([english, spanish], selectedID: 2))
+        engine.emit(.audioTracks([english, spanish], selectedID: 1))
+        engine.emit(.mediaFacts(facts))
+        engine.emit(.airPlay(PlaybackAirPlayState(pictureStaysLocal: true, pictureCanMoveToReceiver: true)))
+        engine.emit(.externalVideo(true))
+        engine.emit(
+            .nativeSubtitles(
+                renditions: [PlaybackNativeRendition(ordinal: 0, language: "en")], defaultOrdinal: 0, ready: true))
+    }
+
+    private func expectNothingSeeded(_ controller: PlaybackController) {
         #expect(controller.subtitleTracks.isEmpty)
         #expect(controller.audioTracks.isEmpty)
         #expect(controller.selectedSubtitleID == nil)
@@ -80,6 +90,46 @@ struct PlaybackControllerMediaStateTests {
         #expect(controller.nativeRenditions.isEmpty)
         #expect(controller.nativeDefaultOrdinal == nil)
         #expect(!controller.isNativeSubtitleReady)
+    }
+
+    @Test func stopResetsEveryFact() async {
+        let (controller, engine) = await started()
+        seedEverything(engine)
+        #expect(controller.mediaFacts == facts)
+        controller.stop()
+        expectNothingSeeded(controller)
+    }
+
+    @Test func recoveryReplacementStartsClearAndGetsThePolicyBeforeLoad() async {
+        let factory = FakeEngineFactory()
+        let clock = ManualPlaybackClock()
+        let request = PlaybackRequest(
+            game: PlaybackFixtures.game(), kind: .broadcast,
+            queue: PlaybackQueue(
+                candidates: ["a", "b"].map(PlaybackFixtures.candidate), selected: PlaybackFixtures.id("a"))!)
+        let controller = PlaybackController(request: request, engineFactory: factory.make, timing: clock.timing)
+        controller.sessionPolicy = .pictureInPicture
+        controller.start(role: .primary)
+        await settle()
+        let first = factory.engines[0]
+        first.emit(.status(.playing))
+        seedEverything(first)
+        #expect(controller.selectedSubtitleID == 2)
+        // A source reset the engine cannot renew in place (retry is refused) falls to a full-load rung.
+        first.emit(.liveSourceReset)
+        await clock.advance(by: 1)
+        #expect(factory.engines.count == 2)
+        #expect(first.stopCount == 1)
+        expectNothingSeeded(controller)
+        let second = factory.engines[1]
+        let policy = second.log.firstIndex(of: "policy=pictureInPicture")
+        let load = second.log.firstIndex(of: "load-enter")
+        #expect(policy != nil && load != nil && policy! < load!)
+        // The replacement can publish its own facts, and a stale event from the first engine cannot.
+        first.emit(.mediaFacts(facts), attempt: first.lastAttemptID)
+        #expect(controller.mediaFacts == .unknown)
+        second.emit(.mediaFacts(facts))
+        #expect(controller.mediaFacts == facts)
     }
 
     @Test func equalEventsDoNotRepublish() async {
@@ -113,6 +163,25 @@ struct PlaybackControllerMediaStateTests {
         let before = controller.pictureSourceRevision
         engine.emit(.pictureSourceChanged)
         #expect(controller.pictureSourceRevision == before + 1)
+    }
+
+    @Test func releasingAPresentPictureSourceAdvancesRevisionOnce() async {
+        let (controller, engine) = await started()
+        engine.pictureSource = .playerLayer(AVPlayerLayer())
+        engine.emit(.pictureSourceChanged)
+        let before = controller.pictureSourceRevision
+        controller.stop()
+        #expect(controller.pictureSourceRevision == before + 1)
+        #expect(controller.pictureSource == nil)
+        controller.stop()
+        #expect(controller.pictureSourceRevision == before + 1)
+    }
+
+    @Test func releasingWithNoPictureSourceDoesNotAdvanceRevision() async {
+        let (controller, _) = await started()
+        let before = controller.pictureSourceRevision
+        controller.stop()
+        #expect(controller.pictureSourceRevision == before)
     }
 
     @Test func sessionPolicyIsAppliedBeforeEveryLoad() async {

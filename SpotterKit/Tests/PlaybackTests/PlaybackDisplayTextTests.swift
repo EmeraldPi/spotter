@@ -6,7 +6,8 @@ import Testing
 struct PlaybackDisplayTextTests {
     @Test(arguments: [
         "Lakers @ Celtics", "http://u:p@h/live/1.ts", "ESPN?token=1", "rtmp://x", "www.x.tv", "a\u{0}b",
-        String(repeating: "a", count: 121),
+        String(repeating: "a", count: 121), "Bearer abc123", "ESPN Bearer", "Authorization Basic dXNlcjpwYXNz",
+        "/live/user/pass/1.ts", "live/user/pass", "Password hunter2", "api_key abc",
     ])
     func unsafeNamesAreRejected(raw: String) {
         #expect(PlaybackDisplayText.safe(raw) == nil)
@@ -52,6 +53,50 @@ struct PlaybackDisplayTextTests {
         let channelOnly = PlaybackNowPlayingIdentity.make(for: request(channelName: "ESPN FHD", gameName: nil))
         #expect(channelOnly.title == "ESPN FHD")
         #expect(channelOnly.subtitle == nil)
+    }
+
+    private func credentialRequest(channelName: String, gameName: String?) -> PlaybackRequest {
+        let base = PlaybackFixtures.channel("a")
+        let channel = Channel(
+            id: base.id, sourceID: base.sourceID, name: channelName, normalizedName: "n",
+            streamURL: URL(string: "http://alice:s3cretpw@h.example.invalid/live/bobuser/pw12345/1.ts?token=zz9876")!)
+        let queue = PlaybackQueue(
+            candidates: [PlaybackCandidate(channel: channel, sourceName: "S")], selected: channel.id)!
+        var game: Game?
+        if let gameName {
+            let existing = PlaybackFixtures.game()
+            game = Game(
+                id: existing.id, league: existing.league, startDate: existing.startDate, name: gameName,
+                shortName: existing.shortName, status: existing.status, away: existing.away, home: existing.home,
+                broadcasts: existing.broadcasts)
+        }
+        return PlaybackRequest(game: game, kind: .name, queue: queue)
+    }
+
+    @Test(arguments: ["alice", "S3CRETPW", "bobuser HD", "pw12345", "zz9876 sports"])
+    func knownSourceCredentialsNeverReachTitleOrSubtitle(leak: String) {
+        // As the channel name, with no game: the title would be promoted from it.
+        let channelOnly = PlaybackNowPlayingIdentity.make(for: credentialRequest(channelName: leak, gameName: nil))
+        #expect(channelOnly.title == "Live stream")
+        #expect(channelOnly.subtitle == nil)
+        // As the channel name beside a game: the subtitle would carry it.
+        let withGame = PlaybackNowPlayingIdentity.make(
+            for: credentialRequest(channelName: leak, gameName: "Lakers vs Celtics"))
+        #expect(withGame.title == "Lakers vs Celtics")
+        #expect(withGame.subtitle == nil)
+        // As the game name: the title would carry it.
+        let leakyGame = PlaybackNowPlayingIdentity.make(for: credentialRequest(channelName: "ESPN FHD", gameName: leak))
+        #expect(leakyGame.title == "ESPN FHD")
+        #expect(leakyGame.subtitle == nil)
+    }
+
+    @Test func detachedBearerAndRelativePathNeverReachTitleOrSubtitle() {
+        for leak in ["Bearer abc123", "/live/user/pass/1.ts"] {
+            let channelOnly = PlaybackNowPlayingIdentity.make(for: request(channelName: leak, gameName: nil))
+            #expect(channelOnly == PlaybackNowPlayingIdentity(title: "Live stream", subtitle: nil))
+            let withGame = PlaybackNowPlayingIdentity.make(for: request(channelName: leak, gameName: "Lakers vs Celtics"))
+            #expect(withGame == PlaybackNowPlayingIdentity(title: "Lakers vs Celtics", subtitle: nil))
+        }
     }
 
     @Test func nowPlayingDictionaryHasOnlySafeValues() {

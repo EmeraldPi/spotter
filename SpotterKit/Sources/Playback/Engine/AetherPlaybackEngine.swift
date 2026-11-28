@@ -18,6 +18,14 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
         var retired = false
         /// KVO on the current `AVPlayer`'s external playback flag, rebound per player and invalidated on retire.
         var externalPlayback: NSKeyValueObservation?
+        /// Bumped on every rebind, so a callback queued for an earlier player can never be delivered.
+        var externalGeneration = 0
+        var lastExternal: Bool?
+        var observesMedia = false
+        /// The policy this engine was configured with. Fixed for the lifetime: a later `applySessionPolicy`
+        /// only affects the next load.
+        let policy: PlaybackSessionPolicy
+        var pictureTracker = PlaybackPictureSourceTracker()
         /// Last values emitted per fact group, so equal snapshots never reach the controller.
         var lastSubtitles: TrackSnapshot?
         var lastAudio: TrackSnapshot?
@@ -26,7 +34,8 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
         var lastNative: NativeSnapshot?
         var refreshPending = false
 
-        init(engine: AetherEngine, protection: PlaybackLogPrivacy.Protection?) {
+        init(engine: AetherEngine, protection: PlaybackLogPrivacy.Protection?, policy: PlaybackSessionPolicy) {
+            self.policy = policy
             self.engine = engine
             self.protection = protection
         }
@@ -64,7 +73,6 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
     @ObservationIgnored private var bridge: PlaybackEngineBridge!
     @ObservationIgnored private var policy: PlaybackSessionPolicy = .standard
     @ObservationIgnored private var identity = PlaybackNowPlayingIdentity(title: "Live stream", subtitle: nil)
-    @ObservationIgnored private var pictureTracker = PlaybackPictureSourceTracker()
 
     init(logTag: String, makeEngine: @escaping @MainActor () throws -> AetherEngine = { try AetherEngine() }) {
         self.logTag = logTag
@@ -88,9 +96,11 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
             protection.release()
             throw PlaybackProblem.unsupported
         }
-        let lifetime = Lifetime(engine: engine, protection: protection)
+        let loadPolicy = policy
+        let loadIdentity = identity
+        let lifetime = Lifetime(engine: engine, protection: protection, policy: loadPolicy)
         let epoch = bridge.begin(attemptID: attemptID)
-        configure(engine, epoch: epoch)
+        configure(engine, epoch: epoch, policy: loadPolicy, identity: loadIdentity)
         subscribe(lifetime, epoch: epoch)
         self.lifetime = lifetime
         surfaceEngine = engine
@@ -105,7 +115,8 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
         }
 
         do {
-            _ = try await engine.load(url: url, options: loadOptions(role: role, autoplay: autoplay))
+            _ = try await engine.load(
+                url: url, options: loadOptions(role: role, autoplay: autoplay, policy: loadPolicy))
         } catch is CancellationError {
             retireCurrentIfOwned(lifetime)
             throw CancellationError()
@@ -144,7 +155,10 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
 
     var needsForegroundVideoRestore: Bool { lifetime?.engine.needsForegroundVideoRestore ?? false }
     func setPictureInPictureActive(_ active: Bool) { lifetime?.engine.pictureInPictureActive = active }
-    func claimNowPlaying() { lifetime?.engine.claimNowPlaying() }
+    func claimNowPlaying() {
+        guard let lifetime, lifetime.policy == .pictureInPicture else { return }
+        lifetime.engine.claimNowPlaying()
+    }
 
     func selectSubtitleTrack(id: Int?) {
         guard let engine = lifetime?.engine else { return }
@@ -152,7 +166,10 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
     }
 
     func selectAudioTrack(id: Int) { lifetime?.engine.selectAudioTrack(index: id) }
-    func setNativeSubtitleRendering(_ enabled: Bool) { lifetime?.engine.setNativeSubtitleRendering(enabled) }
+    func setNativeSubtitleRendering(_ enabled: Bool) {
+        guard let lifetime, lifetime.policy == .pictureInPicture else { return }
+        lifetime.engine.setNativeSubtitleRendering(enabled)
+    }
     func setAirPlayReceiverShowsVideo(_ shows: Bool) { lifetime?.engine.setAirPlayReceiverShowsVideo(shows) }
     func setScreenMirrored(_ mirrored: Bool) { lifetime?.engine.setScreenMirrored(mirrored) }
 
@@ -168,22 +185,26 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
     }
 
     /// The load options for the current policy (exposed to the seam tests).
-    func loadOptions(role: PlaybackOutputRole = .primary, autoplay: Bool = true) -> LoadOptions {
-        PlaybackLoadOptions.live(role: role, autoplay: autoplay, policy: policy)
+    func loadOptions(
+        role: PlaybackOutputRole = .primary, autoplay: Bool = true, policy: PlaybackSessionPolicy? = nil
+    ) -> LoadOptions {
+        PlaybackLoadOptions.live(role: role, autoplay: autoplay, policy: policy ?? lifetime?.policy ?? self.policy)
     }
 
     /// Test seam: attaches an already-made engine exactly as `load` would, without loading anything.
     func adoptForTesting(_ engine: AetherEngine, attemptID: UUID) {
         retireCurrent()
-        let lifetime = Lifetime(engine: engine, protection: nil)
+        let lifetime = Lifetime(engine: engine, protection: nil, policy: policy)
         let epoch = bridge.begin(attemptID: attemptID)
-        configure(engine, epoch: epoch)
+        configure(engine, epoch: epoch, policy: policy, identity: identity)
         subscribe(lifetime, epoch: epoch)
         self.lifetime = lifetime
         surfaceEngine = engine
     }
 
-    private func configure(_ engine: AetherEngine, epoch: UInt64) {
+    private func configure(
+        _ engine: AetherEngine, epoch: UInt64, policy: PlaybackSessionPolicy, identity: PlaybackNowPlayingIdentity
+    ) {
         let configuration = PlaybackEngineConfiguration.make(for: policy)
         engine.logTag = logTag
         // The host owns audio-session activation and deactivation.
@@ -249,22 +270,28 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
             .store(in: &lifetime.cancellables)
         // The system's caption request is subscribed once per engine lifetime, before `load` (engine contract), but
         // is only forwarded under the PiP policy; the language passes the positive grammar.
+        let lifetimePolicy = lifetime.policy
         engine.systemCaptionRequest
             .sink { [weak self] request in
                 MainActor.assumeIsolated {
-                    guard let self, self.policy == .pictureInPicture else { return }
+                    guard let self, lifetimePolicy == .pictureInPicture else { return }
                     self.bridge.handle(
                         engineEvent: .systemCaptionRequest(language: PlaybackFactSanitizer.languageTag(request.language)),
                         epoch: epoch)
                 }
             }
             .store(in: &lifetime.cancellables)
-        subscribeMedia(lifetime, epoch: epoch)
+        // Media facts, PiP source tracking and external-playback KVO exist only for the PiP policy.
+        if lifetime.policy == .pictureInPicture { subscribeMedia(lifetime, epoch: epoch) }
     }
+
+    /// True while this lifetime watches media publishers (test seam).
+    var observesMediaForTesting: Bool { lifetime?.observesMedia ?? false }
 
     /// Every media-related publisher schedules one coalesced refresh. `@Published` emits on willSet, so the
     /// refresh runs a main-actor turn later and reads settled values; equal snapshots are dropped per group.
     private func subscribeMedia(_ lifetime: Lifetime, epoch: UInt64) {
+        lifetime.observesMedia = true
         let engine = lifetime.engine
         let triggers: [AnyPublisher<Void, Never>] = [
             engine.$subtitleTracks.map { _ in }.eraseToAnyPublisher(),
@@ -312,17 +339,40 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
     private func bindExternalPlayback(_ player: AVPlayer?, lifetime: Lifetime, epoch: UInt64) {
         lifetime.externalPlayback?.invalidate()
         lifetime.externalPlayback = nil
+        lifetime.externalGeneration += 1
+        let generation = lifetime.externalGeneration
         guard let player else {
-            bridge.handle(engineEvent: .externalVideo(false), epoch: epoch)
+            deliverExternal(false, generation: generation, lifetime: lifetime, epoch: epoch)
             return
         }
         lifetime.externalPlayback = player.observe(\.isExternalPlaybackActive, options: [.initial, .new]) {
-            [weak self] observed, _ in
+            [weak self, weak lifetime] observed, _ in
             let active = observed.isExternalPlaybackActive
-            Task { @MainActor [weak self] in
-                self?.bridge.handle(engineEvent: .externalVideo(active), epoch: epoch)
+            Task { @MainActor [weak self, weak lifetime] in
+                guard let self, let lifetime else { return }
+                self.deliverExternal(active, generation: generation, lifetime: lifetime, epoch: epoch)
             }
         }
+    }
+
+    /// Delivers an external-playback value only if it belongs to the current binding and changes the last value.
+    private func deliverExternal(_ active: Bool, generation: Int, lifetime: Lifetime, epoch: UInt64) {
+        guard lifetime.externalGeneration == generation, lifetime.lastExternal != active else { return }
+        lifetime.lastExternal = active
+        bridge.handle(engineEvent: .externalVideo(active), epoch: epoch)
+    }
+
+    /// Test seam: rebinds as a `$currentAVPlayer` change would and returns the new binding generation.
+    func bindExternalPlaybackForTesting(_ player: AVPlayer?) -> Int {
+        guard let lifetime else { return -1 }
+        bindExternalPlayback(player, lifetime: lifetime, epoch: bridge.epoch)
+        return lifetime.externalGeneration
+    }
+
+    /// Test seam: a KVO callback for `generation` arriving now.
+    func deliverExternalForTesting(_ active: Bool, generation: Int) {
+        guard let lifetime else { return }
+        deliverExternal(active, generation: generation, lifetime: lifetime, epoch: bridge.epoch)
     }
 
     private func refreshMedia(_ lifetime: Lifetime, epoch: UInt64) {
@@ -374,7 +424,7 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
                 epoch: epoch)
         }
         // `nativePlayerLayer` is not published, so it is re-read on every refresh.
-        if pictureTracker.update(native: engine.nativePlayerLayer, software: engine.softwarePiPSource) {
+        if lifetime.pictureTracker.update(native: engine.nativePlayerLayer, software: engine.softwarePiPSource) {
             bridge.handle(engineEvent: .pictureSourceChanged, epoch: epoch)
         }
     }

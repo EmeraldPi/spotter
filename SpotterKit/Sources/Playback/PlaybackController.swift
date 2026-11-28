@@ -472,9 +472,12 @@ public final class PlaybackController: Identifiable {
         attemptID = nil
         resetMediaState()
         guard let old = observedDriver else { return }
+        // Detaching the driver makes `pictureSource` nil without any engine event, so say so once.
+        let hadPictureSource = old.pictureSource != nil
         observedDriver = nil
         old.onEvent = nil
         old.stop()
+        if hadPictureSource { pictureSourceRevision += 1 }
     }
 
     // MARK: Recovery

@@ -1,32 +1,45 @@
+import AVFoundation
 import AetherEngine
 import Foundation
 import Testing
 @testable import Playback
 
 /// The real adapter with a real (never loaded) engine: only configuration and event plumbing are exercised.
+/// Each test owns its adapter explicitly and stops it in a `defer`.
 @MainActor
 struct AetherPlaybackEngineSeamTests {
     private let identity = PlaybackNowPlayingIdentity(title: "Game", subtitle: nil)
 
-    private func adopted(policy: PlaybackSessionPolicy) throws -> (AetherPlaybackEngine, AetherEngine, Events) {
+    @MainActor private final class Events { var received: [PlaybackEngineEvent] = [] }
+
+    private struct Rig {
+        let adapter: AetherPlaybackEngine
+        let engine: AetherEngine
+        let events: Events
+    }
+
+    private func adopt(_ policy: PlaybackSessionPolicy) throws -> Rig {
         let adapter = AetherPlaybackEngine(logTag: "seam")
         let events = Events()
         adapter.onEvent = { _, event in events.received.append(event) }
         adapter.applySessionPolicy(policy, identity: identity)
         let engine = try AetherEngine()
         adapter.adoptForTesting(engine, attemptID: UUID())
-        events.adapter = adapter
-        return (adapter, engine, events)
+        return Rig(adapter: adapter, engine: engine, events: events)
     }
 
-    /// Keeps the adapter alive for the test: the engine's hooks hold it weakly.
-    @MainActor private final class Events {
-        var received: [PlaybackEngineEvent] = []
-        var adapter: AetherPlaybackEngine?
+    private func captionEvents(_ events: Events) -> [String?] {
+        events.received.compactMap { if case .systemCaptionRequest(let language) = $0 { language } else { nil } }
+    }
+
+    private func isCaption(_ event: PlaybackEngineEvent) -> Bool {
+        if case .systemCaptionRequest = event { true } else { false }
     }
 
     @Test func standardConfigureLeavesEngineAsToday() throws {
-        let (adapter, engine, _) = try adopted(policy: .standard)
+        let rig = try adopt(.standard)
+        defer { rig.adapter.stop() }
+        let engine = rig.engine
         #expect(!engine.backgroundPlaybackEnabled)
         #expect(engine.backgroundTeardownGraceSeconds == 0)
         #expect(!engine.rendererAudioSessionActivationEnabled)
@@ -37,11 +50,14 @@ struct AetherPlaybackEngineSeamTests {
         #expect(!engine.ownsVideoNowPlayingCommands)
         #expect(!engine.ownsSoftwareNowPlaying)
         #expect(engine.nowPlayingCommandInterceptor == nil)
-        #expect(adapter.loadOptions() == PlaybackLoadOptions.live(role: .primary, autoplay: true))
+        #expect(rig.adapter.loadOptions() == PlaybackLoadOptions.live(role: .primary, autoplay: true))
+        #expect(!rig.adapter.observesMediaForTesting)
     }
 
     @Test func pictureInPictureConfigureOwnsNowPlaying() throws {
-        let (adapter, engine, _) = try adopted(policy: .pictureInPicture)
+        let rig = try adopt(.pictureInPicture)
+        defer { rig.adapter.stop() }
+        let engine = rig.engine
         #expect(engine.backgroundPlaybackEnabled)
         #expect(engine.backgroundTeardownGraceSeconds == 15)
         #expect(!engine.rendererAudioSessionActivationEnabled)
@@ -51,20 +67,22 @@ struct AetherPlaybackEngineSeamTests {
         #expect(engine.ownsVideoNowPlayingCommands)
         #expect(engine.ownsSoftwareNowPlaying)
         #expect(engine.nowPlayingCommandInterceptor != nil)
-        #expect(adapter.loadOptions().prepareNativeSubtitles)
-        #expect(!adapter.loadOptions().eagerNativeSubtitleReaders)
+        #expect(rig.adapter.loadOptions().prepareNativeSubtitles)
+        #expect(!rig.adapter.loadOptions().eagerNativeSubtitleReaders)
+        #expect(rig.adapter.observesMediaForTesting)
     }
 
     @Test func interceptorMapsEveryCommandAndConsumes() throws {
-        let (_, engine, events) = try adopted(policy: .pictureInPicture)
+        let rig = try adopt(.pictureInPicture)
+        defer { rig.adapter.stop() }
         let commands: [NowPlayingRemoteCommand] = [
             .play, .pause, .togglePlayPause, .skip(seconds: 10), .skip(seconds: -10), .changePosition(to: 3),
             .nextTrack, .previousTrack,
         ]
         for command in commands {
-            events.received.removeAll()
-            #expect(engine.nowPlayingCommandInterceptor?(command) == true)
-            guard case .remoteCommand(let mapped)? = events.received.last, events.received.count == 1 else {
+            rig.events.received.removeAll()
+            #expect(rig.engine.nowPlayingCommandInterceptor?(command) == true)
+            guard case .remoteCommand(let mapped)? = rig.events.received.last, rig.events.received.count == 1 else {
                 Issue.record("expected exactly one remoteCommand for \(command)")
                 continue
             }
@@ -73,20 +91,68 @@ struct AetherPlaybackEngineSeamTests {
     }
 
     @Test func systemCaptionRequestIsDroppedUnderStandard() throws {
-        let (_, standardEngine, standardEvents) = try adopted(policy: .standard)
-        standardEngine.systemCaptionRequest.send(SystemCaptionRequest(language: "en"))
-        #expect(!standardEvents.received.contains { if case .systemCaptionRequest = $0 { true } else { false } })
+        let standard = try adopt(.standard)
+        defer { standard.adapter.stop() }
+        standard.engine.systemCaptionRequest.send(SystemCaptionRequest(language: "en"))
+        #expect(!standard.events.received.contains(where: isCaption))
 
-        let (_, pipEngine, pipEvents) = try adopted(policy: .pictureInPicture)
-        pipEngine.systemCaptionRequest.send(SystemCaptionRequest(language: "en"))
-        let captionEvents = pipEvents.received.filter { if case .systemCaptionRequest = $0 { true } else { false } }
-        #expect(captionEvents.count == 1)
-        if case .systemCaptionRequest(let language)? = captionEvents.first { #expect(language == "en") }
+        let pip = try adopt(.pictureInPicture)
+        defer { pip.adapter.stop() }
+        pip.engine.systemCaptionRequest.send(SystemCaptionRequest(language: "en"))
+        #expect(captionEvents(pip.events) == ["en"])
     }
 
     @Test func hostileCaptionLanguageIsSanitized() throws {
-        let (_, engine, events) = try adopted(policy: .pictureInPicture)
-        engine.systemCaptionRequest.send(SystemCaptionRequest(language: "en\nhttp://u:p@h"))
-        if case .systemCaptionRequest(let language)? = events.received.last { #expect(language == nil) }
+        let rig = try adopt(.pictureInPicture)
+        defer { rig.adapter.stop() }
+        rig.engine.systemCaptionRequest.send(SystemCaptionRequest(language: "en\nhttp://u:p@h"))
+        let captions = captionEvents(rig.events)
+        #expect(captions.count == 1)
+        #expect(captions.first ?? "unexpected" == nil)
+    }
+
+    @Test func laterPolicyChangeNeverReachesARunningEngine() throws {
+        // Adopted under .standard, the next-load policy flips to PiP: this engine must still drop captions.
+        let standard = try adopt(.standard)
+        defer { standard.adapter.stop() }
+        standard.adapter.applySessionPolicy(.pictureInPicture, identity: identity)
+        standard.engine.systemCaptionRequest.send(SystemCaptionRequest(language: "en"))
+        #expect(captionEvents(standard.events).isEmpty)
+        standard.adapter.claimNowPlaying()
+        standard.adapter.setNativeSubtitleRendering(true)
+        #expect(!standard.adapter.observesMediaForTesting)
+
+        // Adopted under PiP, the next-load policy drops to .standard: this engine keeps forwarding.
+        let pip = try adopt(.pictureInPicture)
+        defer { pip.adapter.stop() }
+        pip.adapter.applySessionPolicy(.standard, identity: identity)
+        pip.engine.systemCaptionRequest.send(SystemCaptionRequest(language: "es"))
+        #expect(captionEvents(pip.events) == ["es"])
+        #expect(pip.adapter.observesMediaForTesting)
+    }
+
+    @Test func staleExternalPlaybackCallbackIsFencedByBindingGeneration() throws {
+        let rig = try adopt(.pictureInPicture)
+        defer { rig.adapter.stop() }
+        func externals() -> [Bool] {
+            rig.events.received.compactMap { if case .externalVideo(let active) = $0 { active } else { nil } }
+        }
+        // A → nil: A's queued `true` arrives after the nil binding already said false.
+        let a = rig.adapter.bindExternalPlaybackForTesting(AVPlayer())
+        rig.adapter.deliverExternalForTesting(false, generation: a)
+        let toNil = rig.adapter.bindExternalPlaybackForTesting(nil)
+        rig.adapter.deliverExternalForTesting(true, generation: a)
+        #expect(externals().last == false)
+        // A → B: A's late value never overrides B's.
+        let b = rig.adapter.bindExternalPlaybackForTesting(AVPlayer())
+        #expect(b > toNil)
+        rig.adapter.deliverExternalForTesting(true, generation: b)
+        rig.adapter.deliverExternalForTesting(false, generation: a)
+        rig.adapter.deliverExternalForTesting(false, generation: toNil)
+        #expect(externals().last == true)
+        // Equal values are not re-emitted.
+        let before = externals().count
+        rig.adapter.deliverExternalForTesting(true, generation: b)
+        #expect(externals().count == before)
     }
 }
