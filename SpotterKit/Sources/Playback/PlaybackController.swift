@@ -55,6 +55,9 @@ public final class PlaybackController: Identifiable {
     @ObservationIgnored private var attemptReachedPlaying = false
     /// The last `setNativeSubtitleRendering` value sent to the attached engine, nil when none was sent yet.
     @ObservationIgnored private var sentNativeRequest: Bool?
+    /// True once the viewer (or a system caption request) picked a subtitle on the attached engine. Only then does
+    /// the host take over the engine's own wireless caption request; before that it leaves the engine alone.
+    @ObservationIgnored private var hostPickedSubtitle = false
     /// What a PiP controller can be built around right now, read from the attached driver.
     public var pictureSource: PlaybackPictureSource? { observedDriver?.pictureSource }
     /// The policy the next engine is configured with. Set by the owner before `start`; `.standard` is today's behaviour.
@@ -312,6 +315,7 @@ public final class PlaybackController: Identifiable {
         case .subtitle:
             pendingSubtitleTask?.cancel()
             pendingSubtitle = pending
+            hostPickedSubtitle = true
             if selectedSubtitleID != id { selectedSubtitleID = id }
             observedDriver?.selectSubtitleTrack(id: id)
         case .audio:
@@ -422,7 +426,7 @@ public final class PlaybackController: Identifiable {
         if wanted {
             guard sentNativeRequest != true else { return }
         } else {
-            guard sentNativeRequest == true || (offDevice && sentNativeRequest == nil) else { return }
+            guard sentNativeRequest == true || (offDevice && hostPickedSubtitle && sentNativeRequest == nil) else { return }
         }
         sentNativeRequest = wanted
         driver.setNativeSubtitleRendering(wanted)
@@ -611,6 +615,7 @@ public final class PlaybackController: Identifiable {
         isTransportHeld = false
         attemptReachedPlaying = false
         sentNativeRequest = nil
+        hostPickedSubtitle = false
         newDriver.onEvent = { [weak self] attemptID, event in self?.receive(event, attempt: attemptID) }
         newDriver.volume = isMuted ? 0 : volume
         // The policy and identity are recorded before anything can load.

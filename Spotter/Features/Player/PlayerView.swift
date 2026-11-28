@@ -26,6 +26,7 @@ struct PlayerView: View {
             PlaybackSurface(controller: controller)
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
+            PlayerSubtitleOverlay(controller: controller)
             // Status content swallows its own taps (they do nothing); transparent space around it still reaches the video.
             PlayerStatusOverlay(controller: controller)
                 .contentShape(.rect)

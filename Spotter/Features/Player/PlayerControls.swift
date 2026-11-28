@@ -13,6 +13,7 @@ struct PlayerControls: View {
     var pip: PlayerPiPController?
     @Environment(PlaybackCoordinator.self) private var coordinator
     @State private var showsInfo = false
+    @State private var picker: PlayerTrackPickerKind?
 
     var body: some View {
         VStack {
@@ -42,6 +43,18 @@ struct PlayerControls: View {
             }
             Spacer()
             HStack(spacing: 16) {
+                if !controller.subtitleTracks.isEmpty {
+                    PlayerControlButton(title: "Subtitles", systemImage: "captions.bubble") {
+                        onInteract()
+                        picker = .subtitles
+                    }
+                }
+                if !controller.audioTracks.isEmpty {
+                    PlayerControlButton(title: "Audio tracks", systemImage: "waveform") {
+                        onInteract()
+                        picker = .audio
+                    }
+                }
                 PlayerControlButton(
                     title: controller.wantsToPlay ? "Pause" : "Play",
                     systemImage: controller.wantsToPlay ? "pause.fill" : "play.fill",
@@ -64,5 +77,6 @@ struct PlayerControls: View {
         }
         .padding()
         .sheet(isPresented: $showsInfo) { StreamInfoView(candidate: controller.currentCandidate) }
+        .sheet(item: $picker) { PlayerTrackPicker(controller: controller, kind: $0) }
     }
 }
