@@ -17,6 +17,9 @@ struct PlayerAirPlayNotice: View {
                     Button(actionTitle) { controller.showVideoOnReceiver() }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
+                        // A small control still gets a full-size touch target.
+                        .frame(minHeight: 44)
+                        .contentShape(.rect)
                 }
             }
             .padding(.horizontal, 16)

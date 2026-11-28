@@ -17,33 +17,36 @@ struct PlayerControls: View {
     @Environment(PlaybackCoordinator.self) private var coordinator
     @State private var showsInfo = false
     @State private var picker: PlayerTrackPickerKind?
+    @Environment(\.locale) private var locale
 
     var body: some View {
         VStack {
-            HStack(spacing: 12) {
-                PlayerControlButton(title: "Close player", systemImage: "xmark") { onInteract(); onClose() }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 12) {
+                    PlayerControlButton(title: "Close player", systemImage: "xmark") { onInteract(); onClose() }
+                    Spacer()
+                    AirPlayRoutePicker()
+                        .frame(width: 44, height: 44)
+                    if let pip {
+                        let state = PlayerPiPButtonState.make(isPossible: pip.isPossible, isActive: pip.isActive)
+                        PlayerControlButton(title: state.title, systemImage: state.systemImage, value: state.value) {
+                            onInteract()
+                            pip.toggle()
+                        }
+                        .disabled(!state.isEnabled)
+                        .accessibilityIdentifier(state.identifier)
+                    }
+                    PlayerControlButton(title: "Stream information", systemImage: "info.circle") { onInteract(); showsInfo = true }
+                    PlayerControlButton(title: "Add to Multiview", systemImage: "plus.rectangle.on.rectangle") {
+                        onInteract()
+                        onAdd()
+                    }
+                }
+                // On its own line: five 44-point-plus controls leave a title no room beside them at phone width.
                 Text(controller.currentCandidate.channel.name)
                     .font(.headline)
-                    .lineLimit(1)
-                    .layoutPriority(-1)
+                    .lineLimit(2)
                     .foregroundStyle(.white)
-                Spacer()
-                AirPlayRoutePicker()
-                    .frame(width: 44, height: 44)
-                if let pip {
-                    let state = PlayerPiPButtonState.make(isPossible: pip.isPossible, isActive: pip.isActive)
-                    PlayerControlButton(title: state.title, systemImage: state.systemImage, value: state.value) {
-                        onInteract()
-                        pip.toggle()
-                    }
-                    .disabled(!state.isEnabled)
-                    .accessibilityIdentifier(state.identifier)
-                }
-                PlayerControlButton(title: "Stream information", systemImage: "info.circle") { onInteract(); showsInfo = true }
-                PlayerControlButton(title: "Add to Multiview", systemImage: "plus.rectangle.on.rectangle") {
-                    onInteract()
-                    onAdd()
-                }
             }
             .rowVisibility(isShown)
             Spacer()
@@ -51,13 +54,24 @@ struct PlayerControls: View {
             PlayerAirPlayNotice(controller: controller)
             HStack(spacing: 16) {
                 if !controller.subtitleTracks.isEmpty {
-                    PlayerControlButton(title: "Subtitles", systemImage: "captions.bubble") {
+                    PlayerControlButton(
+                        title: "Subtitles", systemImage: "captions.bubble",
+                        value: PlayerTrackPickerRows.selectedTitle(
+                            PlayerTrackPickerRows.subtitles(
+                                controller.subtitleTracks, selected: controller.selectedSubtitleID, locale: locale))
+                    ) {
                         onInteract()
                         picker = .subtitles
                     }
                 }
                 if !controller.audioTracks.isEmpty {
-                    PlayerControlButton(title: "Audio tracks", systemImage: "waveform") {
+                    PlayerControlButton(
+                        title: "Audio tracks", systemImage: "waveform",
+                        value: PlayerTrackPickerRows.selectedTitle(
+                            PlayerTrackPickerRows.audio(
+                                controller.audioTracks, selected: controller.selectedAudioID,
+                                canSelect: controller.canSelectAudio, locale: locale))
+                    ) {
                         onInteract()
                         picker = .audio
                     }

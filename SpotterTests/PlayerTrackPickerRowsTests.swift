@@ -50,4 +50,13 @@ import Testing
             #expect(!row.title.contains("://") && !row.title.contains("@") && !row.title.contains("Bearer"))
         }
     }
+
+    @Test func selectedTitleNamesThePickForTheButtonValue() {
+        let subs = PlayerTrackPickerRows.subtitles([track(3, "eng"), track(4, "fra")], selected: 4, locale: en)
+        #expect(PlayerTrackPickerRows.selectedTitle(subs) == "French")
+        #expect(PlayerTrackPickerRows.selectedTitle(PlayerTrackPickerRows.subtitles([track(3, "eng")], selected: nil, locale: en)) == "Off")
+        let audio = PlayerTrackPickerRows.audio([track(1, "eng", codec: "eac3", channels: 6), track(2, nil, codec: "ac3", channels: 2)], selected: 2, canSelect: true, locale: en)
+        #expect(PlayerTrackPickerRows.selectedTitle(audio) == "Stereo · ac3")
+        #expect(PlayerTrackPickerRows.selectedTitle([]) == nil)
+    }
 }

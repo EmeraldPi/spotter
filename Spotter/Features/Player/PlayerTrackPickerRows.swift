@@ -6,6 +6,9 @@ import Playback
 enum PlayerTrackPickerRows {
     static let readOnlyAudioFooter = "This stream's player chooses the audio track."
 
+    /// The selected row's title: the value a track button announces. nil when no row is selected.
+    static func selectedTitle(_ rows: [PlayerTrackPickerRow]) -> String? { rows.first(where: \.isSelected)?.title }
+
     /// Subtitle rows start with Off.
     static func subtitles(_ tracks: [PlaybackTrack], selected: Int?, locale: Locale) -> [PlayerTrackPickerRow] {
         let off = PlayerTrackPickerRow(id: nil, title: "Off", isSelected: selected == nil, isEnabled: true)
