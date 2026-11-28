@@ -208,6 +208,7 @@
 			membershipExceptions = (
 				FakePlaybackEngine.swift,
 				FakePlaybackRuntime.swift,
+				ManualPlaybackClock.swift,
 				PlaybackAppFixtures.swift,
 				PrivacyManifestTests.swift,
 			);

@@ -43,14 +43,18 @@ final class PlaybackEnv {
     let hub = FakeEngineHub()
     let coordinator: PlaybackCoordinator
 
-    init(requiresValidation: Bool = false) {
+    init(
+        requiresValidation: Bool = false, singlePolicy: PlaybackSessionPolicy = .standard,
+        clock: ManualPlaybackClock? = nil
+    ) {
         let hub = hub
+        let timing = clock?.timing ?? .live
         let factory: @MainActor (PlaybackRequest) -> PlaybackController = {
-            PlaybackController(request: $0, engineFactory: hub.make)
+            PlaybackController(request: $0, engineFactory: hub.make, timing: timing)
         }
         coordinator = PlaybackCoordinator(
             runtime: runtime, multiview: MultiviewSession(controllerFactory: factory), controllerFactory: factory,
-            requiresValidation: requiresValidation)
+            requiresValidation: requiresValidation, singlePolicy: singlePolicy)
         runtime.trace = { hub.record($0) }
     }
 

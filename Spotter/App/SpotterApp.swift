@@ -34,7 +34,7 @@ struct SpotterApp: App {
         #endif
         isDemo = false
         _playbackCoordinator = State(initialValue: DemoContentArgument.isUnitTestHost
-            ? previewCoordinator() : PlaybackCoordinator(runtime: PlaybackRuntime.live()))
+            ? previewCoordinator() : PlaybackCoordinator(runtime: PlaybackRuntime.live(), singlePolicy: .pictureInPicture))
         // One preferences store serves the views and the source store's live refresh-interval reads.
         let preferences = PreferencesStore()
         _scheduleStore = State(initialValue: ScheduleStore())
@@ -94,6 +94,6 @@ private func previewCoordinator() -> PlaybackCoordinator {
     #if DEBUG
     PlaybackCoordinator.preview()
     #else
-    PlaybackCoordinator(runtime: PlaybackRuntime.live())
+    PlaybackCoordinator(runtime: PlaybackRuntime.live(), singlePolicy: .pictureInPicture)
     #endif
 }

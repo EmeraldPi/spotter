@@ -59,8 +59,9 @@ public final class PlaybackController: Identifiable {
     @ObservationIgnored public private(set) var isAwaitingExplicitPlay = false
     /// Counts owner suspensions so a release can tell that its source-loss callback suspended the controller.
     @ObservationIgnored private var suspensionCount = 0
-    /// True only while `installEngine` releases the previous engine: the replacement is already on its way.
-    @ObservationIgnored private var isInstalling = false
+    /// True while the source-loss callback runs inside `releaseEngine()`. The owner's reaction must not load
+    /// anything on this controller: a stop, a suspend or a replacement is already in progress.
+    @ObservationIgnored private var isReportingLoss = false
 
     public var currentCandidate: PlaybackCandidate { request.queue.current }
     public var hasNextStream: Bool { request.queue.next() != nil }
@@ -276,7 +277,7 @@ public final class PlaybackController: Identifiable {
         let previousRole = activeRole
         activeRole = role
         guard wantsToPlay, !isTerminal, status != .ended, status != .failed, recoveryTask == nil,
-            !isAwaitingExplicitPlay, !isInstalling
+            !isAwaitingExplicitPlay, !isReportingLoss
         else { return }
         if observedDriver != nil && previousRole == role { return }
         beginLoad(role: role)
@@ -346,9 +347,7 @@ public final class PlaybackController: Identifiable {
     private func installEngine(
         role: PlaybackOutputRole, initialStatus: PlaybackStatus
     ) -> (any PlaybackEngineDriving, UUID)? {
-        isInstalling = true
         releaseEngine()
-        isInstalling = false
         // Fence: a context that forbids a replacement engine (the owner may also have suspended this controller
         // from the source-loss callback above) suspends instead of building one.
         guard replacementGate?() ?? true else {
@@ -530,6 +529,9 @@ public final class PlaybackController: Identifiable {
 
     private func reportPictureInPictureSourceLost() {
         isPictureInPictureActive = false
+        let wasReporting = isReportingLoss
+        isReportingLoss = true
+        defer { isReportingLoss = wasReporting }
         onPictureInPictureSourceLost?()
     }
 

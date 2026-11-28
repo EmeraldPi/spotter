@@ -88,6 +88,11 @@ final class PlaybackCoordinator {
     /// (e.g. non-complete) snapshot cannot erase the evidence before the waiter runs.
     @ObservationIgnored private var rejectedTransfers: Set<UUID> = []
     @ObservationIgnored private let requiresValidation: Bool
+    /// What the full-screen single player is configured with. Only the iOS app passes `.pictureInPicture`.
+    @ObservationIgnored private let singlePolicy: PlaybackSessionPolicy
+    /// The `keepsScreenAwake` half of the demand last handed to the runtime, so a foreground/background change
+    /// re-issues it while audio stays on.
+    @ObservationIgnored private var issuedKeepsScreenAwake: Bool?
     @ObservationIgnored private var validationWaiters: [CheckedContinuation<Void, Never>] = []
     /// A persistent audio failure rests here until a new trigger; no automatic re-attempt.
     @ObservationIgnored private var audioFailed = false
@@ -99,9 +104,11 @@ final class PlaybackCoordinator {
         controllerFactory: @escaping @MainActor (PlaybackRequest) -> PlaybackController = {
             PlaybackController(request: $0)
         },
-        requiresValidation: Bool = true
+        requiresValidation: Bool = true,
+        singlePolicy: PlaybackSessionPolicy = .standard
     ) {
         self.requiresValidation = requiresValidation
+        self.singlePolicy = singlePolicy
         self.runtime = runtime
         self.multiview = multiview
         self.controllerFactory = controllerFactory
@@ -136,8 +143,11 @@ final class PlaybackCoordinator {
         // `.inactive` alone (Control Center, banners) never churns playback.
         if phase == .background { backgrounded = true }
         if phase == .active {
+            let wasBackgrounded = backgrounded
             backgrounded = false
             if interruption == .awaitingActive { interruption = .none }
+            // A video item the background policy released is never reloaded silently: it shows Play.
+            if wasBackgrounded { _ = singlePlayer?.restoreAfterBackgroundIfNeeded() }
         }
         syncEngines()
     }
@@ -148,6 +158,29 @@ final class PlaybackCoordinator {
     }
 
     private var isForegroundEligible: Bool { !backgrounded && interruption == .none }
+
+    /// The single player may keep its engine and audio in the background only while its Picture in Picture window
+    /// is on screen. Multiview, transfers and reservations always use `isForegroundEligible`.
+    private var singleEligible: Bool {
+        isForegroundEligible
+            || (backgrounded && interruption == .none && singlePlayer?.isPictureInPictureActive == true)
+    }
+
+    /// User-driven Picture in Picture state from the system callbacks. A stale controller ID is ignored.
+    func setPictureInPictureActive(singleID: UUID, active: Bool) {
+        guard let single = singlePlayer, single.id == singleID else { return }
+        single.setPictureInPictureActive(active)
+        syncEngines()
+    }
+
+    /// The picture source behind an active Picture in Picture window is gone (its engine was released). Decided
+    /// synchronously, before the controller's next await: a backgrounded single without Picture in Picture is
+    /// ineligible, so it is suspended before any recovery can build a replacement engine.
+    private func pictureInPictureSourceLost(of controller: PlaybackController) {
+        guard singlePlayer === controller else { return }
+        if !singleEligible { controller.suspend() }
+        syncEngines()
+    }
 
     private func handle(_ event: PlaybackRuntimeEvent) {
         switch event {
@@ -176,18 +209,19 @@ final class PlaybackCoordinator {
     // MARK: Engines and demand
 
     private var wantsPlayback: Bool {
-        guard isForegroundEligible else { return false }
         // A reservation drives demand only once its channel is validated: no audio for unvalidated channels.
-        if inFlight.values.contains(where: { !requiresValidation || validated[$0.queue.current.channel.id] != nil }) {
+        if isForegroundEligible,
+            inFlight.values.contains(where: { !requiresValidation || validated[$0.queue.current.channel.id] != nil })
+        {
             return true
         }
-        if let single = singlePlayer { return Self.wants(single) && isValidated(single) }
-        return selectedTab == .multiview && multiview.hasPlayableVisibleTile
+        if let single = singlePlayer { return singleEligible && Self.wants(single) && isValidated(single) }
+        return isForegroundEligible && selectedTab == .multiview && multiview.hasPlayableVisibleTile
     }
 
     private static func wants(_ controller: PlaybackController) -> Bool {
         controller.wantsToPlay && !controller.isTerminal && controller.status != .failed && controller.status != .ended
-            && controller.canStartCurrentCandidate
+            && controller.canStartCurrentCandidate && !controller.isAwaitingExplicitPlay
     }
 
     private func isValidated(_ controller: PlaybackController) -> Bool {
@@ -209,7 +243,7 @@ final class PlaybackCoordinator {
             multiview.setVisibleLimit(visibleLimit)
             multiview.setActive(multiviewContext && (audioReady || !wants))
             if let single = singlePlayer {
-                if !isForegroundEligible {
+                if !singleEligible {
                     if single.isLoaded { single.suspend() }
                 } else if audioReady, !single.isLoaded, isValidated(single) {
                     single.resume(role: .primary)
@@ -225,20 +259,32 @@ final class PlaybackCoordinator {
             activationTask = nil
             audioReady = false
             audioFailed = false
+            issuedKeepsScreenAwake = nil
             if demandHeld {
                 demandHeld = false
                 runtime.clearDemand()
             }
             return
         }
+        // Audio stays while the screen may sleep: only the screen-awake half follows the foreground.
+        let keepsScreenAwake = !backgrounded
+        if audioReady, activationTask == nil, demandHeld, issuedKeepsScreenAwake != keepsScreenAwake {
+            issueDemand(keepsScreenAwake: keepsScreenAwake)  // same generation: a newer clear still cancels it
+            return
+        }
         guard !audioReady, activationTask == nil, !audioFailed else { return }
         demandHeld = true
+        issueDemand(keepsScreenAwake: keepsScreenAwake)
+    }
+
+    private func issueDemand(keepsScreenAwake: Bool) {
+        issuedKeepsScreenAwake = keepsScreenAwake
         let mine = generation
         activationTask = Task { [weak self] in
             var outcome: Bool?
             do {
                 guard let runtime = self?.runtime else { return }
-                try await runtime.setDemand(keepsScreenAwake: true, needsAudio: true)
+                try await runtime.setDemand(keepsScreenAwake: keepsScreenAwake, needsAudio: true)
                 outcome = true
             } catch is CancellationError {
                 outcome = nil
@@ -286,9 +332,17 @@ final class PlaybackCoordinator {
         problem = nil
         if let old = singlePlayer {
             old.onAvailabilityChange = nil
+            old.onPictureInPictureSourceLost = nil
             old.stop()
         }
         let controller = controllerFactory(request)
+        controller.sessionPolicy = singlePolicy
+        controller.onPictureInPictureSourceLost = { [weak self, weak controller] in
+            guard let self, let controller else { return }
+            self.pictureInPictureSourceLost(of: controller)
+        }
+        // Only a foreground single may build a replacement engine (a background recovery must never restart).
+        controller.replacementGate = { [weak self] in self?.isForegroundEligible ?? false }
         controller.onAvailabilityChange = { [weak self] in
             self?.audioFailed = false
             self?.syncEngines()
@@ -303,6 +357,7 @@ final class PlaybackCoordinator {
     func closeSingle(id: UUID) {
         guard let single = singlePlayer, single.id == id else { return }
         single.onAvailabilityChange = nil
+        single.onPictureInPictureSourceLost = nil
         single.stop()
         singlePlayer = nil
         if problem == .sourceUnavailable { problem = nil }
@@ -342,7 +397,7 @@ final class PlaybackCoordinator {
     /// Waits for audio activation (demand is already published), then lets the engine load if the same controller
     /// is still the presented player and still wants to play.
     private func finishUserStart(of single: PlaybackController) async {
-        guard await waitForAudio(), singlePlayer === single, single.wantsToPlay, isForegroundEligible else { return }
+        guard await waitForAudio(), singlePlayer === single, single.wantsToPlay, singleEligible else { return }
         syncEngines()
     }
 
@@ -575,6 +630,7 @@ final class PlaybackCoordinator {
         }
         if let origin {
             origin.onAvailabilityChange = nil
+            origin.onPictureInPictureSourceLost = nil
             origin.stop()
             singlePlayer = nil
         }

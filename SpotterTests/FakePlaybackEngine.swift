@@ -8,8 +8,23 @@ final class FakePlaybackEngine: PlaybackEngineDriving {
     let trace: @MainActor (String) -> Void
     private(set) var loadCount = 0
     private(set) var stopCount = 0
+    private(set) var playCount = 0
+    private(set) var pauseCount = 0
+    private(set) var claimCount = 0
     private(set) var lastRole: PlaybackOutputRole?
     private(set) var loadedChannel: String?
+    private(set) var lastAttemptID: UUID?
+    /// "policy=standard|pictureInPicture" per `applySessionPolicy`.
+    private(set) var policies: [String] = []
+    /// "pip=true|false" per `setPictureInPictureActive`.
+    private(set) var pipLog: [String] = []
+    /// Everything the player-essentials seam received, in order ("policy=…", "pip=…", "claim", "subtitle=…",
+    /// "nativeRendering=…"), so a test can prove a tile engine never saw any of it.
+    private(set) var seamCalls: [String] = []
+    /// Whether `retryLiveSourceRecovery()` reports the request as accepted.
+    var retryAccepts = false
+    /// Scripts the engine's report that the background policy released the video item.
+    var needsForegroundVideoRestore = false
     var onEvent: (@MainActor (UUID, PlaybackEngineEvent) -> Void)?
     var volume: Float = 1
 
@@ -22,16 +37,42 @@ final class FakePlaybackEngine: PlaybackEngineDriving {
         try Task.checkCancellation()
         loadCount += 1
         lastRole = role
+        lastAttemptID = attemptID
         loadedChannel = candidate.channel.id.rawValue
         trace("\(name):load=\(role)")
     }
 
-    func retryLiveSourceRecovery() -> Bool { false }
-    func play() {}
-    func pause() {}
+    func retryLiveSourceRecovery() -> Bool { retryAccepts }
+    func play() { playCount += 1 }
+    func pause() { pauseCount += 1 }
     func stop() {
         stopCount += 1
         trace("\(name):stop")
+    }
+
+    func applySessionPolicy(_ policy: PlaybackSessionPolicy, identity: PlaybackNowPlayingIdentity) {
+        let entry = "policy=\(policy == .standard ? "standard" : "pictureInPicture")"
+        policies.append(entry)
+        seamCalls.append(entry)
+    }
+
+    func setPictureInPictureActive(_ active: Bool) {
+        pipLog.append("pip=\(active)")
+        seamCalls.append("pip=\(active)")
+    }
+
+    func claimNowPlaying() {
+        claimCount += 1
+        seamCalls.append("claim")
+    }
+
+    func selectSubtitleTrack(id: Int?) { seamCalls.append("subtitle=\(id.map(String.init) ?? "off")") }
+    func setNativeSubtitleRendering(_ enabled: Bool) { seamCalls.append("nativeRendering=\(enabled)") }
+
+    /// Emits an event the way the adapter would, tagged with the attempt that is current.
+    func emit(_ event: PlaybackEngineEvent) {
+        guard let lastAttemptID else { return }
+        onEvent?(lastAttemptID, event)
     }
 }
 

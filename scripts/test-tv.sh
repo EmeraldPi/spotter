@@ -141,6 +141,7 @@ TV_UNIT_REQUIRED=(
   "TVLicenseParagraphsTests/splitRoundTripsEveryBundledLicense(_:)=9"
   "TVRowEndFixtureTests/featuredRowOrderIsStable()=1"
   "TVRowEndFixtureTests/firstLeagueRowOrderIsStable()=1"
+  "TVPlaybackPolicyTests/tvSingleUsesStandardPolicyAndTodaysCalls()=1"
 )
 TV_UI_REQUIRED=(
   "TVShellUITests/testRemoteMovesFocusAcrossTabs()=1"
