@@ -61,10 +61,23 @@ public enum PlaybackDisplayText {
     /// "Basic" followed, across spaces, brackets or other punctuation, by a base64 payload that decodes to
     /// `user:password` (a 0x3A byte). A name like "Basic Sports" decodes to no colon and stays a name.
     private static func carriesBasicCredential(_ text: String) -> Bool {
-        // Base64 is case-sensitive, so tokens keep their case; only the scheme word is compared folded.
-        let tokens = text.split { !($0.isLetter || $0.isNumber || "+=_-".contains($0)) }.map(String.init)
-        for (index, token) in tokens.enumerated() where token.lowercased() == "basic" && index + 1 < tokens.count {
-            var payload = tokens[index + 1].replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        let payloadChars: (Character) -> Bool = { $0.isLetter || $0.isNumber || "+=_-".contains($0) }
+        var searchStart = text.startIndex
+        // The scheme word is found at word boundaries on its own, independent of the payload alphabet, so
+        // punctuation around it ("[-Basic dTpw]") cannot hide it.
+        while let range = text.range(of: "basic", options: .caseInsensitive, range: searchStart..<text.endIndex) {
+            searchStart = range.upperBound
+            let leftOK = range.lowerBound == text.startIndex
+                || !(text[text.index(before: range.lowerBound)].isLetter
+                    || text[text.index(before: range.lowerBound)].isNumber)
+            let rightOK = range.upperBound == text.endIndex
+                || !(text[range.upperBound].isLetter || text[range.upperBound].isNumber)
+            guard leftOK, rightOK else { continue }
+            // The payload is the next run of base64 characters after any separators. Base64 is case-sensitive.
+            let rest = text[range.upperBound...].drop { !($0.isLetter || $0.isNumber) }
+            let token = String(rest.prefix(while: payloadChars))
+            guard !token.isEmpty else { continue }
+            var payload = token.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
             while payload.count % 4 != 0 { payload += "=" }
             if let data = Data(base64Encoded: payload), data.contains(0x3A) { return true }
         }
@@ -91,7 +104,11 @@ public enum PlaybackDisplayText {
                 pieces.append(contentsOf: collectSecrets(in: nested, depth: depth + 1))
             }
         }
-        let segments = url.path(percentEncoded: false).split(separator: "/").map(String.init)
+        // Split the ENCODED path first, then decode each segment, so a `%2F` inside a username cannot shift the
+        // password out of its slot.
+        let segments = url.path(percentEncoded: true).split(separator: "/").map {
+            String($0).removingPercentEncoding ?? String($0)
+        }
         // Xtream slots (`/live|movie|series/<user>/<password>/<id>`) are credentials at ANY length.
         for (index, segment) in segments.enumerated()
         where ["live", "movie", "series"].contains(segment.lowercased()) && index + 2 < segments.count {

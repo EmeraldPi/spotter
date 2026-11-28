@@ -7,7 +7,7 @@ struct PlaybackDisplayTextTests {
     @Test(arguments: [
         "Lakers @ Celtics", "http://u:p@h/live/1.ts", "ESPN?token=1", "rtmp://x", "www.x.tv", "a\u{0}b",
         String(repeating: "a", count: 121), "Bearer abc123", "ESPN Bearer", "Authorization Basic dXNlcjpwYXNz",
-        "/live/user/pass/1.ts", "live/user/pass", "Password hunter2", "api_key abc", "Basic dXNlcjpwYXNz", "Basic dTpw", "[Basic dTpw]", "(basic dXNlcjpwYXNz)", "ESPN - Basic dXNlcjpwYXNz",
+        "/live/user/pass/1.ts", "live/user/pass", "Password hunter2", "api_key abc", "Basic dXNlcjpwYXNz", "Basic dTpw", "[Basic dTpw]", "[-Basic dTpw]", "-Basic dTpw", "~~Basic-dTpw", "***basic: dXNlcjpwYXNz", "(basic dXNlcjpwYXNz)", "ESPN - Basic dXNlcjpwYXNz",
         "ESPN basic dXNlcjpwYXNzd29yZA",
     ])
     func unsafeNamesAreRejected(raw: String) {
@@ -157,6 +157,8 @@ struct PlaybackDisplayTextTests {
         ("/live/abcd/cd/7.ts", "cd"), ("/live/abcd/cd/7.ts", "ESPN CD"), ("/live/abcd/cd/7.ts", "abcd"),
         ("/live/abcd/a-/7.ts", "a-"), ("/live/abcd/a-/7.ts", "ESPN a- HD"), ("/live/abcd/a-/7.ts", "A-Team"),
         ("/movie/wxyz/q_/9.mkv", "q_"),
+        // A username containing an encoded slash must not shift the password out of its slot.
+        ("/live/ab%2Fcd/zq/7.ts", "zq"), ("/live/ab%2Fcd/zq/7.ts", "ESPN ZQ HD"), ("/live/ab%2Fcd/zq/7.ts", "ab/cd"),
     ])
     func xtreamPathCredentialsOfAnyLengthNeverReachTitleOrSubtitle(path: String, leak: String) {
         let channelOnly = PlaybackNowPlayingIdentity.make(for: xtreamRequest(path: path, channelName: leak, gameName: nil))
