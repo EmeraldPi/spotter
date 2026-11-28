@@ -53,6 +53,10 @@ public final class PlaybackController: Identifiable {
     @ObservationIgnored private var engineAudioSelection: Int?
     /// True once this attempt's engine reached `.playing`: an empty track list is then a real "no tracks".
     @ObservationIgnored private var attemptReachedPlaying = false
+    /// Whether the remembered pick of each kind was already resolved against THIS attempt's list. The memory itself
+    /// outlives the attempt; this only avoids re-resolving. Reset with every engine.
+    @ObservationIgnored private var resolvedSubtitleThisAttempt = false
+    @ObservationIgnored private var resolvedAudioThisAttempt = false
     /// The last `setNativeSubtitleRendering` value sent to the attached engine, nil when none was sent yet.
     @ObservationIgnored private var sentNativeRequest: Bool?
     /// True once the viewer (or a system caption request) picked a subtitle on the attached engine. Only then does
@@ -290,7 +294,6 @@ public final class PlaybackController: Identifiable {
         let track = id.flatMap { id in subtitleTracks.first { $0.id == id } }
         guard id == nil || track != nil else { return }
         guard id != selectedSubtitleID || pendingSubtitle != nil else { return }
-        trackMemory.supersede(kind: .subtitle)
         trackMemory.remember(
             track.map { .track(id: $0.id, language: $0.language, codec: $0.codec, channels: $0.channels) } ?? .off,
             kind: .subtitle, candidate: currentCandidate.id)
@@ -301,7 +304,6 @@ public final class PlaybackController: Identifiable {
     public func selectAudio(id: Int) {
         guard observedDriver != nil, canSelectAudio, let track = audioTracks.first(where: { $0.id == id }) else { return }
         guard id != selectedAudioID || pendingAudio != nil else { return }
-        trackMemory.supersede(kind: .audio)
         trackMemory.remember(
             .track(id: track.id, language: track.language, codec: track.codec, channels: track.channels),
             kind: .audio, candidate: currentCandidate.id)
@@ -397,10 +399,12 @@ public final class PlaybackController: Identifiable {
     /// Puts a remembered pick back on a fresh engine once its list is authoritative. Idempotent: nothing is sent
     /// when the pick is already selected or already pending.
     private func resolveMemory(_ kind: PlaybackTrackKind) {
+        if kind == .audio ? resolvedAudioThisAttempt : resolvedSubtitleThisAttempt { return }
         let tracks = kind == .audio ? audioTracks : subtitleTracks
         let result = trackMemory.resolve(
             kind: kind, tracks: tracks, authoritative: attemptReachedPlaying, candidate: currentCandidate.id)
         guard case .applied(let target) = result.resolution else { return }
+        if kind == .audio { resolvedAudioThisAttempt = true } else { resolvedSubtitleThisAttempt = true }
         let pending = kind == .audio ? pendingAudio : pendingSubtitle
         let current = kind == .audio ? selectedAudioID : selectedSubtitleID
         if let pending { guard pending.id != target else { return } } else { guard current != target else { return } }
@@ -614,6 +618,8 @@ public final class PlaybackController: Identifiable {
         reconciler.reset()
         isTransportHeld = false
         attemptReachedPlaying = false
+        resolvedSubtitleThisAttempt = false
+        resolvedAudioThisAttempt = false
         sentNativeRequest = nil
         hostPickedSubtitle = false
         newDriver.onEvent = { [weak self] attemptID, event in self?.receive(event, attempt: attemptID) }

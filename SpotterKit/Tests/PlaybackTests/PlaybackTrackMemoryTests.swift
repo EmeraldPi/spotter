@@ -61,9 +61,8 @@ struct PlaybackTrackMemoryTests {
 
     @Test func newPickSupersedesUnresolvedMemory() {
         var memory = PlaybackTrackMemory()
-        memory.remember(.track(id: 3, language: "eng", codec: nil, channels: 0), kind: .subtitle, candidate: channel)
-        #expect(memory.supersede(kind: .subtitle) == .superseded)
-        #expect(memory.supersede(kind: .subtitle) == nil)
+        #expect(memory.remember(.track(id: 3, language: "eng", codec: nil, channels: 0), kind: .subtitle, candidate: channel) == nil)
+        #expect(memory.remember(.track(id: 4, language: "fra", codec: nil, channels: 0), kind: .subtitle, candidate: channel) == .superseded)
         #expect(memory.resolve(kind: .subtitle, tracks: [track(3, "eng")], authoritative: true, candidate: channel).apply == nil)
     }
 
@@ -79,5 +78,15 @@ struct PlaybackTrackMemoryTests {
         memory.remember(.track(id: 3, language: "eng", codec: nil, channels: 0), kind: .subtitle, candidate: channel)
         let result = memory.resolve(kind: .subtitle, tracks: [track(3, "eng")], authoritative: true, candidate: other)
         #expect(result.apply == nil)
+    }
+
+    @Test func applyingTwiceForTheSameCandidateStillApplies() {
+        var memory = PlaybackTrackMemory()
+        memory.remember(.track(id: 3, language: "eng", codec: nil, channels: 0), kind: .subtitle, candidate: channel)
+        let list = [track(3, "eng")]
+        #expect(memory.resolve(kind: .subtitle, tracks: list, authoritative: true, candidate: channel).resolution == .applied(3))
+        #expect(memory.resolve(kind: .subtitle, tracks: list, authoritative: true, candidate: channel).resolution == .applied(3))
+        _ = memory.resolve(kind: .subtitle, tracks: [track(3, "fra")], authoritative: true, candidate: channel)
+        #expect(memory.resolve(kind: .subtitle, tracks: list, authoritative: true, candidate: channel).apply == nil)  // rejection cleared it
     }
 }

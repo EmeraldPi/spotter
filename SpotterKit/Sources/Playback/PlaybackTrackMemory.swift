@@ -32,20 +32,17 @@ public struct PlaybackTrackMemory: Sendable {
         if kind == .audio { audio = entry } else { subtitle = entry }
     }
 
-    /// A new pick replaces any unresolved one for that kind.
-    public mutating func remember(_ choice: Choice, kind: PlaybackTrackKind, candidate: ChannelID) {
-        set(Entry(choice: choice, candidate: candidate), kind)
-    }
-
-    /// Resolves an unresolved memory as superseded. Nil when there was none.
+    /// A new pick replaces any earlier memory for that kind. Returns `.superseded` when something was replaced,
+    /// nil when there was nothing.
     @discardableResult
-    public mutating func supersede(kind: PlaybackTrackKind) -> Resolution? {
-        guard entry(kind) != nil else { return nil }
-        set(nil, kind)
-        return .superseded
+    public mutating func remember(_ choice: Choice, kind: PlaybackTrackKind, candidate: ChannelID) -> Resolution? {
+        let replaced = entry(kind) != nil
+        set(Entry(choice: choice, candidate: candidate), kind)
+        return replaced ? .superseded : nil
     }
 
-    public mutating func candidateChanged(to candidate: ChannelID) {
+    /// The viewer moved to another candidate: nothing remembered belongs to it.
+    public mutating func candidateChanged(to _: ChannelID) {
         subtitle = nil
         audio = nil
     }
@@ -53,6 +50,7 @@ public struct PlaybackTrackMemory: Sendable {
     public mutating func resolve(
         kind: PlaybackTrackKind, tracks: [PlaybackTrack], authoritative: Bool, candidate: ChannelID
     ) -> (resolution: Resolution, apply: Choice?) {
+        // No memory means it was replaced or cleared (new pick, rejection, candidate change): nothing to restore.
         guard let entry = entry(kind) else { return (.superseded, nil) }
         guard entry.candidate == candidate else {
             set(nil, kind)
@@ -61,15 +59,18 @@ public struct PlaybackTrackMemory: Sendable {
         guard authoritative || !tracks.isEmpty else { return (.waiting, nil) }
         switch entry.choice {
         case .off:
-            set(nil, kind)
             return (.applied(nil), .off)
         case .track(let id, let language, let codec, let channels):
             let match = tracks.first { track in
                 track.id == id && track.language == language
                     && (kind == .subtitle || (track.channels == channels && track.codec == codec))
             }
-            set(nil, kind)
-            guard let match else { return (.rejected, nil) }
+            // The choice stays after a match, so every later reload of this candidate restores it again; only a
+            // rejection, a new pick or a candidate change clears it.
+            guard let match else {
+                set(nil, kind)
+                return (.rejected, nil)
+            }
             return (.applied(match.id), entry.choice)
         }
     }

@@ -182,6 +182,7 @@ struct PlaybackControllerTrackSelectionTests {
         engine1.emit(.status(.playing))
         engine1.emit(.subtitleTracks([sub(3, "eng"), sub(4, "fra")], selectedID: nil))
         rig.controller.selectSubtitle(id: 3)
+        engine1.emit(.subtitleTracks([sub(3, "eng"), sub(4, "fra")], selectedID: 3))  // acknowledged
         await recover(rig)
         #expect(rig.factory.engines.count == 2)
         let engine2 = rig.factory.engines[1]
@@ -194,11 +195,34 @@ struct PlaybackControllerTrackSelectionTests {
         #expect(rig.controller.selectedSubtitleID == 3)
     }
 
+    @Test func secondRecoveryStillReappliesPick() async {
+        let (rig, engine1) = await started()
+        engine1.emit(.status(.playing))
+        engine1.emit(.subtitleTracks([sub(3, "eng")], selectedID: nil))
+        rig.controller.selectSubtitle(id: 3)
+        engine1.emit(.subtitleTracks([sub(3, "eng")], selectedID: 3))
+        await recover(rig)
+        let engine2 = rig.factory.engines[1]
+        engine2.emit(.subtitleTracks([sub(3, "eng")], selectedID: nil))
+        engine2.emit(.subtitleTracks([sub(3, "eng")], selectedID: 3))  // restored and acknowledged
+        #expect(count("subtitle=3", engine2) == 1)
+        engine2.emit(.status(.playing))
+        await settle()  // the first recovery completes
+        engine2.emit(.liveSourceReset)
+        await rig.clock.advance(by: 2)  // the second attempt's delay
+        #expect(rig.factory.engines.count == 3)
+        let engine3 = rig.factory.engines[2]
+        engine3.emit(.subtitleTracks([sub(3, "eng")], selectedID: nil))
+        engine3.emit(.subtitleTracks([sub(3, "eng")], selectedID: nil))
+        #expect(count("subtitle=3", engine3) == 1)
+    }
+
     @Test func recoveryReloadRejectsMismatch() async {
         let (rig, engine1) = await started()
         engine1.emit(.status(.playing))
         engine1.emit(.subtitleTracks([sub(3, "eng")], selectedID: nil))
         rig.controller.selectSubtitle(id: 3)
+        engine1.emit(.subtitleTracks([sub(3, "eng")], selectedID: 3))
         await recover(rig)
         let engine2 = rig.factory.engines[1]
         engine2.emit(.subtitleTracks([sub(5, "fra")], selectedID: nil))
@@ -212,6 +236,7 @@ struct PlaybackControllerTrackSelectionTests {
         let untagged = aud(2, nil, channels: 2, codec: "ac3")
         engine1.emit(.audioTracks([aud(1, "eng", channels: 6, codec: "eac3"), untagged], selectedID: 1))
         rig.controller.selectAudio(id: 2)
+        engine1.emit(.audioTracks([aud(1, "eng", channels: 6, codec: "eac3"), untagged], selectedID: 2))
         await recover(rig)
         let engine2 = rig.factory.engines[1]
         engine2.emit(.audioTracks([aud(1, "eng", channels: 6, codec: "eac3"), untagged], selectedID: 1))
@@ -224,6 +249,7 @@ struct PlaybackControllerTrackSelectionTests {
         engine1.emit(.status(.playing))
         engine1.emit(.subtitleTracks([sub(3, "eng")], selectedID: nil))
         rig.controller.selectSubtitle(id: 3)
+        engine1.emit(.subtitleTracks([sub(3, "eng")], selectedID: 3))
         await recover(rig)
         let engine2 = rig.factory.engines[1]
         engine2.emit(.status(.playing))
