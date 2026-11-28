@@ -73,15 +73,24 @@ public enum PlaybackDisplayText {
             let rightOK = range.upperBound == text.endIndex
                 || !(text[range.upperBound].isLetter || text[range.upperBound].isNumber)
             guard leftOK, rightOK else { continue }
-            // The payload is the next run of base64 characters after any separators. Base64 is case-sensitive.
-            let rest = text[range.upperBound...].drop { !($0.isLetter || $0.isNumber) }
-            let token = String(rest.prefix(while: payloadChars))
-            guard !token.isEmpty else { continue }
-            var payload = token.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-            while payload.count % 4 != 0 { payload += "=" }
-            if let data = Data(base64Encoded: payload), data.contains(0x3A) { return true }
+            // The payload is the next run of base64 characters. Base64 is case-sensitive. The intact run is tried
+            // first (a leading `+` or `-` can belong to the payload); only then are ambiguous leading
+            // separators dropped and the remainder tried again ("Basic-dTpw").
+            let afterScheme = text[range.upperBound...]
+            let intact = String(afterScheme.drop { !payloadChars($0) }.prefix(while: payloadChars))
+            let trimmed = String(afterScheme.drop { !($0.isLetter || $0.isNumber) }.prefix(while: payloadChars))
+            if decodesToCredential(intact) || (trimmed != intact && decodesToCredential(trimmed)) { return true }
         }
         return false
+    }
+
+    /// True when `token` is base64 (url-safe or standard, padding optional) whose bytes contain `:`.
+    private static func decodesToCredential(_ token: String) -> Bool {
+        guard !token.isEmpty else { return false }
+        var payload = token.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        while payload.count % 4 != 0 { payload += "=" }
+        guard let data = Data(base64Encoded: payload) else { return false }
+        return data.contains(0x3A)
     }
 
     /// Credential-shaped pieces of a stream URL. Credential fields (user, password, query values, and any URL

@@ -7,7 +7,7 @@ struct PlaybackDisplayTextTests {
     @Test(arguments: [
         "Lakers @ Celtics", "http://u:p@h/live/1.ts", "ESPN?token=1", "rtmp://x", "www.x.tv", "a\u{0}b",
         String(repeating: "a", count: 121), "Bearer abc123", "ESPN Bearer", "Authorization Basic dXNlcjpwYXNz",
-        "/live/user/pass/1.ts", "live/user/pass", "Password hunter2", "api_key abc", "Basic dXNlcjpwYXNz", "Basic dTpw", "[Basic dTpw]", "[-Basic dTpw]", "-Basic dTpw", "~~Basic-dTpw", "***basic: dXNlcjpwYXNz", "(basic dXNlcjpwYXNz)", "ESPN - Basic dXNlcjpwYXNz",
+        "/live/user/pass/1.ts", "live/user/pass", "Password hunter2", "api_key abc", "Basic dXNlcjpwYXNz", "Basic dTpw", "[Basic dTpw]", "[-Basic dTpw]", "Basic +jpw", "[Basic +jpw]", "Basic-dTpw", "basic -dTpw", "-Basic dTpw", "~~Basic-dTpw", "***basic: dXNlcjpwYXNz", "(basic dXNlcjpwYXNz)", "ESPN - Basic dXNlcjpwYXNz",
         "ESPN basic dXNlcjpwYXNzd29yZA",
     ])
     func unsafeNamesAreRejected(raw: String) {
