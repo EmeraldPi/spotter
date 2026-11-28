@@ -95,9 +95,9 @@ Follow the repo-level Swift/SwiftUI guide (Senior iOS Engineer rules: `@Observab
 |---|---|
 | Coding subagents | `claude-agent/sonnet` (Sonnet 5.5) |
 | Research subagents | `opencode-go/muse-spark-1.3-contributor` |
-| Reviewer subagents | `openai/gpt-6-luna#max` (max reasoning) |
-| Adversarial plan review (every phase plan, before showing it to the owner) | `opencode-go/gemini-4-argon` |
-| Planner subagents (plan drafts, from 2026-11-22) | `openai/gpt-6.2-sol#max` |
+| Implementation reviewers | `openai/gpt-6.2-sol#max` |
+| Plan review (every phase plan, before showing it to the owner) | `openai/gpt-6.2-astra` |
+| Planner subagents (plan drafts) | `claude-agent/opus` |
 
 **Phase 4 owner override:** `opencode-go/deepseek-v4.1-flash#max` is the adversarial plan gate; `docs/superpowers/plans/2026-11-20-phase-4-playback-multiview-REVIEW.md` satisfies that gate (APPROVE WITH CHANGES). Amend the plan per that review/owner decisions, then **wait for owner sign-off on the amended plan before implementation**; do not commission another adversarial review. Coding/implementation-review assignments above are unchanged. Audio switching in Phase 4 is **volume-only with a stable primary** (the earlier "primary follows audible" override was reverted; see Decision log).
 
@@ -105,6 +105,7 @@ Relevant skills for this project: `swiftui-patterns`, `swiftui-liquid-glass`, `s
 
 ## Decision log
 
+- 2026-11-28 — Model defaults (owner-ordered): planner claude-agent/opus, plan review openai/gpt-6.2-astra, implementation reviewer openai/gpt-6.2-sol#max; coders claude-agent/sonnet and research opencode-go/muse-spark-1.3-contributor unchanged.
 - 2026-11-26 — App Store listing: **universal listing confirmed** (owner choice) — one App Store record covering iOS + tvOS, both targets keep bundle `com.emeraldpi.spotter`. `PRIVACY.md` added at repo root as the linkable privacy policy (Data Not Collected; matches `PrivacyInfo.xcprivacy` and the store audit).
 
 - 2026-11-25 — Phase 7 Tasks 17–18 (7E candidate, review pending): the owner Apple TV smoke checklist (`docs/superpowers/verification/2026-11-25-phase-7-owner-smoke.md`, nine rows, result cells blank, non-gating) and the verification record draft (`docs/superpowers/verification/2026-11-25-phase-7-tvos.md`, review section pending) are written; the record separates automated, owner and gap for every claim and lists what is not verified (audible HDMI audio, live recovery, hardware four-up/heat, OS storage purge, VoiceOver speech, Siri Remote feel). No "7E landed" mark: only the orchestrator sets it after the review and the merge into `phase-7-tvos`. If a review fix lands, D6 (spike single surface + three loopback methods, luma gate) and the affected AT runs rerun against the new SHA.
