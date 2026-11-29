@@ -22,6 +22,7 @@ extension PlaybackCoordinator {
         case .connectionLimit: behavior = .fails(.connectionLimit)
         case .tracks: behavior = .withTracks
         case .airplayLocal: behavior = .airPlayLocal
+        case .airplayMovable: behavior = .airPlayMovable
         case .single, .replacement, nil: behavior = .plays
         }
         let factory: @MainActor (PlaybackRequest) -> PlaybackController = {

@@ -33,6 +33,9 @@ public final class PlaybackController: Identifiable {
     public private(set) var videoGravity: PlaybackVideoGravity = .fit
     public private(set) var airPlay: PlaybackAirPlayState = .none
     public private(set) var isExternalVideoActive = false
+    /// True while the automatic move of the picture to the AirPlay receiver was sent to the current engine and the
+    /// engine still reports the picture could move (its internal reload has not dropped the flags yet).
+    public var isReceiverMovePending: Bool { receiverVideoSentToEngine && airPlay.pictureCanMoveToReceiver }
     public private(set) var nativeRenditions: [PlaybackNativeRendition] = []
     public private(set) var nativeDefaultOrdinal: Int?
     public private(set) var isNativeSubtitleReady = false
@@ -96,6 +99,11 @@ public final class PlaybackController: Identifiable {
     @ObservationIgnored private var reconciler = PlaybackTransportReconciler()
     /// The last value the owner reported through `setScreenMirrored(_:)`; a fresh engine starts from it.
     @ObservationIgnored private var isScreenMirrored = false
+    /// A video receiver holds the AirPlay route (the engine said the picture could move, or its own player is on an
+    /// external screen). Only ever set under `.pictureInPicture`; staged and re-applied to every engine installed.
+    @ObservationIgnored private var receiverVideoIntent = false
+    /// The current engine already has `setAirPlayReceiverShowsVideo(true)`; it reloads by itself, so no second call.
+    private var receiverVideoSentToEngine = false
     /// Play intent was recorded while Picture in Picture kept the engine but audio was not active; the driver is
     /// not told to play until `resumeTransport()`.
     @ObservationIgnored private var isTransportHeld = false
@@ -261,8 +269,17 @@ public final class PlaybackController: Identifiable {
     /// Moves the picture to the AirPlay receiver. Only while the engine says the picture can move; the engine
     /// reloads internally, so this is not a Spotter load (gravity and the engine instance are kept).
     public func showVideoOnReceiver() {
-        guard airPlay.pictureCanMoveToReceiver else { return }
-        observedDriver?.setAirPlayReceiverShowsVideo(true)
+        guard sessionPolicy == .pictureInPicture, airPlay.pictureCanMoveToReceiver else { return }
+        receiverVideoIntent = true
+        sendReceiverVideoIfNeeded()
+    }
+
+    /// Calls the engine's setter at most once per engine, never under `.standard` (tiles and TV).
+    private func sendReceiverVideoIfNeeded() {
+        guard sessionPolicy == .pictureInPicture, receiverVideoIntent, !receiverVideoSentToEngine,
+            let driver = observedDriver else { return }
+        receiverVideoSentToEngine = true
+        driver.setAirPlayReceiverShowsVideo(true)
     }
 
     /// Applies Fit/Fill to the attached engine at once, with no reload. An equal write does nothing.
@@ -653,6 +670,11 @@ public final class PlaybackController: Identifiable {
         newDriver.applySessionPolicy(sessionPolicy, identity: .make(for: request))
         if isPictureInPictureActive { newDriver.setPictureInPictureActive(true) }
         if isScreenMirrored { newDriver.setScreenMirrored(true) }
+        receiverVideoSentToEngine = false
+        if sessionPolicy == .pictureInPicture, receiverVideoIntent {
+            receiverVideoSentToEngine = true
+            newDriver.setAirPlayReceiverShowsVideo(true)
+        }
         // A fresh engine is Fit already; only an undone Fill is told to it (so `.standard` engines see no new call).
         if videoGravity != .fit {
             videoGravity = .fit
@@ -719,8 +741,17 @@ public final class PlaybackController: Identifiable {
             updateNativeRequest()
         case .airPlay(let state):
             if airPlay != state { airPlay = state }
+            // AM2: the picture moves by itself the moment the engine says it can; the engine reloads at the playhead.
+            if state.pictureCanMoveToReceiver, sessionPolicy == .pictureInPicture {
+                receiverVideoIntent = true
+                sendReceiverVideoIfNeeded()
+            }
         case .externalVideo(let active):
             if isExternalVideoActive != active { isExternalVideoActive = active }
+            if active, sessionPolicy == .pictureInPicture {
+                receiverVideoIntent = true
+                sendReceiverVideoIfNeeded()
+            }
             updateNativeRequest()
         case .pictureSourceChanged:
             pictureSourceRevision += 1
@@ -843,6 +874,7 @@ public final class PlaybackController: Identifiable {
         }
         if let old = observedDriver {
             observedDriver = nil
+            receiverVideoSentToEngine = false
             old.onEvent = nil
             old.stop()
         }

@@ -18,7 +18,8 @@ import Playback
     @Test func parsesNewDemoScenarios() {
         #expect(InitialPlaybackArgument.parse([demo, "-SpotterPlaybackDemo", "tracks"]) == .tracks)
         #expect(InitialPlaybackArgument.parse([demo, "-SpotterPlaybackDemo", "airplay-local"]) == .airplayLocal)
-        #expect(PlaybackDemoScenario.allCases.count == 7)
+        #expect(InitialPlaybackArgument.parse([demo, "-SpotterPlaybackDemo", "airplay-movable"]) == .airplayMovable)
+        #expect(PlaybackDemoScenario.allCases.count == 8)
     }
 
     @Test func requiresDemoContent() {

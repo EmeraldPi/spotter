@@ -8,15 +8,18 @@ struct PlayerAirPlayNotice: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        if let notice = AirPlayNoticePresentation.make(controller.airPlay) {
+        if let notice = AirPlayNoticePresentation.make(controller.airPlay, movePending: controller.isReceiverMovePending) {
             // Beside each other normally; stacked at accessibility sizes, where a side-by-side button breaks words.
             let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
             layout {
-                Text(notice.message)
-                    .font(.footnote)
-                    .foregroundStyle(.white)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .multilineTextAlignment(typeSize.isAccessibilitySize ? .center : .leading)
+                VStack(alignment: typeSize.isAccessibilitySize ? .center : .leading, spacing: 2) {
+                    Text(notice.message)
+                    if let hint = notice.hint { Text(hint).foregroundStyle(.white.opacity(0.8)) }
+                }
+                .font(.footnote)
+                .foregroundStyle(.white)
+                .fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(typeSize.isAccessibilitySize ? .center : .leading)
                 if let actionTitle = notice.actionTitle {
                     Button(actionTitle) { controller.showVideoOnReceiver() }
                         .buttonStyle(.bordered)
@@ -31,7 +34,7 @@ struct PlayerAirPlayNotice: View {
             .background(.black.opacity(0.7), in: .rect(cornerRadius: 28))
             .padding(.horizontal)
             .accessibilityElement(children: .contain)
-            .onAppear { AccessibilityNotification.Announcement(notice.message).post() }
+            .onAppear { AccessibilityNotification.Announcement([notice.message, notice.hint].compactMap { $0 }.joined(separator: " ")).post() }
             .onChange(of: notice.message) { AccessibilityNotification.Announcement(notice.message).post() }
         }
     }

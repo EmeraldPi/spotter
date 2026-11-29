@@ -18,6 +18,23 @@ import Testing
         #expect(notice?.message.isEmpty == false)
     }
 
+    @Test func cannotMoveSaysSoundOnlyAndOffersMirroringFallback() {
+        let notice = AirPlayNoticePresentation.make(
+            PlaybackAirPlayState(pictureStaysLocal: true, pictureCanMoveToReceiver: false), movePending: false)
+        #expect(notice?.message == "This stream's video can't play on AirPlay. Sound only.")
+        #expect(notice?.hint == "Use Screen Mirroring in Control Center.")
+        #expect(notice?.actionTitle == nil)
+    }
+
+    @Test func pendingAutomaticMoveHidesTheButton() {
+        let movable = PlaybackAirPlayState(pictureStaysLocal: true, pictureCanMoveToReceiver: true)
+        let pending = AirPlayNoticePresentation.make(movable, movePending: true)
+        #expect(pending != nil)
+        #expect(pending?.actionTitle == nil)
+        #expect(pending?.hint == nil)
+        #expect(AirPlayNoticePresentation.make(movable, movePending: false)?.actionTitle == "Show on AirPlay")
+    }
+
     @Test func noticeWithShowOnTVWhileMovable() {
         let notice = AirPlayNoticePresentation.make(
             PlaybackAirPlayState(pictureStaysLocal: true, pictureCanMoveToReceiver: true))

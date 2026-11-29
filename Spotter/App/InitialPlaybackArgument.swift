@@ -1,6 +1,6 @@
 import Foundation
 
-/// DEBUG-only: `-SpotterPlaybackDemo <single|reconnecting|error|connection-limit|replacement|tracks|airplay-local>`, together with
+/// DEBUG-only: `-SpotterPlaybackDemo <single|reconnecting|error|connection-limit|replacement|tracks|airplay-local|airplay-movable>`, together with
 /// `-SpotterDemoContent`, opens the full-screen player on fake media. Release builds always yield nil.
 enum InitialPlaybackArgument {
     static var value: PlaybackDemoScenario? { parse(ProcessInfo.processInfo.arguments) }
