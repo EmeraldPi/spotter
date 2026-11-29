@@ -50,8 +50,17 @@ import Testing
                     == DateComponents(day: components.day, hour: 21, minute: 0),
                 "\(calendar.timeZone.identifier)")
         }
+        // Featured = live + starting soon (30 min either side of kickoff) + today's favorites. The demo's scheduled games
+        // run from 14:00 (offsets are absolute hours from the start of the day, so a DST day shifts them) in 40-minute
+        // steps, so a clock inside one of those windows adds a "starting soon" card. Everywhere else the row is the
+        // three-card base set that `TVUI.featuredGameIDs` walks.
+        let base = ["401910007", "401929763", "401910006"]
+        let withSoon: [String: [String]] = [
+            "America/New_York 11/1 18:0": ["401910007", "401929763", "401929703", "401910006"],
+            "America/Santiago 9/6 18:0": ["401910007", "401929763", "401910003", "401910004", "401910006"],
+        ]
         for (label, feed) in feeds() {
-            #expect(feed.featured.map(\.id) == ["401910007", "401929763", "401910006"], "\(label)")
+            #expect(feed.featured.map(\.id) == withSoon[label, default: base], "\(label)")
         }
     }
 
