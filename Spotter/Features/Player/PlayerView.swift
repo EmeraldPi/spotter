@@ -9,6 +9,7 @@ struct PlayerView: View {
     @Environment(PlaybackCoordinator.self) private var coordinator
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    private let orientationLock = PlayerOrientationLock.shared
     @State private var chrome = AutoHidingVisibility()
     /// Built on appear, once the coordinator is in the environment.
     @State private var pip: PlayerPiPController?
@@ -58,6 +59,7 @@ struct PlayerView: View {
         }
         .onChange(of: controller.pictureSourceRevision) { pip?.sync() }
         .onDisappear {
+            orientationLock.playerEnded(id: controller.id)
             chrome.cancel()
             pip?.stop()
         }

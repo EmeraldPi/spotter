@@ -1,7 +1,7 @@
 import Playback
 import SwiftUI
 
-/// Close, AirPlay, Picture in Picture, Info and Add on top; tracks, Play/Pause, Mute and Fit/Fill at the bottom.
+/// Close, AirPlay, Picture in Picture, Info and Add on top; tracks, Play/Pause, Mute, Fit/Fill and Rotate (iPhone) at the bottom.
 /// `PlayerView` hides the two rows after a quiet window (a tap on the video toggles them); the status overlay and
 /// the AirPlay notice between the rows never hide. Starts go through the coordinator.
 struct PlayerControls: View {
@@ -18,6 +18,7 @@ struct PlayerControls: View {
     @State private var showsInfo = false
     @State private var picker: PlayerTrackPickerKind?
     @Environment(\.locale) private var locale
+    private let orientationLock = PlayerOrientationLock.shared
 
     var body: some View {
         VStack {
@@ -101,6 +102,14 @@ struct PlayerControls: View {
                 PlayerControlButton(title: gravity.title, systemImage: gravity.systemImage, value: gravity.value) {
                     onInteract()
                     controller.setVideoGravity(controller.videoGravity == .fit ? .fill : .fit)
+                }
+                // iPhone only: iPad ignores the request under Stage Manager and split view.
+                if orientationLock.offersRotate {
+                    let rotation = PlayerControlLabels.rotation(isLandscape: orientationLock.isLandscape)
+                    PlayerControlButton(title: rotation.title, systemImage: rotation.systemImage, value: rotation.value) {
+                        onInteract()
+                        orientationLock.toggle(playerID: controller.id)
+                    }
                 }
             }
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)

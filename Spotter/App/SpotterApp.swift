@@ -11,6 +11,7 @@ struct SpotterApp: App {
     @State private var playbackCoordinator: PlaybackCoordinator
     private let isDemo: Bool
     @Environment(\.scenePhase) private var scenePhase
+    @UIApplicationDelegateAdaptor(SpotterAppDelegate.self) private var appDelegate
 
     init() {
         #if DEBUG
