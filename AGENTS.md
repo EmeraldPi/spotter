@@ -102,6 +102,8 @@ Follow the repo-level Swift/SwiftUI guide (Senior iOS Engineer rules: `@Observab
 
 **Phase 4 owner override:** `opencode-go/deepseek-v4.1-flash#max` is the adversarial plan gate; `docs/superpowers/plans/2026-11-20-phase-4-playback-multiview-REVIEW.md` satisfies that gate (APPROVE WITH CHANGES). Amend the plan per that review/owner decisions, then **wait for owner sign-off on the amended plan before implementation**; do not commission another adversarial review. Coding/implementation-review assignments above are unchanged. Audio switching in Phase 4 is **volume-only with a stable primary** (the earlier "primary follows audible" override was reverted; see Decision log).
 
+- **Subagent cleanup (owner-ordered 2026-11-29):** before returning, every subagent deletes what it created: `SPOTTER_DERIVED_DATA` / `mktemp -d` build folders and their logs, scratch script copies (e.g. a trimmed `test-tv.sh`), and throwaway worktrees (`git worktree remove --force`, then check `git worktree list`). Anthropic (Claude) models also leave a SECOND temp folder outside `$TMPDIR`: `/private/tmp/claude-<uid>/<project>/<session>/scratchpad` — clear it too. A full disk breaks builds (a TV UI leg once failed with "result bundle unreadable"). Never delete anything you did not create, and never touch the owner's simulators or files.
+
 Relevant skills for this project: `swiftui-patterns`, `swiftui-liquid-glass`, `swiftui-navigation`, `swiftui-layout-components`, `swift-concurrency`, `swift-codable`, `swift-testing`, `ios-networking`, `swift-security`, `ios-accessibility`, `ios-simulator-skill`, `app-store-review` (phase 6).
 
 ## Decision log
