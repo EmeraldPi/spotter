@@ -14,7 +14,7 @@ struct TVLeagueGamesView: View {
     var body: some View {
         let feed = HomeFeedBuilder.build(
             games: scheduleStore.games, day: day, filter: filter,
-            preferences: preferencesStore.preferences, now: .now, calendar: .current)
+            preferences: preferencesStore.preferences, now: scheduleStore.feedNow(.now), calendar: .current)
         let row = feed.rows.first { $0.id == leagueID }
         let hasLive = row?.games.contains(where: \.isLive) ?? false
 

@@ -9,7 +9,7 @@ struct GameDetailView: View {
 
     var body: some View {
         TimelineView(.everyMinute) { context in
-            content(now: context.date)
+            content(now: scheduleStore.feedNow(context.date))
         }
     }
 

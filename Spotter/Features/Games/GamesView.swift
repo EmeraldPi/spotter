@@ -19,7 +19,7 @@ struct GamesView: View {
         // Re-evaluated every minute while on screen, so a kickoff crossing moves the feed and starts polling
         // without any user action. The timeline pauses off-screen and in the background.
         TimelineView(.everyMinute) { context in
-            content(now: context.date)
+            content(now: scheduleStore.feedNow(context.date))
         }
     }
 

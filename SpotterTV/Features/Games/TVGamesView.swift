@@ -18,7 +18,7 @@ struct TVGamesView: View {
     var body: some View {
         let feed = HomeFeedBuilder.build(
             games: scheduleStore.games, day: day, filter: filter,
-            preferences: preferencesStore.preferences, now: .now, calendar: .current)
+            preferences: preferencesStore.preferences, now: scheduleStore.feedNow(.now), calendar: .current)
         let hasLive = feed.featured.contains(where: \.isLive) || feed.rows.contains { $0.games.contains(where: \.isLive) }
 
         let presentation = GamesEmptyPresentation.resolve(

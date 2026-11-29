@@ -60,7 +60,9 @@ enum PreviewData {
     static let preferences = Preferences(
         favoriteTeams: [games[1].home.favoriteTeam])
 
-    @MainActor static func scheduleStore() -> ScheduleStore { ScheduleStore(previewGames: games) }
+    @MainActor static func scheduleStore() -> ScheduleStore { ScheduleStore(
+        previewGames: games, feedNow: demoNow(startOfToday: Calendar.current.startOfDay(for: .now), calendar: .current))
+    }
     @MainActor static func preferencesStore(_ prefs: Preferences = Preferences()) -> PreferencesStore {
         PreferencesStore(previewPreferences: prefs)
     }

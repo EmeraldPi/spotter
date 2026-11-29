@@ -46,10 +46,18 @@ final class ScheduleStore {
         self.sleep = sleep
     }
 
+    /// Demo only: the clock the Games feed is built at. Nil in production (always the real clock); set solely by the
+    /// DEBUG preview initializer, so the demo feed cannot change with the time of day.
+    @ObservationIgnored private(set) var pinnedFeedNow: Date?
+
+    /// The instant a Games screen builds its feed at: the demo's pinned clock, otherwise `real`.
+    func feedNow(_ real: Date) -> Date { pinnedFeedNow ?? real }
+
     #if DEBUG
     /// Preview/test seeding: in-memory games, cache pointed at a throwaway file.
     convenience init(
         previewGames: [Game],
+        feedNow: Date? = nil,
         client: ESPNScheduleClient = ESPNScheduleClient(loader: OfflineScheduleLoader()),
         sleep: @escaping @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
@@ -58,6 +66,7 @@ final class ScheduleStore {
             cache: JSONFileStore(fileURL: URL.temporaryDirectory.appending(path: "spotter-preview-schedule-\(UUID().uuidString).json")),
             sleep: sleep)
         publishGames(previewGames)
+        pinnedFeedNow = feedNow
         lastFullFetch = .now
     }
     #endif

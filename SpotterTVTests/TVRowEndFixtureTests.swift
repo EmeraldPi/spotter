@@ -64,6 +64,15 @@ import Testing
         }
     }
 
+    @Test func demoFeedClockAdmitsNoStartingSoonCard() {
+        // `TVGamesView` builds the demo feed at `scheduleStore.feedNow`, which is the demo clock, whatever the wall clock is.
+        let store = PreviewData.scheduleStore()
+        let feed = HomeFeedBuilder.build(
+            games: store.games, day: .today, filter: FeedFilter(), preferences: PreviewData.preferences,
+            now: store.feedNow(.distantFuture), calendar: .current)
+        #expect(feed.featured.map(\.id) == ["401910007", "401929763", "401910006"])
+    }
+
     @Test func firstLeagueRowOrderIsStable() throws {
         for (label, feed) in feeds() {
             let row = try #require(feed.rows.first, "\(label)")
