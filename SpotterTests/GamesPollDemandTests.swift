@@ -60,6 +60,14 @@ import Testing
         #expect(!ScheduleStore.needsPolling(in: [g], now: kickoff.addingTimeInterval(6 * 3600 + 1)))
     }
 
+    @Test func pollingIsWindowRelativeNotDayRelative() {
+        // A game five minutes after midnight (which a Tomorrow feed shows, or Today's carries over) qualifies at 23:55:
+        // the rule is "kickoff within 15 minutes", not "starts today".
+        let g = game(state: .scheduled, start: kickoff)
+        #expect(ScheduleStore.needsPolling(in: [g], now: kickoff.addingTimeInterval(-5 * 60)))
+        #expect(!ScheduleStore.needsPolling(in: [g], now: kickoff.addingTimeInterval(-16 * 60)))
+    }
+
     @Test func noGamesNeedNoPolling() {
         #expect(!ScheduleStore.needsPolling(in: [], now: kickoff))
     }

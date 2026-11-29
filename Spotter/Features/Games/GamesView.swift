@@ -10,16 +10,20 @@ struct GamesView: View {
     @State private var filter = FeedFilter()
     @State private var path: [GameRoute]
 
-    init(initialDay: ScheduleDay? = nil) {
+    init(initialDay: ScheduleDay? = nil, initialPath: [GameRoute]? = nil) {
         _day = State(initialValue: initialDay ?? InitialDayArgument.value ?? .today)
-        _path = State(initialValue: InitialGameArgument.value.map { [.game(id: $0)] } ?? [])
+        _path = State(initialValue: initialPath ?? InitialGameArgument.value.map { [.game(id: $0)] } ?? [])
     }
 
     var body: some View {
-        // Re-evaluated every minute while on screen, so a kickoff crossing moves the feed and starts polling
-        // without any user action. The timeline pauses off-screen and in the background.
-        TimelineView(.everyMinute) { context in
-            content(now: scheduleStore.feedNow(context.date))
+        NavigationStack(path: $path) {
+            // The timeline and the polling lease belong to the stack's ROOT content, not the stack: a pushed page
+            // covers the root (its onDisappear releases the lease), so each visible screen owns its own demand.
+            // Re-evaluated every minute while on screen, so a kickoff crossing moves the feed and starts polling
+            // without any user action. The timeline pauses off-screen and in the background.
+            TimelineView(.everyMinute) { context in
+                content(now: scheduleStore.feedNow(context.date))
+            }
         }
     }
 
@@ -35,52 +39,50 @@ struct GamesView: View {
             hasFetched: scheduleStore.lastFullFetch != nil, isRefreshing: scheduleStore.isRefreshing,
             problem: scheduleStore.refreshProblem, filter: filter)
 
-        NavigationStack(path: $path) {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 20) {
-                    FilterChipRow(filter: $filter, availableSports: feed.availableSports)
-                    if let problem = scheduleStore.refreshProblem, !(feed.isEmpty && presentation.hidesInlineProblemFootnote) {
-                        Text(problem)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 20) {
+                FilterChipRow(filter: $filter, availableSports: feed.availableSports)
+                if let problem = scheduleStore.refreshProblem, !(feed.isEmpty && presentation.hidesInlineProblemFootnote) {
+                    Text(problem)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal)
+                }
+                if !sourcesStore.hasSources {
+                    SourcesBanner()
+                        .padding(.horizontal)
+                }
+                if feed.isEmpty {
+                    GamesEmptyState(
+                        presentation: presentation, day: day, filter: $filter,
+                        retry: { await scheduleStore.refresh() })
+                        .padding(.horizontal)
+                } else {
+                    if !feed.featured.isEmpty {
+                        FeaturedRow(games: feed.featured, preferences: preferencesStore.preferences)
                     }
-                    if !sourcesStore.hasSources {
-                        SourcesBanner()
-                            .padding(.horizontal)
-                    }
-                    if feed.isEmpty {
-                        GamesEmptyState(
-                            presentation: presentation, day: day, filter: $filter,
-                            retry: { await scheduleStore.refresh() })
-                            .padding(.horizontal)
-                    } else {
-                        if !feed.featured.isEmpty {
-                            FeaturedRow(games: feed.featured, preferences: preferencesStore.preferences)
-                        }
-                        ForEach(feed.rows) { row in
-                            LeagueRowView(row: row)
-                        }
+                    ForEach(feed.rows) { row in
+                        LeagueRowView(row: row)
                     }
                 }
-                .padding(.vertical)
             }
-            .navigationTitle("Spotter")
-            .toolbarTitleDisplayMode(.inlineLarge)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    DayPicker(selection: $day)
-                }
-                .sharedBackgroundVisibility(.hidden)
+            .padding(.vertical)
+        }
+        .navigationTitle("Spotter")
+        .toolbarTitleDisplayMode(.inlineLarge)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                DayPicker(selection: $day)
             }
-            .refreshable { await scheduleStore.refresh() }
-            .navigationDestination(for: GameRoute.self) { route in
-                switch route {
-                case .game(let id):
-                    GameDetailView(gameID: id)
-                case .league(let id):
-                    LeagueGamesView(leagueID: id, day: day, filter: filter)
-                }
+            .sharedBackgroundVisibility(.hidden)
+        }
+        .refreshable { await scheduleStore.refresh() }
+        .navigationDestination(for: GameRoute.self) { route in
+            switch route {
+            case .game(let id):
+                GameDetailView(gameID: id)
+            case .league(let id):
+                LeagueGamesView(leagueID: id, day: day, filter: filter)
             }
         }
         .liveScoreLease(needsPolling: needsPolling)

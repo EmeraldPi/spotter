@@ -18,9 +18,9 @@ struct SpotterTVApp: App {
             // Demo mode makes no ESPN schedule or IPTV requests (team logos still load).
             isDemo = true
             // `-SpotterNoLogos` keeps the same games without either ESPN logo URL (no logo request from a UI test).
-            _scheduleStore = State(initialValue: TVNoLogosArgument.isEnabled
-                ? ScheduleStore(previewGames: PreviewData.games.map(TVNoLogosArgument.withoutLogos))
-                : PreviewData.scheduleStore())
+            // Same pinned factory either way: logo removal applies to the games only, never the demo clock.
+            _scheduleStore = State(initialValue: PreviewData.scheduleStore(
+                transform: TVNoLogosArgument.isEnabled ? TVNoLogosArgument.withoutLogos : { $0 }))
             _preferencesStore = State(initialValue: PreviewData.preferencesStore(
                 InitialPhase5Argument.value.map(Phase5PreviewData.preferences(for:)) ?? PreviewData.preferences))
             _matchStore = State(initialValue: PreviewData.matchStore())

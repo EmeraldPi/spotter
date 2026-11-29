@@ -18,8 +18,10 @@ import Testing
         (calendar("America/New_York"), DateComponents(year: 2026, month: 11, day: 25)),
         (calendar("America/New_York"), DateComponents(year: 2026, month: 11, day: 1)),
         (calendar("America/Santiago"), DateComponents(year: 2026, month: 9, day: 6)),
+        // A 22-hour day (spring forward at 01:00): elapsed-hour fixture offsets once put the last game 20 minutes before 21:00.
+        (calendar("Antarctica/Troll"), DateComponents(year: 2026, month: 3, day: 29)),
     ]
-    private static let times = [(1, 1), (12, 0), (18, 0), (23, 59)]  // 01:01 stands in for 00:01 (Santiago has no 00:xx)
+    private static let times = [(3, 1), (12, 0), (18, 0), (23, 59)]  // 03:01 is early morning that exists everywhere (Santiago has no 00:xx, Troll no 01:xx-02:xx on 3/29)
 
     private func feed(startOfToday: Date, now: Date, calendar: Calendar) -> HomeFeed {
         HomeFeedBuilder.build(
@@ -49,18 +51,16 @@ import Testing
                 calendar.dateComponents([.day, .hour, .minute], from: demoNow)
                     == DateComponents(day: components.day, hour: 21, minute: 0),
                 "\(calendar.timeZone.identifier)")
+            // At the demo clock itself (what the pinned feed uses) the row is the base set, on every case day.
+            let atDemo = feed(startOfToday: start, now: demoNow, calendar: calendar)
+            #expect(atDemo.featured.map(\.id) == ["401910007", "401929763", "401910006"], "\(calendar.timeZone.identifier) demo clock")
         }
         // Featured = live + starting soon (30 min either side of kickoff) + today's favorites. The demo's scheduled games
-        // run from 14:00 (offsets are absolute hours from the start of the day, so a DST day shifts them) in 40-minute
-        // steps, so a clock inside one of those windows adds a "starting soon" card. Everywhere else the row is the
-        // three-card base set that `TVUI.featuredGameIDs` walks.
+        // sit at fixed LOCAL times (14:00 … 18:40, 40-minute steps, also on 22- and 25-hour days), so none of the four
+        // clocks below (03:01, 12:00, 18:00, 23:59) is within 30 minutes of a kickoff and the row is the base set.
         let base = ["401910007", "401929763", "401910006"]
-        let withSoon: [String: [String]] = [
-            "America/New_York 11/1 18:0": ["401910007", "401929763", "401929703", "401910006"],
-            "America/Santiago 9/6 18:0": ["401910007", "401929763", "401910003", "401910004", "401910006"],
-        ]
         for (label, feed) in feeds() {
-            #expect(feed.featured.map(\.id) == withSoon[label, default: base], "\(label)")
+            #expect(feed.featured.map(\.id) == base, "\(label)")
         }
     }
 
@@ -70,6 +70,20 @@ import Testing
         let feed = HomeFeedBuilder.build(
             games: store.games, day: .today, filter: FeedFilter(), preferences: PreviewData.preferences,
             now: store.feedNow(.distantFuture), calendar: .current)
+        #expect(feed.featured.map(\.id) == ["401910007", "401929763", "401910006"])
+    }
+
+    @Test func noLogosLaunchKeepsThePinnedClockAndGames() {
+        // `-SpotterNoLogos` builds the store through the same factory: logos go, the clock and the slate stay.
+        let plain = PreviewData.scheduleStore()
+        let bare = PreviewData.scheduleStore(transform: TVNoLogosArgument.withoutLogos)
+        #expect(bare.feedNow(.distantFuture) == plain.feedNow(.distantPast))
+        #expect(bare.games.map(\.id) == plain.games.map(\.id))
+        #expect(bare.games.map(\.startDate) == plain.games.map(\.startDate))
+        #expect(bare.games.allSatisfy { $0.home.logoURL == nil && $0.away.logoURL == nil })
+        let feed = HomeFeedBuilder.build(
+            games: bare.games, day: .today, filter: FeedFilter(), preferences: PreviewData.preferences,
+            now: bare.feedNow(.now), calendar: .current)
         #expect(feed.featured.map(\.id) == ["401910007", "401929763", "401910006"])
     }
 

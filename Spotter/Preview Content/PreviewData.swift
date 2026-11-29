@@ -29,9 +29,11 @@ enum PreviewData {
         let anchor = demoNow(startOfToday: base, calendar: calendar)
         var result: [Game] = []
         for (index, game) in (nba.prefix(6) + soccer.prefix(5)).enumerated() {
-            // Spread across today (+3h … ) and tomorrow.
-            let offset: TimeInterval = index < 8 ? Double(index) * 2400 + 3600 * 14 : 86400 + 3600 * 15 + Double(index) * 1800
-            result.append(game.rescheduled(to: base.addingTimeInterval(offset)))
+            // Spread across today (from 14:00 local, 40-minute steps) and tomorrow (from 19:00 local, 30-minute steps).
+            // Local wall-clock times, never elapsed hours from the start of the day: a 22- or 25-hour DST day must not
+            // move a game relative to the demo clock (21:00 local).
+            let minutes = index < 8 ? 14 * 60 + index * 40 : 15 * 60 + index * 30
+            result.append(game.rescheduled(to: localTime(minutes: minutes, dayOffset: index < 8 ? 0 : 1, from: base, calendar: calendar)))
         }
         if let first = result.first {
             // The live demo game is on national TV so it has broadcast matches.
@@ -44,6 +46,13 @@ enum PreviewData {
             result[6 % result.count] = result[6 % result.count].rescheduled(to: anchor.addingTimeInterval(-3000), live: (1, 1, "62'", "62' - 2nd Half"))
         }
         return result
+    }
+
+    /// `minutes` after local midnight on the calendar day `dayOffset` days after `base`'s (a time a DST gap skips lands
+    /// on the next valid one).
+    private static func localTime(minutes: Int, dayOffset: Int, from base: Date, calendar: Calendar) -> Date {
+        let day = calendar.date(byAdding: .day, value: dayOffset, to: base)!
+        return calendar.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: day)!
     }
 
     private static let demoBroadcasts = [
@@ -60,8 +69,14 @@ enum PreviewData {
     static let preferences = Preferences(
         favoriteTeams: [games[1].home.favoriteTeam])
 
-    @MainActor static func scheduleStore() -> ScheduleStore { ScheduleStore(
-        previewGames: games, feedNow: demoNow(startOfToday: Calendar.current.startOfDay(for: .now), calendar: .current))
+    /// The demo schedule store. The slate and its pinned feed clock come from ONE captured day, so they can never
+    /// disagree across midnight; `transform` (e.g. logo removal) touches the games only, never the clock.
+    @MainActor static func scheduleStore(transform: (Game) -> Game = { $0 }) -> ScheduleStore {
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: .now)
+        return ScheduleStore(
+            previewGames: makeGames(startOfToday: start, calendar: calendar).map(transform),
+            feedNow: demoNow(startOfToday: start, calendar: calendar))
     }
     @MainActor static func preferencesStore(_ prefs: Preferences = Preferences()) -> PreferencesStore {
         PreferencesStore(previewPreferences: prefs)
