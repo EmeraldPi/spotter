@@ -1,6 +1,7 @@
 import Playback
 
-/// The copy for the "picture stays on this device" notice. Pure, so the wording and the action's availability are
+/// The copy for the "picture stays on this device" notice. Receiver-neutral: the receiver may be a TV, a speaker or a
+/// HomePod, so it says AirPlay, never TV. Pure, so the wording and the action's availability are
 /// testable without a view.
 struct AirPlayNoticePresentation: Equatable {
     let message: String
@@ -11,9 +12,9 @@ struct AirPlayNoticePresentation: Equatable {
         guard state.pictureStaysLocal else { return nil }
         if state.pictureCanMoveToReceiver {
             return AirPlayNoticePresentation(
-                message: "Sound is playing on your TV. The picture stays on this device.", actionTitle: "Show on TV")
+                message: "Sound is playing through AirPlay. The picture stays on this device.", actionTitle: "Show on AirPlay")
         }
         return AirPlayNoticePresentation(
-            message: "Sound is playing on your TV. This stream's picture can't be shown on it.", actionTitle: nil)
+            message: "Sound is playing through AirPlay. This stream's picture can't be shown there.", actionTitle: nil)
     }
 }

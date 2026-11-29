@@ -21,6 +21,16 @@ import Testing
     @Test func noticeWithShowOnTVWhileMovable() {
         let notice = AirPlayNoticePresentation.make(
             PlaybackAirPlayState(pictureStaysLocal: true, pictureCanMoveToReceiver: true))
-        #expect(notice?.actionTitle == "Show on TV")
+        #expect(notice?.actionTitle == "Show on AirPlay")
+    }
+
+    @Test func copyIsReceiverNeutral() {
+        for movable in [true, false] {
+            let notice = AirPlayNoticePresentation.make(
+                PlaybackAirPlayState(pictureStaysLocal: true, pictureCanMoveToReceiver: movable))
+            let text = (notice?.message ?? "") + (notice?.actionTitle ?? "")
+            #expect(!text.contains("TV"))
+            #expect(text.contains("AirPlay"))
+        }
     }
 }

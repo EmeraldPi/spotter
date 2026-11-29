@@ -61,7 +61,7 @@ import Testing
         await settle()
         #expect(!rig.single.wantsToPlay)  // the newer Pause wins
         #expect(rig.engine.playCount == playsBefore)  // a stale Play never reaches the engine
-        #expect(rig.engine.log.last != "play")
+        #expect(rig.engine.pauseCount >= 1)
     }
 
     @Test func pauseThenPlayInArrivalOrderEndsPlaying() async {

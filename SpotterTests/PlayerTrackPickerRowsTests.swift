@@ -59,4 +59,15 @@ import Testing
         #expect(PlayerTrackPickerRows.selectedTitle(audio) == "Stereo · ac3")
         #expect(PlayerTrackPickerRows.selectedTitle([]) == nil)
     }
+
+    @Test func subtitleFooterIsQualifiedByRoute() {
+        let live = PlayerTrackPickerRows.subtitleFooter(ownership: .unavailableOffDevice, route: .loopback)
+        #expect(live == "Subtitles don't show in Picture in Picture or on a TV for this stream.")
+        let software = PlayerTrackPickerRows.subtitleFooter(ownership: .unavailableOffDevice, route: .software)
+        #expect(software?.contains("may show in Picture in Picture") == true)
+        #expect(software != live)
+        #expect(PlayerTrackPickerRows.subtitleFooter(ownership: .overlay, route: .software) == nil)
+        #expect(PlayerTrackPickerRows.subtitleFooter(ownership: .native, route: .loopback) == nil)
+        #expect(PlayerTrackPickerRows.subtitleFooter(ownership: .none, route: .loopback) == nil)
+    }
 }

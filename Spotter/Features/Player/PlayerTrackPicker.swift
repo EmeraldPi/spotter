@@ -45,8 +45,8 @@ struct PlayerTrackPicker: View {
     private var footer: String? {
         switch kind {
         case .subtitles:
-            controller.subtitleOwnership == .unavailableOffDevice
-                ? "Subtitles don't show in Picture in Picture or on a TV for this stream." : nil
+            PlayerTrackPickerRows.subtitleFooter(
+                ownership: controller.subtitleOwnership, route: controller.mediaFacts.route)
         case .audio:
             controller.canSelectAudio ? nil : PlayerTrackPickerRows.readOnlyAudioFooter
         }
