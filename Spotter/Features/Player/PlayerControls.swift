@@ -56,7 +56,7 @@ struct PlayerControls: View {
             Spacer()
             // Structural, not an offset: the notice sits directly above the bottom row at any text size.
             PlayerAirPlayNotice(controller: controller)
-            HStack(spacing: 16) {
+            PlayerControlRowLayout {
                 if !controller.subtitleTracks.isEmpty {
                     PlayerControlButton(
                         title: "Subtitles", systemImage: "captions.bubble",
@@ -108,7 +108,7 @@ struct PlayerControls: View {
                     let rotation = PlayerControlLabels.rotation(isLandscape: orientationLock.isLandscape)
                     PlayerControlButton(title: rotation.title, systemImage: rotation.systemImage, value: rotation.value) {
                         onInteract()
-                        orientationLock.toggle(playerID: controller.id)
+                        orientationLock.toggle(playerID: controller.id, currentPlayerID: coordinator.singlePlayer?.id)
                     }
                 }
             }

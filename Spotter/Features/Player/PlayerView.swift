@@ -49,7 +49,11 @@ struct PlayerView: View {
             .animation(reduceMotion ? nil : .smooth, value: showsControls)
         }
         .background { SceneCaptureProbe { controller.setScreenMirrored($0) } }
+        .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { _ in
+            orientationLock.refresh()
+        }
         .onAppear {
+            orientationLock.refresh()
             chrome.interact()
             let binding = pip ?? PlayerPiPController(
                 controller: controller, coordinator: coordinator,

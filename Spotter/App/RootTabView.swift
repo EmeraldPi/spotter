@@ -130,6 +130,11 @@ struct RootTabView: View {
         coordinator.applyContext(
             selectedTab: selection, scenePhase: scenePhase,
             visibleLimit: MultiviewViewport.visibleLimit(
-                isPhone: UIDevice.current.userInterfaceIdiom == .phone, size: viewport))
+                isPhone: UIDevice.current.isPhone, size: viewport))
     }
+}
+
+extension UIDevice {
+    /// The one typed idiom read in shared code (the `tv-no-idiom` rule allows `userInterfaceIdiom` only in this file).
+    var isPhone: Bool { userInterfaceIdiom == .phone }
 }
