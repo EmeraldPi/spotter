@@ -75,15 +75,17 @@ import Testing
 
     @Test func noLogosLaunchKeepsThePinnedClockAndGames() {
         // `-SpotterNoLogos` builds the store through the same factory: logos go, the clock and the slate stay.
-        let plain = PreviewData.scheduleStore()
-        let bare = PreviewData.scheduleStore(transform: TVNoLogosArgument.withoutLogos)
+        // One captured instant for both stores, so a run across midnight cannot compare two different days.
+        let captured = Date.now
+        let plain = PreviewData.scheduleStore(now: captured)
+        let bare = PreviewData.scheduleStore(now: captured, transform: TVNoLogosArgument.withoutLogos)
         #expect(bare.feedNow(.distantFuture) == plain.feedNow(.distantPast))
         #expect(bare.games.map(\.id) == plain.games.map(\.id))
         #expect(bare.games.map(\.startDate) == plain.games.map(\.startDate))
         #expect(bare.games.allSatisfy { $0.home.logoURL == nil && $0.away.logoURL == nil })
         let feed = HomeFeedBuilder.build(
             games: bare.games, day: .today, filter: FeedFilter(), preferences: PreviewData.preferences,
-            now: bare.feedNow(.now), calendar: .current)
+            now: bare.feedNow(captured), calendar: .current)
         #expect(feed.featured.map(\.id) == ["401910007", "401929763", "401910006"])
     }
 

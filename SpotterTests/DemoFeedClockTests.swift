@@ -12,16 +12,17 @@ import Testing
     }
 
     @Test func demoStoreIgnoresTheWallClock() {
-        let store = PreviewData.scheduleStore()
-        let pinned = store.feedNow(.now)
+        let captured = Date.now  // one instant: the store and the expectation must name the same day
+        let store = PreviewData.scheduleStore(now: captured)
+        let pinned = store.feedNow(captured)
         #expect(store.feedNow(.distantPast) == pinned)
         #expect(store.feedNow(.distantFuture) == pinned)
-        #expect(pinned == PreviewData.demoNow(startOfToday: Calendar.current.startOfDay(for: .now), calendar: .current))
+        #expect(pinned == PreviewData.demoNow(startOfToday: Calendar.current.startOfDay(for: captured), calendar: .current))
     }
 
     @Test func demoFeedAtItsClockHasNoStartingSoonCard() {
         let store = PreviewData.scheduleStore()
-        let now = store.feedNow(.now)
+        let now = store.feedNow(.distantPast)
         let feed = HomeFeedBuilder.build(
             games: store.games, day: .today, filter: FeedFilter(), preferences: PreviewData.preferences, now: now,
             calendar: .current)

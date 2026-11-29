@@ -71,9 +71,9 @@ enum PreviewData {
 
     /// The demo schedule store. The slate and its pinned feed clock come from ONE captured day, so they can never
     /// disagree across midnight; `transform` (e.g. logo removal) touches the games only, never the clock.
-    @MainActor static func scheduleStore(transform: (Game) -> Game = { $0 }) -> ScheduleStore {
+    @MainActor static func scheduleStore(now: Date = .now, transform: (Game) -> Game = { $0 }) -> ScheduleStore {
         let calendar = Calendar.current
-        let start = calendar.startOfDay(for: .now)
+        let start = calendar.startOfDay(for: now)
         return ScheduleStore(
             previewGames: makeGames(startOfToday: start, calendar: calendar).map(transform),
             feedNow: demoNow(startOfToday: start, calendar: calendar))
