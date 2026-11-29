@@ -3,6 +3,8 @@ import SpotterModels
 
 public enum HomeFeedBuilder {
     public static let featuredLimit = 10
+    /// How far either side of kickoff a scheduled game still counts as "starting soon" in Featured.
+    public static let soonWindow: TimeInterval = 30 * 60
 
     public static func games(_ games: [Game], on day: ScheduleDay, now: Date, calendar: Calendar) -> [Game] {
         let startOfToday = calendar.startOfDay(for: now)
@@ -35,15 +37,29 @@ public enum HomeFeedBuilder {
         }
         func byStart(_ a: Game, _ b: Game) -> Bool { (a.startDate, a.id) < (b.startDate, b.id) }
 
+        // Starting soon: still scheduled and kickoff within `soonWindow` either side of `now` (the trailing half covers
+        // ESPN not yet flipping a game that has just started).
+        func isSoon(_ g: Game) -> Bool {
+            g.status.state == .scheduled
+                && g.startDate >= now.addingTimeInterval(-soonWindow) && g.startDate <= now.addingTimeInterval(soonWindow)
+        }
+
         let candidates = filtered.filter { game in
-            guard game.isLive(at: now) || (game.status.state == .scheduled && involvesFavorite(game)) else { return false }
+            guard game.isLive(at: now) || isSoon(game) || (game.status.state == .scheduled && involvesFavorite(game)) else {
+                return false
+            }
             return !preferences.hiddenLeagueIDs.contains(game.league.id) || involvesFavorite(game)
         }
         let live = candidates.filter { $0.isLive(at: now) }
         let liveFavorites = live.filter(involvesFavorite).sorted(by: byStart)
         let liveOthers = live.filter { !involvesFavorite($0) }.sorted(by: byStart)
-        let scheduled = candidates.filter { !$0.isLive(at: now) }.sorted(by: byStart)
-        let featured = Array((liveFavorites + liveOthers + scheduled).prefix(featuredLimit))
+        let notLive = candidates.filter { !$0.isLive(at: now) }
+        let soon = notLive.filter(isSoon)
+        let soonFavorites = soon.filter(involvesFavorite).sorted(by: byStart)
+        let soonOthers = soon.filter { !involvesFavorite($0) }.sorted(by: byStart)
+        let laterFavorites = notLive.filter { !isSoon($0) }.sorted(by: byStart)
+        let featured = Array(
+            (liveFavorites + liveOthers + soonFavorites + soonOthers + laterFavorites).prefix(featuredLimit))
 
         let grouped = Dictionary(
             grouping: filtered.filter { !preferences.hiddenLeagueIDs.contains($0.league.id) }, by: \.league.id)

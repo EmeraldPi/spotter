@@ -149,6 +149,66 @@ struct HomeFeedBuilderTests {
         #expect(build([sameDay], filter: FeedFilter(liveOnly: true), at: now).rows.isEmpty)
     }
 
+    // MARK: Featured = live + starting soon (window 30 min either side of kickoff)
+
+    @Test func soonWindowBoundariesAreInclusiveAtThirtyMinutes() {
+        let lg = makeLeague("nba")
+        func featured(offset: TimeInterval) -> Bool {
+            let g = makeGame(id: "g", league: lg, start: now.addingTimeInterval(offset))
+            return build([g]).featured.map(\.id) == ["g"]
+        }
+        #expect(featured(offset: 30 * 60))
+        #expect(!featured(offset: 30 * 60 + 1))
+        #expect(featured(offset: -30 * 60))
+        #expect(!featured(offset: -30 * 60 - 1))
+        #expect(featured(offset: 0))
+    }
+
+    @Test func featuredOrdersLiveThenSoonFavoritesFirstThenOtherScheduledFavorites() {
+        let lg = makeLeague("nba")
+        let prefs = Preferences(favoriteTeams: [favorite(lg, "fav")])
+        let games = [
+            makeGame(id: "laterFav", league: lg, start: now.addingTimeInterval(2 * 3600), home: "fav"),
+            makeGame(id: "soonOther", league: lg, start: now.addingTimeInterval(5 * 60)),
+            makeGame(id: "soonFav", league: lg, start: now.addingTimeInterval(20 * 60), home: "fav"),
+            makeGame(id: "liveOther", league: lg, start: now.addingTimeInterval(-3600), state: .live),
+            makeGame(id: "liveFav", league: lg, start: now.addingTimeInterval(-1800), state: .live, home: "fav"),
+            makeGame(id: "farOther", league: lg, start: now.addingTimeInterval(3 * 3600)),
+        ]
+        #expect(
+            build(games, prefs: prefs).featured.map(\.id)
+                == ["liveFav", "liveOther", "soonFav", "soonOther", "laterFav"])
+    }
+
+    @Test func soonGamesInHiddenLeaguesAreExcludedUnlessAFavoriteIsInvolved() {
+        let lg = makeLeague("nba")
+        let prefs = Preferences(favoriteTeams: [favorite(lg, "fav")], hiddenLeagueIDs: [lg.id])
+        let games = [
+            makeGame(id: "other", league: lg, start: now.addingTimeInterval(60)),
+            makeGame(id: "fav", league: lg, start: now.addingTimeInterval(60), home: "fav"),
+        ]
+        #expect(build(games, prefs: prefs).featured.map(\.id) == ["fav"])
+    }
+
+    @Test func soonGamesCountAgainstTheFeaturedLimitOfTen() {
+        let lg = makeLeague("nba")
+        let games = (0..<14).map { makeGame(id: "S\($0)", league: lg, start: now.addingTimeInterval(Double($0) * 60)) }
+        let ids = build(games).featured.map(\.id)
+        #expect(ids.count == 10)
+        #expect(ids == (0..<10).map { "S\($0)" })
+    }
+
+    @Test func expiredRawLiveGameIsNotFeaturedAsSoon() {
+        // Raw state live but past the basketball window (5 h): neither live nor scheduled, so it is not featured.
+        let g = makeGame(id: "ghost", league: makeLeague("nba"), start: now.addingTimeInterval(-6 * 3600), state: .live)
+        #expect(build([g]).featured.isEmpty)
+    }
+
+    @Test func finalGameInsideTheSoonWindowIsNotFeatured() {
+        let g = makeGame(id: "done", league: makeLeague("nba"), start: now.addingTimeInterval(-10 * 60), state: .final)
+        #expect(build([g]).featured.isEmpty)
+    }
+
     @Test func availableSportsIgnoresFilters() {
         let nba = makeLeague("nba")
         let nhl = makeLeague("nhl", sport: .hockey)
