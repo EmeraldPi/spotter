@@ -774,9 +774,8 @@ public final class PlaybackController: Identifiable {
         if newStatus == .playing {
             if !attemptReachedPlaying {
                 attemptReachedPlaying = true
-                // An empty list is now authoritative: a remembered pick can resolve.
-                resolveMemory(.subtitle)
-                resolveMemory(.audio)
+                // Nothing resolves here: a cached list may be the previous update's. A remembered pick resolves only
+                // when a list arrives (the adapter re-sends the settled lists after `.playing`).
             }
             if previous != .playing {
                 movingEpoch += 1

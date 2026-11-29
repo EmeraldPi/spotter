@@ -67,12 +67,13 @@ final class PreviewPlaybackEngine: PlaybackEngineDriving {
                 id: 2, language: nil, codec: "ac3", channels: 2, isDefault: false, isForced: false,
                 isHearingImpaired: false, isNativelyRendered: false),
         ]
-        onEvent?(attemptID, .subtitleTracks(subtitles, selectedID: subtitleID))
-        onEvent?(attemptID, .audioTracks(audio, selectedID: audioID))
+        // Facts first, like the production adapter: the route belongs to the lists that follow.
         onEvent?(attemptID, .mediaFacts(PlaybackMediaFacts(
             videoCodec: "h264", codedWidth: 1920, codedHeight: 1080, pixelAspectRatio: 1, presentedFormat: .sdr,
             sourceFormat: .sdr, audioDecoderLabel: "libavcodec AC3 → CoreAudio", audioDelivery: .decoded,
             route: .loopback)))
+        onEvent?(attemptID, .subtitleTracks(subtitles, selectedID: subtitleID))
+        onEvent?(attemptID, .audioTracks(audio, selectedID: audioID))
     }
 
     func retryLiveSourceRecovery() -> Bool { false }

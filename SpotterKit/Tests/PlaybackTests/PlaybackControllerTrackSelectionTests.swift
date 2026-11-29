@@ -348,6 +348,27 @@ struct PlaybackControllerTrackSelectionTests {
         #expect(rig.controller.selectedAudioID == 1)
     }
 
+    // Round 4: `.playing` between the new facts and the new list must not resolve against the previous list.
+    @Test func playingBetweenFactsAndListSendsNoStaleAudioSelection() async {
+        let (rig, engine2, list) = await audioRecovered()
+        engine2.emit(.audioTracks(list, selectedID: 1))  // the previous refresh's list still has track 2
+        engine2.emit(.mediaFacts(facts(route: .loopback)))
+        engine2.emit(.status(.playing))  // inline, ahead of the queued list
+        #expect(!engine2.log.contains("audio=2"))
+        engine2.emit(.audioTracks([list[0]], selectedID: 1))  // the update's own list dropped it
+        #expect(!engine2.log.contains("audio=2"))
+        #expect(rig.controller.selectedAudioID == 1)
+    }
+
+    @Test func playingBetweenFactsAndListStillRestoresATrackThatAppears() async {
+        let (_, engine2, list) = await audioRecovered()
+        engine2.emit(.audioTracks([list[0]], selectedID: 1))  // the previous refresh's list: no track 2
+        engine2.emit(.mediaFacts(facts(route: .loopback)))
+        engine2.emit(.status(.playing))  // must not reject the pick against the previous list
+        engine2.emit(.audioTracks(list, selectedID: 1))
+        #expect(count("audio=2", engine2) == 1)
+    }
+
     @Test func audioNeverRestoredOnARemoteBypassRoute() async {
         let (rig, engine1) = await started()
         engine1.emit(.status(.playing))
