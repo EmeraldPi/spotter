@@ -62,8 +62,9 @@ public final class PlaybackController: Identifiable {
     /// Whether this attempt's engine has delivered a snapshot of each list. An empty list is a real "no tracks" only
     /// after its own snapshot arrived: the adapter delivers `.playing` inline and queues the snapshots, so a status
     /// can precede them and the list it sees is the previous (empty) one.
-    @ObservationIgnored private var receivedSubtitleSnapshot = false
-    @ObservationIgnored private var receivedAudioSnapshot = false
+    /// A list delivered after `.playing` is the settled one; the startup list can be empty and stale.
+    @ObservationIgnored private var settledSubtitleSnapshot = false
+    @ObservationIgnored private var settledAudioSnapshot = false
     @ObservationIgnored private var resolvedAudioThisAttempt = false
     /// The last `setNativeSubtitleRendering` value sent to the attached engine, nil when none was sent yet.
     @ObservationIgnored private var sentNativeRequest: Bool?
@@ -381,7 +382,7 @@ public final class PlaybackController: Identifiable {
     private func reduceTracks(_ kind: PlaybackTrackKind, tracks: [PlaybackTrack], selectedID: Int?) {
         switch kind {
         case .subtitle:
-            receivedSubtitleSnapshot = true
+            if attemptReachedPlaying { settledSubtitleSnapshot = true }
             if subtitleTracks != tracks { subtitleTracks = tracks }
             engineSubtitleSelection = selectedID
             if let pending = pendingSubtitle {
@@ -395,7 +396,7 @@ public final class PlaybackController: Identifiable {
                 selectedSubtitleID = selectedID
             }
         case .audio:
-            receivedAudioSnapshot = true
+            if attemptReachedPlaying { settledAudioSnapshot = true }
             if audioTracks != tracks { audioTracks = tracks }
             engineAudioSelection = selectedID
             if let pending = pendingAudio {
@@ -421,7 +422,7 @@ public final class PlaybackController: Identifiable {
         // audio snapshot can arrive before the route facts. The memory is left untouched while waiting.
         if kind == .audio, mediaFacts.route == .none { return }
         let tracks = kind == .audio ? audioTracks : subtitleTracks
-        let snapshot = kind == .audio ? receivedAudioSnapshot : receivedSubtitleSnapshot
+        let snapshot = kind == .audio ? settledAudioSnapshot : settledSubtitleSnapshot
         let result = trackMemory.resolve(
             kind: kind, tracks: tracks, authoritative: attemptReachedPlaying && snapshot,
             candidate: currentCandidate.id)
@@ -642,8 +643,8 @@ public final class PlaybackController: Identifiable {
         attemptReachedPlaying = false
         resolvedSubtitleThisAttempt = false
         resolvedAudioThisAttempt = false
-        receivedSubtitleSnapshot = false
-        receivedAudioSnapshot = false
+        settledSubtitleSnapshot = false
+        settledAudioSnapshot = false
         sentNativeRequest = nil
         hostPickedSubtitle = false
         newDriver.onEvent = { [weak self] attemptID, event in self?.receive(event, attempt: attemptID) }

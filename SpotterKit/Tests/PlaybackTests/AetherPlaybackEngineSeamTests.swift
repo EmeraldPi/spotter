@@ -209,6 +209,34 @@ struct AetherPlaybackEngineSeamTests {
         #expect(externals(rig.events).count == count)
     }
 
+    @Test func mediaFactsAreDeliveredBeforeTheTrackListsOfTheSameSnapshot() throws {
+        let rig = try adopt(.pictureInPicture)
+        defer { rig.adapter.stop() }
+        rig.adapter.refreshMediaForTesting()
+        let names = rig.events.received.compactMap { event -> String? in
+            switch event {
+            case .mediaFacts: "facts"
+            case .subtitleTracks: "subtitles"
+            case .audioTracks: "audio"
+            default: nil
+            }
+        }
+        #expect(names == ["facts", "subtitles", "audio"])
+    }
+
+    @Test func playingForgetsTheDeliveredTrackListsSoTheSettledOnesFollowIt() throws {
+        let rig = try adopt(.pictureInPicture)
+        defer { rig.adapter.stop() }
+        rig.adapter.refreshMediaForTesting()
+        let before = rig.events.received.count
+        rig.adapter.refreshMediaForTesting()
+        #expect(rig.events.received.count == before)  // equal snapshots are dropped
+        rig.adapter.forgetTracksForTesting()
+        rig.adapter.refreshMediaForTesting()
+        let tail = rig.events.received.dropFirst(before)
+        #expect(tail.count == 2)  // both lists are re-sent, nothing else
+    }
+
     @Test func externalPlaybackDeliversTheCurrentValueNotTheCapturedOne() throws {
         let rig = try adopt(.pictureInPicture)
         defer { rig.adapter.stop() }

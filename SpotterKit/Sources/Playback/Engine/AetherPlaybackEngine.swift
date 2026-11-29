@@ -30,6 +30,7 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
         var pictureTracker = PlaybackPictureSourceTracker()
         /// Last values emitted per fact group, so equal snapshots never reach the controller.
         var lastSubtitles: TrackSnapshot?
+        func forgetTracks() { lastSubtitles = nil; lastAudio = nil }
         var lastAudio: TrackSnapshot?
         var lastFacts: PlaybackMediaFacts?
         var lastAirPlay: PlaybackAirPlayState?
@@ -307,6 +308,12 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
         if lifetime.policy == .pictureInPicture { subscribeMedia(lifetime, epoch: epoch) }
     }
 
+    /// Test seam: the adapter's coalesced media refresh, run now.
+    func refreshMediaForTesting() { if let lifetime { refreshMedia(lifetime, epoch: bridge.epoch) } }
+
+    /// Test seam: what `.playing` does to the delivered track snapshots.
+    func forgetTracksForTesting() { lifetime?.forgetTracks() }
+
     /// True while this lifetime watches media publishers (test seam).
     var observesMediaForTesting: Bool { lifetime?.observesMedia ?? false }
 
@@ -335,6 +342,14 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
             engine.$currentAVPlayer.map { _ in }.eraseToAnyPublisher(),
             engine.$playbackPhase.map { _ in }.eraseToAnyPublisher(),
         ]
+        // `.playing` is delivered inline while the track refresh is queued, so the controller can see `.playing`
+        // before the settled lists. Forget the delivered track snapshots on `.playing`: the queued refresh then
+        // sends the settled lists AFTER it, which is what lets an empty list count as authoritative.
+        engine.$playbackPhase
+            .sink { [weak lifetime] phase in
+                MainActor.assumeIsolated { if PlaybackPhaseMapping.status(phase) == .playing { lifetime?.forgetTracks() } }
+            }
+            .store(in: &lifetime.cancellables)
         Publishers.MergeMany(triggers)
             .sink { [weak self, weak lifetime] in
                 MainActor.assumeIsolated {
@@ -412,18 +427,7 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
         guard bridge.isCurrent(epoch), self.lifetime === lifetime else { return }
         let engine = lifetime.engine
 
-        let subtitles = TrackSnapshot(
-            tracks: engine.subtitleTracks.map(Self.track(from:)), selectedID: engine.activeSubtitleTrackIndex)
-        if subtitles != lifetime.lastSubtitles {
-            lifetime.lastSubtitles = subtitles
-            bridge.handle(engineEvent: .subtitleTracks(subtitles.tracks, selectedID: subtitles.selectedID), epoch: epoch)
-        }
-        let audio = TrackSnapshot(
-            tracks: engine.audioTracks.map(Self.track(from:)), selectedID: engine.activeAudioTrackIndex)
-        if audio != lifetime.lastAudio {
-            lifetime.lastAudio = audio
-            bridge.handle(engineEvent: .audioTracks(audio.tracks, selectedID: audio.selectedID), epoch: epoch)
-        }
+        // Facts first: the route a snapshot belongs to must be current before its track lists are delivered.
         let delivery = Self.delivery(from: engine.audioDelivery)
         let facts = PlaybackMediaFacts(
             videoCodec: PlaybackFactSanitizer.codec(engine.sourceVideoCodecName),
@@ -436,6 +440,18 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
         if facts != lifetime.lastFacts {
             lifetime.lastFacts = facts
             bridge.handle(engineEvent: .mediaFacts(facts), epoch: epoch)
+        }
+        let subtitles = TrackSnapshot(
+            tracks: engine.subtitleTracks.map(Self.track(from:)), selectedID: engine.activeSubtitleTrackIndex)
+        if subtitles != lifetime.lastSubtitles {
+            lifetime.lastSubtitles = subtitles
+            bridge.handle(engineEvent: .subtitleTracks(subtitles.tracks, selectedID: subtitles.selectedID), epoch: epoch)
+        }
+        let audio = TrackSnapshot(
+            tracks: engine.audioTracks.map(Self.track(from:)), selectedID: engine.activeAudioTrackIndex)
+        if audio != lifetime.lastAudio {
+            lifetime.lastAudio = audio
+            bridge.handle(engineEvent: .audioTracks(audio.tracks, selectedID: audio.selectedID), epoch: epoch)
         }
         let airPlay = PlaybackAirPlayState(
             pictureStaysLocal: engine.airPlayPictureStaysLocal,

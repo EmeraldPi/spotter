@@ -259,7 +259,9 @@ struct PlaybackControllerTrackSelectionTests {
         #expect(count("subtitle=3", engine2) == 1)
     }
 
-    @Test func emptySnapshotReceivedBeforePlayingRejectsTheRememberedPick() async {
+    // Round 2: the startup list the adapter emits before playback is empty and stale (it encoded the old
+    // "authoritative on `.playing`" rule, which lost the pick). Only a list delivered after `.playing` is settled.
+    @Test func emptyStartupListThenPlayingThenPopulatedListRestoresThePick() async {
         let (rig, engine1) = await started()
         engine1.emit(.status(.playing))
         engine1.emit(.subtitleTracks([sub(3, "eng")], selectedID: nil))
@@ -267,8 +269,22 @@ struct PlaybackControllerTrackSelectionTests {
         engine1.emit(.subtitleTracks([sub(3, "eng")], selectedID: 3))
         await recover(rig)
         let engine2 = rig.factory.engines[1]
-        engine2.emit(.subtitleTracks([], selectedID: nil))  // an authoritative "no tracks"
+        engine2.emit(.subtitleTracks([], selectedID: nil))  // the adapter's startup list
         engine2.emit(.status(.playing))
+        engine2.emit(.subtitleTracks([sub(3, "eng")], selectedID: nil))  // the settled list
+        #expect(count("subtitle=3", engine2) == 1)
+    }
+
+    @Test func emptyListDeliveredAfterPlayingRejectsTheRememberedPick() async {
+        let (rig, engine1) = await started()
+        engine1.emit(.status(.playing))
+        engine1.emit(.subtitleTracks([sub(3, "eng")], selectedID: nil))
+        rig.controller.selectSubtitle(id: 3)
+        engine1.emit(.subtitleTracks([sub(3, "eng")], selectedID: 3))
+        await recover(rig)
+        let engine2 = rig.factory.engines[1]
+        engine2.emit(.status(.playing))
+        engine2.emit(.subtitleTracks([], selectedID: nil))  // settled: genuinely no tracks
         engine2.emit(.subtitleTracks([sub(3, "eng")], selectedID: nil))
         #expect(!engine2.log.contains("subtitle=3"))
     }
