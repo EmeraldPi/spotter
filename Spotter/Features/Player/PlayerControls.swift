@@ -14,6 +14,8 @@ struct PlayerControls: View {
     var pip: PlayerPiPController?
     /// Whether the two control rows are showing. The notice between them is always shown.
     var isShown = true
+    /// The player's own window scene; Rotate acts on it alone.
+    var sceneID: String?
     @Environment(PlaybackCoordinator.self) private var coordinator
     @State private var showsInfo = false
     @State private var picker: PlayerTrackPickerKind?
@@ -105,10 +107,11 @@ struct PlayerControls: View {
                 }
                 // iPhone only: iPad ignores the request under Stage Manager and split view.
                 if orientationLock.offersRotate {
-                    let rotation = PlayerControlLabels.rotation(isLandscape: orientationLock.isLandscape)
+                    let rotation = PlayerControlLabels.rotation(isLandscape: orientationLock.isLandscape(in: sceneID))
                     PlayerControlButton(title: rotation.title, systemImage: rotation.systemImage, value: rotation.value) {
                         onInteract()
-                        orientationLock.toggle(playerID: controller.id, currentPlayerID: coordinator.singlePlayer?.id)
+                        orientationLock.toggle(
+                            playerID: controller.id, currentPlayerID: coordinator.singlePlayer?.id, scene: sceneID)
                     }
                 }
             }

@@ -1,72 +1,96 @@
 import Observation
 import UIKit
 
-/// Holds the app's supported-orientation mask for the single player's Rotate button. The app delegate returns
-/// `supportedMask`; a Rotate-in narrows it to landscape and asks the system to turn. What the button shows and does
-/// follows the scene's actual interface orientation (`refresh()`), never the request, so a landscape-opened player
-/// reads "Landscape" and a refused request cannot strand the mask.
+/// Holds the supported-orientation mask, per scene, for the single player's Rotate button. The app delegate returns
+/// `supportedMask(for:)` for the window it is asked about; a Rotate-in narrows only the player's own scene to landscape
+/// and asks that scene to turn. What the button shows and does follows the scene's actual interface orientation
+/// (`refresh(scene:)`), never the request, so a landscape-opened player reads "Landscape" and a refused request cannot
+/// strand the mask.
 @Observable
 @MainActor
 final class PlayerOrientationLock {
     static let shared = PlayerOrientationLock(requester: UIKitOrientationRequester())
 
-    private(set) var supportedMask: UIInterfaceOrientationMask
-    /// The scene's actual orientation, as of the last `refresh()`.
-    private(set) var isLandscape = false
-    /// The player whose Rotate narrowed the mask; only its end (or a denial of its request) restores.
-    @ObservationIgnored private var overrideOwner: UUID?
+    private struct SceneState {
+        /// The player whose Rotate narrowed the mask. It is the obligation to bring the scene back to portrait: it
+        /// outlives a Rotate-out until portrait is actually observed, or the player ends.
+        var owner: UUID?
+        var forcesLandscape = false
+        var isLandscape = false
+    }
+
+    private var scenes: [String: SceneState] = [:]
     /// Identifies the newest request, so a late denial of an older one is ignored.
     @ObservationIgnored private var requestToken = 0
     @ObservationIgnored private let requester: any OrientationRequesting
 
     init(requester: any OrientationRequesting) {
         self.requester = requester
-        supportedMask = requester.isPhone ? .allButUpsideDown : .all
-        isLandscape = requester.interfaceOrientation?.isLandscape ?? false
     }
 
     var offersRotate: Bool { requester.isPhone }
 
-    /// Re-reads the scene; call when the player appears and whenever its geometry changes.
-    func refresh() {
-        let landscape = requester.interfaceOrientation?.isLandscape ?? false
-        if landscape != isLandscape { isLandscape = landscape }
+    func supportedMask(for scene: String?) -> UIInterfaceOrientationMask {
+        if let scene, scenes[scene]?.forcesLandscape == true { return .landscape }
+        return baseMask
+    }
+
+    func isLandscape(in scene: String?) -> Bool {
+        scene.flatMap { scenes[$0]?.isLandscape } ?? false
+    }
+
+    /// Re-reads the scene; call when the player appears and whenever its geometry changes. Observing portrait also
+    /// discharges a pending portrait obligation.
+    func refresh(scene: String?) {
+        guard let scene else { return }
+        let landscape = requester.interfaceOrientation(in: scene)?.isLandscape ?? false
+        var state = scenes[scene] ?? SceneState()
+        let wasLandscape = state.isLandscape
+        state.isLandscape = landscape
+        if !landscape, !state.forcesLandscape { state.owner = nil }
+        if wasLandscape != landscape || scenes[scene]?.owner != state.owner { scenes[scene] = state }
     }
 
     /// `currentPlayerID` is the coordinator's presented controller; a button of any other (stale) controller does nothing.
-    func toggle(playerID: UUID, currentPlayerID: UUID?) {
-        guard offersRotate, playerID == currentPlayerID else { return }
-        refresh()
+    func toggle(playerID: UUID, currentPlayerID: UUID?, scene: String?) {
+        guard offersRotate, playerID == currentPlayerID, let scene else { return }
+        refresh(scene: scene)
+        var state = scenes[scene] ?? SceneState()
         requestToken += 1
-        if isLandscape {
-            overrideOwner = nil
-            supportedMask = baseMask
-            requester.apply(supported: baseMask, requesting: .portrait, onDenied: {})
+        if state.isLandscape {
+            // Restore the mask now, but keep the owner: the scene is not portrait until we see it.
+            state.forcesLandscape = false
+            scenes[scene] = state
+            requester.apply(in: scene, supported: baseMask, requesting: .portrait, onDenied: {})
         } else {
             let token = requestToken
-            overrideOwner = playerID
-            supportedMask = .landscape
-            requester.apply(supported: .landscape, requesting: .landscapeRight) { [weak self] in
-                self?.requestDenied(token: token, owner: playerID)
+            state.owner = playerID
+            state.forcesLandscape = true
+            scenes[scene] = state
+            requester.apply(in: scene, supported: .landscape, requesting: .landscapeRight) { [weak self] in
+                self?.requestDenied(token: token, owner: playerID, scene: scene)
             }
         }
     }
 
     /// The player view for `id` went away (Close, `closeSingle(id:)`, any dismissal).
     func playerEnded(id: UUID) {
-        guard overrideOwner == id else { return }
+        guard let (scene, state) = scenes.first(where: { $0.value.owner == id }) else { return }
         requestToken += 1
-        overrideOwner = nil
-        supportedMask = baseMask
-        requester.apply(supported: baseMask, requesting: .portrait, onDenied: {})
+        var cleared = state
+        cleared.owner = nil
+        cleared.forcesLandscape = false
+        scenes[scene] = cleared
+        requester.apply(in: scene, supported: baseMask, requesting: .portrait, onDenied: {})
     }
 
     private var baseMask: UIInterfaceOrientationMask { requester.isPhone ? .allButUpsideDown : .all }
 
-    private func requestDenied(token: Int, owner: UUID) {
-        guard requestToken == token, overrideOwner == owner else { return }
-        overrideOwner = nil
-        supportedMask = baseMask
-        requester.apply(supported: baseMask, requesting: nil, onDenied: {})
+    private func requestDenied(token: Int, owner: UUID, scene: String) {
+        guard requestToken == token, var state = scenes[scene], state.owner == owner, state.forcesLandscape else { return }
+        state.owner = nil
+        state.forcesLandscape = false
+        scenes[scene] = state
+        requester.apply(in: scene, supported: baseMask, requesting: nil, onDenied: {})
     }
 }

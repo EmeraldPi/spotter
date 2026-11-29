@@ -1,36 +1,35 @@
 import UIKit
 
-/// The seam between the orientation policy and UIKit, so the policy is testable without a window scene.
+/// The seam between the orientation policy and UIKit, so the policy is testable without window scenes. A scene is named
+/// by its session's persistent identifier: the app supports several scenes, and the player's own scene is the only one
+/// ever read or changed.
 @MainActor
 protocol OrientationRequesting {
     /// iPad (Stage Manager, split view) ignores orientation requests and keeps all four orientations.
     var isPhone: Bool { get }
-    /// What the presenting scene is actually showing; nil without a scene.
-    var interfaceOrientation: UIInterfaceOrientation? { get }
-    /// Publishes the supported mask, then (when `requesting` is non-nil) asks the system to move there.
+    /// What `scene` is actually showing; nil when it is gone.
+    func interfaceOrientation(in scene: String) -> UIInterfaceOrientation?
+    /// Publishes the supported mask for `scene`, then (when `requesting` is non-nil) asks that scene to move there.
     /// `onDenied` runs if UIKit refuses the geometry request.
     func apply(
-        supported: UIInterfaceOrientationMask, requesting: UIInterfaceOrientationMask?,
+        in scene: String, supported: UIInterfaceOrientationMask, requesting: UIInterfaceOrientationMask?,
         onDenied: @escaping @MainActor () -> Void)
 }
 
-/// Public API only: invalidate the supported orientations on the view controllers, then request a geometry update.
+/// Public API only: invalidate the supported orientations on the scene's view controllers, then request a geometry update.
 @MainActor
 struct UIKitOrientationRequester: OrientationRequesting {
     var isPhone: Bool { UIDevice.current.isPhone }
 
-    var interfaceOrientation: UIInterfaceOrientation? { scene?.effectiveGeometry.interfaceOrientation }
-
-    private var scene: UIWindowScene? {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        return scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first
+    func interfaceOrientation(in scene: String) -> UIInterfaceOrientation? {
+        windowScene(scene)?.effectiveGeometry.interfaceOrientation
     }
 
     func apply(
-        supported: UIInterfaceOrientationMask, requesting: UIInterfaceOrientationMask?,
+        in sceneID: String, supported: UIInterfaceOrientationMask, requesting: UIInterfaceOrientationMask?,
         onDenied: @escaping @MainActor () -> Void
     ) {
-        guard let scene else {
+        guard let scene = windowScene(sceneID) else {
             if requesting != nil { onDenied() }
             return
         }
@@ -43,5 +42,11 @@ struct UIKitOrientationRequester: OrientationRequesting {
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: requesting)) { _ in
             Task { @MainActor in onDenied() }
         }
+    }
+
+    private func windowScene(_ id: String) -> UIWindowScene? {
+        UIApplication.shared.connectedScenes.lazy
+            .compactMap { $0 as? UIWindowScene }
+            .first { $0.session.persistentIdentifier == id }
     }
 }

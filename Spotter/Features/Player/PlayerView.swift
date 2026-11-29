@@ -13,6 +13,8 @@ struct PlayerView: View {
     @State private var chrome = AutoHidingVisibility()
     /// Built on appear, once the coordinator is in the environment.
     @State private var pip: PlayerPiPController?
+    /// The window scene this player is in (reported once the view has a window).
+    @State private var sceneID: String?
 
     var body: some View {
         // VoiceOver users cannot tap the video to reveal controls, so they stay visible then.
@@ -44,16 +46,23 @@ struct PlayerView: View {
                 pip: pip,
                 // Hidden rows take no touches (the first tap reaches the video and only reveals them); the AirPlay
                 // notice between them stays up whatever the chrome is doing.
-                isShown: showsControls
+                isShown: showsControls,
+                sceneID: sceneID
             )
             .animation(reduceMotion ? nil : .smooth, value: showsControls)
         }
         .background { SceneCaptureProbe { controller.setScreenMirrored($0) } }
+        .background {
+            PlayerSceneProbe {
+                sceneID = $0
+                orientationLock.refresh(scene: $0)
+            }
+        }
         .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { _ in
-            orientationLock.refresh()
+            orientationLock.refresh(scene: sceneID)
         }
         .onAppear {
-            orientationLock.refresh()
+            orientationLock.refresh(scene: sceneID)
             chrome.interact()
             let binding = pip ?? PlayerPiPController(
                 controller: controller, coordinator: coordinator,

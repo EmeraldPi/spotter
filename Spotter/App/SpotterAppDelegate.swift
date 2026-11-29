@@ -1,11 +1,12 @@
 import UIKit
 
-/// Supplies the supported orientations from the player's orientation lock: the Rotate button narrows them to landscape
-/// on iPhone; on iPad the lock keeps `.all`, matching the target's four iPad orientations.
+/// Supplies the supported orientations from the player's orientation lock, for the scene of the window it is asked about:
+/// the Rotate button narrows only the player's own scene to landscape on iPhone; iPad keeps `.all`.
 final class SpotterAppDelegate: NSObject, UIApplicationDelegate {
     func application(
         _ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?
     ) -> UIInterfaceOrientationMask {
-        MainActor.assumeIsolated { PlayerOrientationLock.shared.supportedMask }
+        let scene = window?.windowScene?.session.persistentIdentifier
+        return MainActor.assumeIsolated { PlayerOrientationLock.shared.supportedMask(for: scene) }
     }
 }
