@@ -76,6 +76,6 @@ struct TVGamesView: View {
                 }
             }
         }
-        .liveScoreLease(hasLive: hasLive)
+        .liveScoreLease(needsPolling: hasLive)
     }
 }

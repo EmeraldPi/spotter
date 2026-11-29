@@ -16,10 +16,20 @@ struct GamesView: View {
     }
 
     var body: some View {
+        // Re-evaluated every minute while on screen, so a kickoff crossing moves the feed and starts polling
+        // without any user action. The timeline pauses off-screen and in the background.
+        TimelineView(.everyMinute) { context in
+            content(now: context.date)
+        }
+    }
+
+    @ViewBuilder
+    private func content(now: Date) -> some View {
         let feed = HomeFeedBuilder.build(
             games: scheduleStore.games, day: day, filter: filter,
-            preferences: preferencesStore.preferences, now: .now, calendar: .current)
-        let hasLive = feed.featured.contains(where: \.isLive) || feed.rows.contains { $0.games.contains(where: \.isLive) }
+            preferences: preferencesStore.preferences, now: now, calendar: .current)
+        let visibleGames = feed.featured + feed.rows.flatMap(\.games)
+        let needsPolling = ScheduleStore.needsPolling(in: visibleGames, now: now)
 
         let presentation = GamesEmptyPresentation.resolve(
             hasFetched: scheduleStore.lastFullFetch != nil, isRefreshing: scheduleStore.isRefreshing,
@@ -73,7 +83,7 @@ struct GamesView: View {
                 }
             }
         }
-        .liveScoreLease(hasLive: hasLive)
+        .liveScoreLease(needsPolling: needsPolling)
     }
 }
 

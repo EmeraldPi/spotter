@@ -225,6 +225,11 @@ final class ScheduleStore {
         }
     }
 
+    /// Whether any of `games` is worth a live poll at `now` (the same rule as `pollLeagues`).
+    nonisolated static func needsPolling(in games: [Game], now: Date) -> Bool {
+        !pollLeagues(in: games, now: now).isEmpty
+    }
+
     private static func sortKey(_ query: LeagueQuery) -> String {
         "\(query.sport.rawValue)/\(query.leagueSlug ?? "")"
     }

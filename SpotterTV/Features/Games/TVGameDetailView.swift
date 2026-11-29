@@ -31,6 +31,6 @@ struct TVGameDetailView: View {
                 ContentUnavailableView("Game not found", systemImage: "sportscourt")
             }
         }
-        .liveScoreLease(hasLive: isLive)
+        .liveScoreLease(needsPolling: isLive)
     }
 }

@@ -72,7 +72,7 @@ struct SearchView: View {
             .navigationDestination(for: SearchRoute.self) { GameDetailView(gameID: $0.gameID) }
             // Inside the stack: pushing a game page releases Search's lease while the page takes its own.
             .liveScoreLease(
-                hasLive: isSelected && navigation.path.isEmpty
+                needsPolling: isSelected && navigation.path.isEmpty
                     && (visible.games.contains(where: \.isLive)
                         || visible.teams.contains { $0.nextGame?.isLive == true }))
         }

@@ -1,6 +1,6 @@
 import Foundation
 
-/// One screen's live-poll lease: held only while the screen is presented, shows live content and the scene is not
+/// One screen's live-poll lease: held only while the screen is presented, needs live-score polling (live, or about to start) and the scene is not
 /// backgrounded (`.inactive` alone keeps it). Pure policy so it is testable without SwiftUI; deduplicated and
 /// idempotent, and it only ever touches its own owner's demand.
 @MainActor
@@ -14,8 +14,8 @@ final class ScreenLiveLease {
         self.setVisibility = setVisibility
     }
 
-    func update(hasLive: Bool, isPresented: Bool, isForeground: Bool) {
-        let wanted = hasLive && isPresented && isForeground
+    func update(needsPolling: Bool, isPresented: Bool, isForeground: Bool) {
+        let wanted = needsPolling && isPresented && isForeground
         guard wanted != isLeased else { return }
         isLeased = wanted
         setVisibility(wanted, owner)

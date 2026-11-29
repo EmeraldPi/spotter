@@ -10,11 +10,18 @@ struct LeagueGamesView: View {
     @Environment(PreferencesStore.self) private var preferencesStore
 
     var body: some View {
+        TimelineView(.everyMinute) { context in
+            content(now: context.date)
+        }
+    }
+
+    @ViewBuilder
+    private func content(now: Date) -> some View {
         let feed = HomeFeedBuilder.build(
             games: scheduleStore.games, day: day, filter: filter,
-            preferences: preferencesStore.preferences, now: .now, calendar: .current)
+            preferences: preferencesStore.preferences, now: now, calendar: .current)
         let row = feed.rows.first { $0.id == leagueID }
-        let hasLive = row?.games.contains(where: \.isLive) ?? false
+        let needsPolling = ScheduleStore.needsPolling(in: row?.games ?? [], now: now)
 
         Group {
             if let row {
@@ -32,6 +39,6 @@ struct LeagueGamesView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
-        .liveScoreLease(hasLive: hasLive)
+        .liveScoreLease(needsPolling: needsPolling)
     }
 }

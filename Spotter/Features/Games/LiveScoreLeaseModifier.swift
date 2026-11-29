@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Thin adapter from a screen's lifecycle (appear/disappear, scene phase, live state) to `ScreenLiveLease`.
 struct LiveScoreLeaseModifier: ViewModifier {
-    let hasLive: Bool
+    let needsPolling: Bool
     @Environment(ScheduleStore.self) private var scheduleStore
     @Environment(\.scenePhase) private var scenePhase
     @State private var lease: ScreenLiveLease?
@@ -19,7 +19,7 @@ struct LiveScoreLeaseModifier: ViewModifier {
                 isPresented = false
                 apply()
             }
-            .onChange(of: hasLive) { apply() }
+            .onChange(of: needsPolling) { apply() }
             .onChange(of: scenePhase) { apply() }
     }
 
@@ -28,11 +28,11 @@ struct LiveScoreLeaseModifier: ViewModifier {
             scheduleStore.setLiveContentVisible(visible, owner: owner)
         }
         self.lease = lease
-        lease.update(hasLive: hasLive, isPresented: isPresented, isForeground: scenePhase != .background)
+        lease.update(needsPolling: needsPolling, isPresented: isPresented, isForeground: scenePhase != .background)
     }
 }
 
 extension View {
-    /// Holds this screen's own live-score polling lease while it is visible, live and in the foreground.
-    func liveScoreLease(hasLive: Bool) -> some View { modifier(LiveScoreLeaseModifier(hasLive: hasLive)) }
+    /// Holds this screen's own live-score polling lease while it is visible, needs polling (live or starting soon) and in the foreground.
+    func liveScoreLease(needsPolling: Bool) -> some View { modifier(LiveScoreLeaseModifier(needsPolling: needsPolling)) }
 }

@@ -36,6 +36,6 @@ struct TVLeagueGamesView: View {
                     .navigationTitle("League")
             }
         }
-        .liveScoreLease(hasLive: hasLive)
+        .liveScoreLease(needsPolling: hasLive)
     }
 }

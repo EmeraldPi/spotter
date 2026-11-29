@@ -8,8 +8,15 @@ struct GameDetailView: View {
     @Environment(\.openTab) private var openTab
 
     var body: some View {
+        TimelineView(.everyMinute) { context in
+            content(now: context.date)
+        }
+    }
+
+    @ViewBuilder
+    private func content(now: Date) -> some View {
         let game = scheduleStore.game(id: gameID)
-        let isLive = game?.isLive ?? false
+        let needsPolling = game.map { ScheduleStore.needsPolling(in: [$0], now: now) } ?? false
 
         Group {
             if let game {
@@ -31,7 +38,7 @@ struct GameDetailView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
-        .liveScoreLease(hasLive: isLive)
+        .liveScoreLease(needsPolling: needsPolling)
     }
 }
 

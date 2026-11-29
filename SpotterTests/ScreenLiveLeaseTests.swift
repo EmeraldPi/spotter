@@ -13,37 +13,37 @@ struct ScreenLiveLeaseTests {
     @Test func backgroundReleasesAndForegroundRestoresPerOwner() async {
         let h = ScheduleLeaseHarness()
         let games = lease(h), detail = lease(h), league = lease(h)
-        for l in [games, detail, league] { l.update(hasLive: true, isPresented: true, isForeground: true) }
+        for l in [games, detail, league] { l.update(needsPolling: true, isPresented: true, isForeground: true) }
         await settle()
         #expect(h.clock.pendingSleeps == 1)
 
         // `.inactive` alone is still foreground: nothing changes.
-        for l in [games, detail, league] { l.update(hasLive: true, isPresented: true, isForeground: true) }
+        for l in [games, detail, league] { l.update(needsPolling: true, isPresented: true, isForeground: true) }
 
-        games.update(hasLive: true, isPresented: true, isForeground: false)
-        detail.update(hasLive: true, isPresented: true, isForeground: false)
+        games.update(needsPolling: true, isPresented: true, isForeground: false)
+        detail.update(needsPolling: true, isPresented: true, isForeground: false)
         await settle()
         #expect(h.clock.pendingSleeps == 1)  // the league screen's own lease still holds the loop
-        league.update(hasLive: true, isPresented: true, isForeground: false)
+        league.update(needsPolling: true, isPresented: true, isForeground: false)
         await settle()
         #expect(h.clock.pendingSleeps == 0)  // all backgrounded: loop stopped
 
-        games.update(hasLive: true, isPresented: true, isForeground: true)
+        games.update(needsPolling: true, isPresented: true, isForeground: true)
         await settle()
         #expect(h.clock.pendingSleeps == 1)
         await h.clock.advance(by: 30)
         await settle(400)
         #expect(await h.loader.entered > 0)
-        for l in [games, detail, league] { l.update(hasLive: false, isPresented: false, isForeground: true) }
+        for l in [games, detail, league] { l.update(needsPolling: false, isPresented: false, isForeground: true) }
     }
 
     @Test func foregroundDoesNotRestoreAScreenThatIsNoLongerPresented() async {
         let h = ScheduleLeaseHarness()
         let page = lease(h)
-        page.update(hasLive: true, isPresented: true, isForeground: true)
-        page.update(hasLive: true, isPresented: true, isForeground: false)
-        page.update(hasLive: true, isPresented: false, isForeground: false)  // popped while backgrounded
-        page.update(hasLive: true, isPresented: false, isForeground: true)
+        page.update(needsPolling: true, isPresented: true, isForeground: true)
+        page.update(needsPolling: true, isPresented: true, isForeground: false)
+        page.update(needsPolling: true, isPresented: false, isForeground: false)  // popped while backgrounded
+        page.update(needsPolling: true, isPresented: false, isForeground: true)
         await settle()
         #expect(h.clock.pendingSleeps == 0)
     }
@@ -51,14 +51,14 @@ struct ScreenLiveLeaseTests {
     @Test func nonLiveScreensNeverLeaseAndDuplicatesAreIgnored() async {
         let h = ScheduleLeaseHarness()
         let page = lease(h)
-        page.update(hasLive: false, isPresented: true, isForeground: true)
+        page.update(needsPolling: false, isPresented: true, isForeground: true)
         await settle()
         #expect(h.clock.pendingSleeps == 0)
-        page.update(hasLive: true, isPresented: true, isForeground: true)
+        page.update(needsPolling: true, isPresented: true, isForeground: true)
         await tick()
-        page.update(hasLive: true, isPresented: true, isForeground: true)
+        page.update(needsPolling: true, isPresented: true, isForeground: true)
         #expect(h.clock.pendingSleeps == 1)
-        page.update(hasLive: false, isPresented: true, isForeground: true)
+        page.update(needsPolling: false, isPresented: true, isForeground: true)
     }
 
     private func tick() async { await settle() }
