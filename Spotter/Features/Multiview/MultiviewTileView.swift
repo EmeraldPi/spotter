@@ -36,6 +36,8 @@ struct MultiviewTileView: View {
                     .padding(.bottom, MultiviewStripeInset.clamped(
                         stripeBottomInset, tileHeight: tileHeight, stripeHeight: stripeHeight))
             }
+            // The readout sits inside the tile's inner inset (clear of the rounded corners and the audible border).
+            .safeAreaPadding(MultiviewChromePolicy.tileReadoutInset(tileHeight: tileHeight))
             .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { tileHeight = $0 }
             .opacity(showsChrome ? 1 : 0)
         }

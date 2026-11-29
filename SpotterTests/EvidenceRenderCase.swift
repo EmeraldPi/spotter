@@ -20,13 +20,14 @@ enum EvidenceRenderCase: String, CaseIterable, Sendable {
     case diagnosticsBothFailedAX3Dark = "diagnostics-both-failed-ax3-dark"
     case gamesLandscapeDark = "games-landscape-dark"
     case diagnosticsLandscapeDark = "diagnostics-landscape-dark"
+    case multiviewLandscapeLight = "multiview-landscape-light"
 
     var options: EvidenceRenderer.Options {
         var options = EvidenceRenderer.Options()
         options.style = rawValue.hasSuffix("-dark") ? .dark : .light
         if rawValue.contains("-ax3-") { options.contentSize = .accessibilityExtraLarge }
         switch self {
-        case .gamesLandscapeDark, .diagnosticsLandscapeDark:
+        case .gamesLandscapeDark, .diagnosticsLandscapeDark, .multiviewLandscapeLight:
             options.size = CGSize(width: 874, height: 402)
             options.verticalSizeClass = .compact
         case .gameHeaderNilLogoLight, .gameHeaderNilLogoDark: options.size = CGSize(width: 402, height: 420)

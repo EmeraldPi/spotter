@@ -18,4 +18,21 @@ public enum MultiviewChromePolicy {
     public static func showsAudibleBorder(tileCount: Int, isAudible: Bool) -> Bool {
         isAudible && tileCount >= 2
     }
+
+    /// What sits behind the whole Multiview screen (including the safe-area bands around the canvas).
+    public enum Backdrop: Equatable, Sendable {
+        /// Video is on black edge to edge, whatever the root appearance (light, dark or system).
+        case black
+        /// The empty state inherits the theme background.
+        case theme
+    }
+
+    public static func backdrop(hasTiles: Bool) -> Backdrop { hasTiles ? .black : .theme }
+
+    /// The hand-made glass pill is 44 pt tall in a regular toolbar; a compact-height (landscape) bar is shorter, and a
+    /// 44 pt pill would be clipped by it.
+    public static func toolbarPillMinHeight(compactHeight: Bool) -> Double { compactHeight ? 32 : 44 }
+
+    /// Padding that keeps a tile's readout clear of its rounded corners and edge; tiny tiles get a tighter inset.
+    public static func tileReadoutInset(tileHeight: Double) -> Double { tileHeight < 120 ? 4 : 6 }
 }

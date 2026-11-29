@@ -11,6 +11,8 @@ struct AudioSessionNotice: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .glassEffect(.regular, in: .capsule)
+                // Clear of the Dynamic Island / side insets in landscape.
+                .safeAreaPadding(.horizontal, 16)
                 .accessibilityIdentifier("audio-session-notice")
         }
     }

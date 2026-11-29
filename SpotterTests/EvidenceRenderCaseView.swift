@@ -35,6 +35,13 @@ struct EvidenceRenderCaseView: View {
         default: store = PreviewData.scheduleStore()
         }
         _scheduleStore = State(initialValue: store)
+        if renderCase == .multiviewLandscapeLight {
+            // Four fake-engine tiles at the expanded (landscape) viewport limit.
+            let coordinator = PlaybackCoordinator.preview()
+            coordinator.applyContext(selectedTab: .multiview, scenePhase: .active, visibleLimit: 4)
+            coordinator.seedMultiviewDemo(.four)
+            _coordinator = State(initialValue: coordinator)
+        }
     }
 
     var body: some View {
@@ -68,6 +75,8 @@ struct EvidenceRenderCaseView: View {
                 presentation: .unavailable("Couldn't reach ESPN."), day: .today, filter: .constant(FeedFilter()), retry: {})
         case .ghostBeforeCutoffAX3Light, .ghostAtCutoffAX3Dark, .ghostMMAAX3Light, .gamesLandscapeDark:
             GamesView()
+        case .multiviewLandscapeLight:
+            MultiviewView()
         case .diagnosticsRecoveredAX3Light, .diagnosticsEmptyAX3Dark, .diagnosticsBothFailedAX3Light,
             .diagnosticsBothFailedAX3Dark, .diagnosticsLandscapeDark:
             NavigationStack { ScheduleDiagnosticsView() }
