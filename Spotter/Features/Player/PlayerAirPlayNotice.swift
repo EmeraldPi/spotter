@@ -5,14 +5,18 @@ import SwiftUI
 /// announced once to VoiceOver. "Show on TV" asks the engine to move the picture (it reloads internally).
 struct PlayerAirPlayNotice: View {
     let controller: PlaybackController
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         if let notice = AirPlayNoticePresentation.make(controller.airPlay) {
-            HStack(spacing: 12) {
+            // Beside each other normally; stacked at accessibility sizes, where a side-by-side button breaks words.
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+            layout {
                 Text(notice.message)
                     .font(.footnote)
                     .foregroundStyle(.white)
                     .fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(typeSize.isAccessibilitySize ? .center : .leading)
                 if let actionTitle = notice.actionTitle {
                     Button(actionTitle) { controller.showVideoOnReceiver() }
                         .buttonStyle(.bordered)
@@ -24,7 +28,7 @@ struct PlayerAirPlayNotice: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            .background(.black.opacity(0.7), in: .capsule)
+            .background(.black.opacity(0.7), in: .rect(cornerRadius: 28))
             .padding(.horizontal)
             .accessibilityElement(children: .contain)
             .onAppear { AccessibilityNotification.Announcement(notice.message).post() }

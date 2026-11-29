@@ -152,7 +152,7 @@ Each item names its owning test(s).
   - `$softwarePiPSource`, `$currentAVPlayer`, `$videoRoute` and the state sink each call `tracker.update(native: nativePlayerLayer, software: softwarePiPSource)` and emit `.pictureSourceChanged` when it returns true. `nativePlayerLayer` is not published, so it is re-read on each of these.
 - Every `TrackInfo` becomes `PlaybackTrack.sanitized(...)`, and `name` is dropped. `currentSubtitleFrame()` maps `subtitleCues` (rich text flattened) together with `clock.sourceTime` and `clock.sourceTimeFollowsPicture`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```swift
 // PlaybackFactSanitizerTests
@@ -216,23 +216,23 @@ func decoderLabelRejectsAnythingOutsideGrammar(raw: String)   // == nil
 
 The Kit `FakePlaybackEngine` logs `"policy=…"`, `"pip=Bool"`, `"claim"`, `"subtitle=id|off"`, `"audio=id"`, `"nativeRendering=Bool"`, `"receiverVideo=Bool"`, `"mirrored=Bool"`, `"gravity=fit|fill"`, `"play"`, `"pause"`. It exposes `var needsForegroundVideoRestore`, `var pictureSource` and `var subtitleFrame`. The adapter gets `internal func loadOptions() -> PlaybackLoadOptions` for the seam tests.
 
-- [ ] **Step 2: Run and confirm failure**
+- [x] **Step 2: Run and confirm failure**
 
 Run: `swift test --package-path SpotterKit --filter 'PlaybackFactSanitizerTests|PlaybackDisplayTextTests|PlaybackEngineConfigurationTests|PlaybackLoadOptionsTests|PlaybackPictureSourceTrackerTests|PlaybackRemoteCommandMappingTests|AetherPlaybackEngineSeamTests|PlaybackControllerMediaStateTests'`
 Expected: compile failure (types missing).
 
-- [ ] **Step 3: Implement seam types, sanitizers, display text, tracker, mapping, configuration and load options**
+- [x] **Step 3: Implement seam types, sanitizers, display text, tracker, mapping, configuration and load options**
 
-- [ ] **Step 4: Wire the adapter** per the adapter rules above.
+- [x] **Step 4: Wire the adapter** per the adapter rules above.
 
-- [ ] **Step 5: Reduce the events in `PlaybackController`.** `installEngine` calls `applySessionPolicy(sessionPolicy, identity: .make(for: request))` before `load`. `releaseEngine()` clears all media state. `.remoteCommand` and the PiP/track reactions are added in Tasks 2–5. For now `.remoteCommand` is dropped.
+- [x] **Step 5: Reduce the events in `PlaybackController`.** `installEngine` calls `applySessionPolicy(sessionPolicy, identity: .make(for: request))` before `load`. `releaseEngine()` clears all media state. `.remoteCommand` and the PiP/track reactions are added in Tasks 2–5. For now `.remoteCommand` is dropped.
 
-- [ ] **Step 6: Confirm pass, no regressions**
+- [x] **Step 6: Confirm pass, no regressions**
 
 Run: `swift test --package-path SpotterKit` → all PASS (count = previous + new; record both).
 Run: `scripts/rules-check.sh` → 18 PASS + 1 INFO.
 
-- [ ] **Step 7: Commit**: `git add SpotterKit AGENTS.md && git commit -m "feat: add player media seam, positive sanitizers and per-policy engine configuration"`
+- [x] **Step 7: Commit**: `git add SpotterKit AGENTS.md && git commit -m "feat: add player media seam, positive sanitizers and per-policy engine configuration"`
 
 ---
 
@@ -262,7 +262,7 @@ This task proves the background/recovery contract without any AVKit or transport
   - `play` sets `controller.sessionPolicy = singlePolicy`, `onPictureInPictureSourceLost` and `replacementGate`. Transfer origins are stopped as today. Tile controllers never pass this path.
 - `SpotterApp` passes `singlePolicy: .pictureInPicture` in both production constructions. `SpotterTVApp` is unchanged, and `tv-app-wiring` stays PASS.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```swift
 // PlaybackControllerPiPTests (package; ManualPlaybackClock)
@@ -307,24 +307,24 @@ This task proves the background/recovery contract without any AVKit or transport
 
 The shared `FakePlaybackEngine` gains `lastAttemptID`, `emit(_:)`, `retryAccepts`, `pauseCount`, `playCount`, `claimCount`, `policies`, `pipLog` and `needsForegroundVideoRestore`. `FakeEngineHub` exposes `engines`. All of this is platform-neutral, so `shared-os-branches` stays PASS.
 
-- [ ] **Step 2: Run and confirm failure**
+- [x] **Step 2: Run and confirm failure**
 
 Run: `swift test --package-path SpotterKit --filter PlaybackControllerPiPTests`
 Run: `xcodebuild test -project Spotter.xcodeproj -scheme Spotter -destination 'platform=iOS Simulator,id=0F9489BB-B851-4084-BD4B-AD441DFB84C5' -resultBundlePath "$(mktemp -d)/t2.xcresult" -only-testing:SpotterTests/PlayerPiPLifecycleTests`
 Expected: compile failure.
 
-- [ ] **Step 3: Implement the controller PiP flag, source-loss callback, replacement fence and restore**
+- [x] **Step 3: Implement the controller PiP flag, source-loss callback, replacement fence and restore**
 
-- [ ] **Step 4: Implement the coordinator's `singleEligible` split, source-loss reaction, demand split, policy injection and restore call**
+- [x] **Step 4: Implement the coordinator's `singleEligible` split, source-loss reaction, demand split, policy injection and restore call**
 
-- [ ] **Step 5: Confirm pass**
+- [x] **Step 5: Confirm pass**
 
 Run: `swift test --package-path SpotterKit --filter PlaybackControllerPiPTests` → 7 executed, PASS.
 Run: `xcodebuild test -project Spotter.xcodeproj -scheme Spotter -destination 'platform=iOS Simulator,id=0F9489BB-B851-4084-BD4B-AD441DFB84C5' -resultBundlePath "$(mktemp -d)/t2.xcresult" -only-testing:SpotterTests/PlayerPiPLifecycleTests -only-testing:SpotterTests/PlaybackCoordinatorTests` → PlayerPiPLifecycleTests 15 executed, PASS, and PlaybackCoordinatorTests unchanged count, PASS.
 Run: `swift test --package-path SpotterKit`, then `scripts/test.sh`. If the owner mirror reports exit 149, the counts must still show 0 failures.
 Run: `SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test-tv.sh` → exit 0; TV unit = `main` + 1 function (`TVPlaybackPolicyTests`), UI unchanged.
 
-- [ ] **Step 6: Commit**: `git add SpotterKit Spotter SpotterTests SpotterTVTests AGENTS.md && git commit -m "feat: keep the single player eligible in background PiP and fence background recovery"`
+- [x] **Step 6: Commit**: `git add SpotterKit Spotter SpotterTests SpotterTVTests AGENTS.md && git commit -m "feat: keep the single player eligible in background PiP and fence background recovery"`
 
 ---
 
@@ -356,7 +356,7 @@ Run: `SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test-tv.sh` → exit 0; TV unit 
 - `PlayerPiPButtonState.make(isPossible:isActive:)`. Active → "Exit", `pip.exit`, **enabled regardless of `isPossible`**. Possible → "Enter", `pip.enter`, enabled. Otherwise "Unavailable", disabled. The title is always "Picture in Picture".
 - `PlayerView` owns `@State var pip: PlayerPiPController`. `PlayerControls` places the PiP button after the AirPlay slot (Task 4). `Info.plist` gains `UIBackgroundModes = [audio]`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```swift
 // PlaybackTransportReconcilerTests
@@ -397,21 +397,21 @@ Run: `SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test-tv.sh` → exit 0; TV unit 
 @Test func nowPlayingKeysMatchMediaPlayer()                  // MPMediaItemPropertyTitle == "title", MPMediaItemPropertyArtist == "artist"
 ```
 
-- [ ] **Step 2: Run and confirm failure**
+- [x] **Step 2: Run and confirm failure**
 
 Run: `swift test --package-path SpotterKit --filter PlaybackTransportReconcilerTests`
 Run: `xcodebuild test -project Spotter.xcodeproj -scheme Spotter -destination 'platform=iOS Simulator,id=0F9489BB-B851-4084-BD4B-AD441DFB84C5' -resultBundlePath "$(mktemp -d)/t3.xcresult" -only-testing:SpotterTests/PlayerTransportRouteTests -only-testing:SpotterTests/PlayerPiPControllerTests -only-testing:SpotterTests/PlayerPiPButtonStateTests -only-testing:SpotterTests/InfoPlistBackgroundModeTests`
 Expected: compile failure.
 
-- [ ] **Step 3: Implement the reconciler, remote routing, PiP play-without-reload, `handleRemote` and claims**
+- [x] **Step 3: Implement the reconciler, remote routing, PiP play-without-reload, `handleRemote` and claims**
 
-- [ ] **Step 4: Implement the system-controller protocol, the AVKit wrapper, `PlayerPiPController`, the button and the plist**
+- [x] **Step 4: Implement the system-controller protocol, the AVKit wrapper, `PlayerPiPController`, the button and the plist**
 
-- [ ] **Step 5: Confirm pass**
+- [x] **Step 5: Confirm pass**
 
 Run the Step 2 package command → 7 executed, PASS (actual). Run the Step 2 `xcodebuild` command → 23 executed (actual: transport 9 [plan 8 + the `ownPauseIsNotReportedBackAsAWindowCommand` echo test] + controller 9 [7 + 2 delivery tests from fix round 1] + button 3 + plist 2), PASS. Then run `swift test --package-path SpotterKit`, `scripts/test.sh` and `SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test-tv.sh` (TV counts as after Task 2).
 
-- [ ] **Step 6: Commit**: `git add SpotterKit Spotter SpotterTests AGENTS.md && git commit -m "feat: route PiP and lock-screen transport through the coordinator and bind PiP to both engine routes"`
+- [x] **Step 6: Commit**: `git add SpotterKit Spotter SpotterTests AGENTS.md && git commit -m "feat: route PiP and lock-screen transport through the coordinator and bind PiP to both engine routes"`
 
 ---
 
@@ -428,7 +428,7 @@ Run the Step 2 package command → 7 executed, PASS (actual). Run the Step 2 `xc
 - `AirPlayRoutePicker` wraps `AVRoutePickerView` (`prioritizesVideoDevices = true`, white tint, system label). It is placed first in the top-row trailing group, followed by PiP, Stream information and Add to Multiview.
 - `PlayerAirPlayNotice` is an inline capsule above the bottom row. It is visible regardless of chrome and posts `AccessibilityNotification.Announcement` on appear. "Show on TV" is a bordered button that calls `controller.showVideoOnReceiver()`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```swift
 // PlaybackControllerAirPlayTests
@@ -446,19 +446,19 @@ Run the Step 2 package command → 7 executed, PASS (actual). Run the Step 2 `xc
 @Test func activeReadsMirrored(); @Test func inactiveReadsNotMirrored()
 ```
 
-- [ ] **Step 2: Run and confirm failure**
+- [ ] **Step 2: Run and confirm failure** _(NOT marked complete: the red step was skipped/not observed; see the verification record.)_
 
 Run: `swift test --package-path SpotterKit --filter PlaybackControllerAirPlayTests`
 Run: `xcodebuild test -project Spotter.xcodeproj -scheme Spotter -destination 'platform=iOS Simulator,id=0F9489BB-B851-4084-BD4B-AD441DFB84C5' -resultBundlePath "$(mktemp -d)/t4.xcresult" -only-testing:SpotterTests/AirPlayNoticePresentationTests -only-testing:SpotterTests/SceneCaptureMappingTests`
 Expected: FAIL / compile failure.
 
-- [ ] **Step 3: Implement the controller commands, presentation, mapping and views.** Add no custom AirPlay toggle and no route logic. (`showOnTVKeepsGravityAndEngine` needs Task 6's gravity. Until Task 6, write it against `"receiverVideo=true"` with the same engine and extend it there.)
+- [x] **Step 3: Implement the controller commands, presentation, mapping and views.** Add no custom AirPlay toggle and no route logic. (`showOnTVKeepsGravityAndEngine` needs Task 6's gravity. Until Task 6, write it against `"receiverVideo=true"` with the same engine and extend it there.)
 
-- [ ] **Step 4: Confirm pass**
+- [x] **Step 4: Confirm pass**
 
 Run the Step 2 package command → 5 executed, PASS. Run the Step 2 `xcodebuild` command → 5 executed, PASS. Then run `swift test --package-path SpotterKit` and `scripts/test.sh`.
 
-- [ ] **Step 5: Commit**: `git add SpotterKit Spotter SpotterTests AGENTS.md && git commit -m "feat: add the AirPlay route picker and the picture-stays-local notice with Show on TV"`
+- [x] **Step 5: Commit**: `git add SpotterKit Spotter SpotterTests AGENTS.md && git commit -m "feat: add the AirPlay route picker and the picture-stays-local notice with Show on TV"`
 
 ---
 
@@ -496,7 +496,7 @@ Run the Step 2 package command → 5 executed, PASS. Run the Step 2 `xcodebuild`
 - `PlayerTrackPickerRow { id: Int?; title: String; isSelected: Bool; isEnabled: Bool }`, and `PlayerTrackPickerRows.subtitles(_:selected:locale:)` / `.audio(_:selected:canSelect:locale:)`. Subtitle rows start with Off. Audio has no Off row, and when `!canSelect` every row has `isEnabled == false` and the section footer reads "This stream's player chooses the audio track." (read-only list, as the spec says the list stays informational).
 - Views: the bottom row gets Subtitles (`captions.bubble`) and Audio tracks (`waveform`). A button is hidden only when its list is empty. `PlayerTrackPicker` is a `NavigationStack { List }` with a medium detent. The selected row shows a checkmark and `.isSelected`. A disabled row is not a button. Selecting dismisses the picker. While `.unavailableOffDevice` the subtitle picker shows the OD1-A line as a footer. `PlayerSubtitleOverlay` runs `TimelineView(.periodic(from: .now, by: 0.1))` only while ownership is `.overlay`. It reads `controller.subtitleFrame()` through `PlaybackSubtitleTimeline.visible`, places image cues with `containerRelativeFrame` + `.position`, and sets `.allowsHitTesting(false)` and `.accessibilityHidden(true)`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```swift
 // PlaybackTrackLabelTests (en_US): taggedAudio..., untaggedAudio..., untaggedSubtitle..., flagsAppendForcedAndSDH, unusableCodecIsOmitted,
@@ -550,23 +550,23 @@ Run the Step 2 package command → 5 executed, PASS. Run the Step 2 `xcodebuild`
 @Test func rowTitlesNeverCarryHostileText()                        // tracks built with .sanitized from hostile raw fields → titles "Track 1", "Track 2"; no "://", "@", "Bearer"
 ```
 
-- [ ] **Step 2: Run and confirm failure**
+- [x] **Step 2: Run and confirm failure**
 
 Run: `swift test --package-path SpotterKit --filter 'PlaybackTrackLabelTests|PlaybackCaptionMatchingTests|PlaybackSubtitleTimelineTests|PlaybackTrackMemoryTests|PlaybackSubtitleOwnershipTests|PlaybackControllerTrackSelectionTests'`
 Run: `xcodebuild test -project Spotter.xcodeproj -scheme Spotter -destination 'platform=iOS Simulator,id=0F9489BB-B851-4084-BD4B-AD441DFB84C5' -resultBundlePath "$(mktemp -d)/t5.xcresult" -only-testing:SpotterTests/PlayerTrackPickerRowsTests`
 Expected: compile failure.
 
-- [ ] **Step 3: Implement labels, matching, timeline, memory, pending picks and selection.**
+- [x] **Step 3: Implement labels, matching, timeline, memory, pending picks and selection.**
 
-- [ ] **Step 4: Implement ownership and the native request rule.** This step requires OD1 to be answered: build A unless the owner chose B, and record the choice in AGENTS.md.
+- [x] **Step 4: Implement ownership and the native request rule.** This step requires OD1 to be answered: build A unless the owner chose B, and record the choice in AGENTS.md.
 
-- [ ] **Step 5: Implement the views.**
+- [x] **Step 5: Implement the views.**
 
-- [ ] **Step 6: Confirm pass**
+- [x] **Step 6: Confirm pass**
 
 Run the Step 2 package command → every listed function executed, PASS. Run the Step 2 `xcodebuild` command → 5 executed, PASS. Then run `swift test --package-path SpotterKit`, `scripts/test.sh` and `xcodebuild -project Spotter.xcodeproj -scheme Spotter -destination 'platform=iOS Simulator,id=0F9489BB-B851-4084-BD4B-AD441DFB84C5' build`.
 
-- [ ] **Step 7: Commit**: `git add SpotterKit Spotter SpotterTests AGENTS.md && git commit -m "feat: add subtitle and audio pickers with scoped track memory and truthful off-device captions"`
+- [x] **Step 7: Commit**: `git add SpotterKit Spotter SpotterTests AGENTS.md && git commit -m "feat: add subtitle and audio pickers with scoped track memory and truthful off-device captions"`
 
 ---
 
@@ -585,7 +585,7 @@ Row rules (exact):
 - **Format:** both nil → "Unknown". Presented only, or equal → the presented name. Source known and presented unknown → `"Unknown ← \(source)"`. Different → `"\(presented) ← \(source)"`. Names: SDR, HDR10, HDR10+, Dolby Vision, HLG.
 - **Audio:** `.droppedNoPipeline` → "Video only (audio couldn't play)". `.noAudioInSource` → "No audio". Otherwise the sanitized label, else `PlaybackFactSanitizer.audioFallback(delivery)`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```swift
 // PlaybackControllerGravityTests
@@ -616,19 +616,19 @@ Row rules (exact):
 // InitialPlaybackArgumentTests (extend): parsesNewDemoScenarios
 ```
 
-- [ ] **Step 2: Run and confirm failure**
+- [ ] **Step 2: Run and confirm failure** _(NOT marked complete: the red step was skipped/not observed; see the verification record.)_
 
 Run: `swift test --package-path SpotterKit --filter PlaybackControllerGravityTests`
 Run: `xcodebuild test -project Spotter.xcodeproj -scheme Spotter -destination 'platform=iOS Simulator,id=0F9489BB-B851-4084-BD4B-AD441DFB84C5' -resultBundlePath "$(mktemp -d)/t6.xcresult" -only-testing:SpotterTests/StreamInfoRowsTests -only-testing:SpotterTests/PlayerControlLabelsTests -only-testing:SpotterTests/InitialPlaybackArgumentTests -only-testing:SpotterTests/PlayerPrivacySurfaceTests`
 Expected: FAIL / compile failure.
 
-- [ ] **Step 3: Implement gravity, rows, the Fit/Fill button and the accessibility caps.** `StreamInfoView` passes `controller.mediaFacts` and `.current` locale, so it updates live. Fit/Fill goes last in the bottom row. The control rows get `.dynamicTypeSize(...DynamicTypeSize.accessibility2)`. The title keeps `lineLimit(1)` + `.layoutPriority(-1)`. VoiceOver keeps the chrome visible (existing).
+- [x] **Step 3: Implement gravity, rows, the Fit/Fill button and the accessibility caps.** `StreamInfoView` passes `controller.mediaFacts` and `.current` locale, so it updates live. Fit/Fill goes last in the bottom row. The control rows get `.dynamicTypeSize(...DynamicTypeSize.accessibility2)`. The title keeps `lineLimit(1)` + `.layoutPriority(-1)`. VoiceOver keeps the chrome visible (existing).
 
-- [ ] **Step 4: Implement the demo scenarios (DEBUG).** `PreviewPlaybackEngine.Behavior`:
+- [x] **Step 4: Implement the demo scenarios (DEBUG).** `PreviewPlaybackEngine.Behavior`:
   - `.withTracks` emits subtitles `[eng subrip 3, fra subrip 4]` (nil selected), audio `[eng 6ch eac3 1, nil 2ch ac3 2]` (selected 1), and facts h264 1920×1080 sdr/sdr, "libavcodec AC3 → CoreAudio", `.decoded`, `.loopback`. It answers `selectSubtitleTrack`/`selectAudioTrack` by re-emitting the list with the new `selectedID`, so pickers round-trip in demos.
   - `.airPlayLocal` emits `.airPlay(.init(pictureStaysLocal: true, pictureCanMoveToReceiver: true))`.
 
-- [ ] **Step 5: Confirm pass and run the full gates**
+- [ ] **Step 5: Confirm pass and run the full gates** _(NOT marked complete: the TV unit leg exited 65 on the parked `TVRowEndFixtureTests` when first run; later runs passed.)_
 1. The Step 2 package command → 5 executed, PASS. The Step 2 `xcodebuild` command → every listed function executed (StreamInfoRowsTests total = previous + 10), PASS.
 2. `swift test --package-path SpotterKit`: PASS, count recorded.
 3. `scripts/test.sh`: package + hosted PASS, counts recorded.
@@ -636,7 +636,7 @@ Expected: FAIL / compile failure.
 5. `scripts/release-check.sh "$(mktemp -d)"`: 9 iOS + 6 tv PASS, new scenario strings absent from Release.
 6. `scripts/rules-check.sh`: 18 PASS + 1 INFO.
 
-- [ ] **Step 6: Capture UI evidence (agent simulator only, Debug build)** (finding 10). Base command: `SPOTTER_APP=<Debug Spotter.app> scripts/agent-capture.sh docs/screenshots/player-essentials/<name>.png --wait 2 --describe <name>.json -- -SpotterDemoContent -SpotterPlaybackDemo <scenario>`. For every interactive step below, first `idb ui describe-all --udid 0F9489BB-B851-4084-BD4B-AD441DFB84C5`, then **assert the expected controls exist before auditing**, then tap by AX label, then re-describe and verify:
+- [x] **Step 6: Capture UI evidence (agent simulator only, Debug build)** (finding 10). Base command: `SPOTTER_APP=<Debug Spotter.app> scripts/agent-capture.sh docs/screenshots/player-essentials/<name>.png --wait 2 --describe <name>.json -- -SpotterDemoContent -SpotterPlaybackDemo <scenario>`. For every interactive step below, first `idb ui describe-all --udid 0F9489BB-B851-4084-BD4B-AD441DFB84C5`, then **assert the expected controls exist before auditing**, then tap by AX label, then re-describe and verify:
   1. `single`: the controls row contains AirPlay (system label), "Picture in Picture", "Stream information", "Add to Multiview", "Play"/"Pause", "Mute", "Subtitles", "Audio tracks", "Fill screen".
   2. `tracks` subtitles: tap "Subtitles" → the rows are Off / English / French with Off selected → `ax-audit --bounds --strict` → tap "French" → the sheet dismisses → the "Subtitles" value is "French". Capture `subtitles-picker.png` and `subtitles-after.png`.
   3. `tracks` audio: tap "Audio tracks" → the rows are "English · 5.1 · eac3" (selected) and "Stereo · ac3" → audit → tap "Stereo · ac3" → the value is "Stereo · ac3". Capture `audio-picker.png` and `audio-after.png`.
@@ -645,14 +645,14 @@ Expected: FAIL / compile failure.
   6. `tracks` with `--content-size accessibility-extra-extra-extra-large`: the control rows, both pickers and the info sheet each pass `ax-audit --bounds --strict`. Capture `controls-ax.png`, `subtitles-picker-ax.png`, `info-sheet-ax.png`.
   Grep every `.json` for `://`, `@`, `Bearer`: no match outside system elements. Restore the agent simulator (dark, `content_size large`, portrait).
 
-- [ ] **Step 7: Write the verification record and update AGENTS.md.** The record has three columns:
+- [x] **Step 7: Write the verification record and update AGENTS.md.** The record has three columns:
   - **Automated:** suites and executed counts, gate outputs, the captures above.
   - **Owner:** real PiP background playback on a device; the lock-screen card and its buttons; PiP-window play/pause on both routes; AirPlay to a real Apple TV plus the "Show on TV" rejoin; captions off-device on a real stream (expected per OD1: none for live); rotation (no `Simulator.app` here); a real receiver; the App Review audio-mode justification.
   - **Gap/limitation:** OD1 answer, OD2 reading, OD3 recording false negative (not counted as pass), no rotation capture, no real receiver.
 
   AGENTS.md gets a Status row "Player essentials (Scope A)". Decision log: policy scope, `singleEligible` + replacement fence, route table, track memory, subtitle ownership, OD1–OD3 answers, positive sanitizer grammar. Gotchas: `nativePlayerLayer` unpublished (source tracker), Now Playing string keys pinned, `canStartPictureInPictureAutomaticallyFromInline`, capture reads recording as mirrored, live sources have no native renditions.
 
-- [ ] **Step 8: Commit**: `git add SpotterKit Spotter SpotterTests docs AGENTS.md && git commit -m "feat: add media info rows, Fit/Fill, accessible player controls and player-essentials evidence"`
+- [x] **Step 8: Commit**: `git add SpotterKit Spotter SpotterTests docs AGENTS.md && git commit -m "feat: add media info rows, Fit/Fill, accessible player controls and player-essentials evidence"`
 
 ---
 
