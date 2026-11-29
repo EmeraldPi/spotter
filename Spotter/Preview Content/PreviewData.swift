@@ -8,10 +8,21 @@ import Storage
 
 /// Games decoded from bundled ESPN fixtures, re-dated around "now" so previews always show today's/tomorrow's slate.
 enum PreviewData {
-    static let games: [Game] = {
+    static let games: [Game] = makeGames(startOfToday: Calendar.current.startOfDay(for: .now), calendar: .current)
+
+    /// The demo's fixed "now": 21:00 on the day starting at `startOfToday` (three hours before the next midnight; calendar
+    /// math, so a DST change moves no game). Both live games start before it and are still live under the ghost guard
+    /// (NBA 5 h, soccer 4 h) until after midnight, and always after 17:20, so a league row never reorders with the clock.
+    static func demoNow(startOfToday: Date, calendar: Calendar) -> Date {
+        calendar.date(byAdding: .day, value: 1, to: startOfToday)!.addingTimeInterval(-3 * 3600)
+    }
+
+    /// The demo slate for the day starting at `startOfToday`. Pure: the two live games are anchored to the day, not
+    /// to the wall clock.
+    static func makeGames(startOfToday base: Date, calendar: Calendar) -> [Game] {
         let nba = decode("header-nba")
         let soccer = decode("header-soccer-discovery")
-        let base = Calendar.current.startOfDay(for: .now)
+        let anchor = demoNow(startOfToday: base, calendar: calendar)
         var result: [Game] = []
         for (index, game) in (nba.prefix(6) + soccer.prefix(5)).enumerated() {
             // Spread across today (+3h … ) and tomorrow.
@@ -24,12 +35,12 @@ enum PreviewData {
         }
         if result.count > 1 {
             result[0] = result[0].rescheduled(
-                to: .now.addingTimeInterval(-3600), live: (88, 82, "Q3 4:12", "4:12 - 3rd Quarter"),
+                to: anchor.addingTimeInterval(-3600), live: (88, 82, "Q3 4:12", "4:12 - 3rd Quarter"),
                 broadcasts: result[0].broadcasts)
-            result[6 % result.count] = result[6 % result.count].rescheduled(to: .now.addingTimeInterval(-3000), live: (1, 1, "62'", "62' - 2nd Half"))
+            result[6 % result.count] = result[6 % result.count].rescheduled(to: anchor.addingTimeInterval(-3000), live: (1, 1, "62'", "62' - 2nd Half"))
         }
         return result
-    }()
+    }
 
     private static let demoBroadcasts = [
         Broadcast(name: "ESPN", shortName: "ESPN", callLetters: "ESPN", slug: "espn", medium: .tv, isNational: true, priority: 1),
@@ -117,7 +128,8 @@ enum PreviewData {
 
     /// Real matcher output for every preview game.
     static let matchResults: [String: GameMatches] = MatchEngine.match(
-        games, index: MatchIndex(sources: demoContent, revision: 0), overrides: MatchOverrides(), now: .now)
+        games, index: MatchIndex(sources: demoContent, revision: 0), overrides: MatchOverrides(),
+        now: demoNow(startOfToday: Calendar.current.startOfDay(for: .now), calendar: .current))
 
     /// A demo game none of the demo channels show.
     static var noMatchGame: Game { games.first { matchResults[$0.id]?.streamCount == 0 && !$0.isLive } ?? games[1] }
