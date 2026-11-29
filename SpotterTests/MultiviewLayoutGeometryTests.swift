@@ -105,6 +105,11 @@ import Testing
         }
         #expect(MultiviewStripeInset.clamped(83, tileHeight: 30, stripeHeight: 40) == 0)
         #expect(MultiviewStripeInset.clamped(10, tileHeight: 300, stripeHeight: 40) == 10)
+        // The readout is padded on BOTH vertical edges, so only tileHeight - 2·edge - stripe fits: a 60 pt tile with a
+        // 40 pt stripe and 4 pt edges lifts at most 12 (not 20).
+        #expect(MultiviewStripeInset.clamped(60, tileHeight: 60, stripeHeight: 40, edgeInset: 4) == 12)
+        #expect(MultiviewStripeInset.clamped(60, tileHeight: 50, stripeHeight: 45, edgeInset: 4) == 0)
+        #expect(MultiviewStripeInset.clamped(5, tileHeight: 300, stripeHeight: 40, edgeInset: 6) == 5)
     }
 
     /// The scrim is subtle, darkest at the top edge and fully transparent at its bottom (video shows through).

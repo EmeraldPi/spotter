@@ -34,7 +34,8 @@ struct MultiviewTileView: View {
                     isMuted: coordinator.multiview.isAudioMuted)
                     .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { stripeHeight = $0 }
                     .padding(.bottom, MultiviewStripeInset.clamped(
-                        stripeBottomInset, tileHeight: tileHeight, stripeHeight: stripeHeight))
+                        stripeBottomInset, tileHeight: tileHeight, stripeHeight: stripeHeight,
+                        edgeInset: MultiviewChromePolicy.tileReadoutInset(tileHeight: tileHeight)))
             }
             // The readout sits inside the tile's inner inset (clear of the rounded corners and the audible border).
             .safeAreaPadding(MultiviewChromePolicy.tileReadoutInset(tileHeight: tileHeight))

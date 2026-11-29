@@ -98,3 +98,13 @@ Main was merged first (`0af39c3`): `Spotter/Info.plist` keeps BOTH `UIBackground
 - **Gates on `a05ad18`:** package 812, hosted 540 in 75 suites (exit 149 only from the shut-down owner iPhone mirror), `rules-check.sh` 18 PASS. `scripts/test-tv.sh` exit 65 twice: tv-unit 81/82 with the parked `TVRowEndFixtureTests/firstLeagueRowOrderIsStable()` failing (wall clock). The UI leg, run alone through a scratch copy with the unit line removed (not committed): 77/78, the one failure `TVRemoteAuditUITests/testLeagueRowRightEndStaysInTheRow` (the same first-league-row order drift). It fails identically on `00e779d` (same card order mismatch, run on a throwaway worktree), so it is the same wall-clock fixture issue, not this change. The TV gate is therefore NOT green today; every other execution passed (81 of 82 unit, 77 of 78 UI), and nothing else failed. Both fixtures stay parked and required.
 
 Final gates of fix round 2, run before `976890d` (superseded by fix round 3 above): package 806 tests, hosted 540 tests in 75 suites (exit 149 only from the shut-down owner iPhone mirror), `rules-check.sh` 18 PASS + 1 INFO, `release-check.sh` exit 0 with 15 PASS, `scripts/test-tv.sh` exit 0 with tv-unit 82/82 (61 functions, the parked fixture passed this time) and tv-ui 78/78, gated spike/loopback/assistive NOT RUN.
+
+## Task 2 (Multiview landscape chrome) — parked owner checks
+
+Implemented: black `MultiviewBackdrop` while tiles exist; compact-height Stop All pill; tile readout in a 4–6 pt inner inset with the stripe clamp measured against the inner height; the notice's horizontal inset lives at the Multiview call site (the shared `AudioSessionNotice` is unchanged, tvOS compiles it).
+
+- Pill height is provisional: 32 pt in compact height is reasoned, not measured; the render harness does not reproduce the system toolbar clip.
+- `ax-audit.py --bounds --strict` on landscape is pending a rotated simulator (no `Simulator.app`); the render has no accessibility tree.
+- Render-harness collapse: the four tiles collapse to a corner box in `multiview-landscape-light` before AND after the change (off-screen window canvas size), so tile layout evidence is weak; the backdrop result (black vs white before) is unaffected.
+- Real-device landscape (Dynamic Island side, Stop All clipping, readout inset, notice position) is an owner check.
+- Backdrop test is narrow: the policy takes only `hasTiles`; the light-mode proof is the render.

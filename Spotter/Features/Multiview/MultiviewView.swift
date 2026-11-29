@@ -53,7 +53,8 @@ struct MultiviewView: View {
                 }
             }
             .background { MultiviewBackdrop(hasTiles: !session.tiles.isEmpty) }
-            .safeAreaInset(edge: .top) { AudioSessionNotice() }
+            // Horizontal inset here (not in the notice, which tvOS shares): clear of the Dynamic Island / side insets in landscape.
+            .safeAreaInset(edge: .top) { AudioSessionNotice().safeAreaPadding(.horizontal, 16) }
             .toolbar {
                 if !session.tiles.isEmpty {
                     // The toolbar fades by opacity so the top bar never relayouts. While faded, the first tap only reveals (no accidental

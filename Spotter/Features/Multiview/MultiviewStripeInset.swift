@@ -5,8 +5,10 @@ import CoreGraphics
 enum MultiviewStripeInset {
     /// The inset actually applied: never more than the room left above the stripe, so a short tile keeps its stripe
     /// inside its bounds (it then overlaps the bar instead of being pushed out and clipped).
-    static func clamped(_ inset: CGFloat, tileHeight: CGFloat, stripeHeight: CGFloat) -> CGFloat {
-        max(0, min(inset, tileHeight - stripeHeight))
+    /// `edgeInset` is the readout's padding on each vertical edge (the stripe lives inside it), so the room is measured
+    /// against the inner height `tileHeight - 2·edgeInset`.
+    static func clamped(_ inset: CGFloat, tileHeight: CGFloat, stripeHeight: CGFloat, edgeInset: CGFloat = 0) -> CGFloat {
+        max(0, min(inset, tileHeight - 2 * edgeInset - stripeHeight))
     }
 
     /// Per tile, in the same order as `frames`: the part of `overlay` (the bottom band of the canvas) that the tile covers.
