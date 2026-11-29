@@ -42,6 +42,9 @@ struct PlayerControls: View {
                         onAdd()
                     }
                 }
+                // Icon-only buttons: capping their scale keeps five of them on one row of a phone. The title and the
+                // AirPlay notice are text and keep scaling.
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 // On its own line: five 44-point-plus controls leave a title no room beside them at phone width.
                 Text(controller.currentCandidate.channel.name)
                     .font(.headline)
@@ -100,11 +103,10 @@ struct PlayerControls: View {
                     controller.setVideoGravity(controller.videoGravity == .fit ? .fill : .fit)
                 }
             }
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             .rowVisibility(isShown)
         }
         .padding()
-        // The rows are icon-only buttons; capping their scale keeps five of them on one row of a phone.
-        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .sheet(isPresented: $showsInfo) { StreamInfoView(candidate: controller.currentCandidate, controller: controller) }
         .sheet(item: $picker) { PlayerTrackPicker(controller: controller, kind: $0) }
     }
