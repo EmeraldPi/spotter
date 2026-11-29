@@ -87,7 +87,7 @@ struct PlayerControls: View {
                     onInteract()
                     let id = controller.id
                     let play = !controller.wantsToPlay
-                    Task { await coordinator.setPlaying(singleID: id, playing: play) }
+                    coordinator.requestPlaying(singleID: id, playing: play)
                 }
                 PlayerControlButton(
                     title: controller.isMuted ? "Unmute" : "Mute",

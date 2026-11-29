@@ -77,6 +77,11 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
     /// The Picture in Picture flag the owner last set. The engine is created inside `load`, so a value set
     /// before that is applied when the engine attaches.
     @ObservationIgnored private var pictureInPictureActive = false
+    /// The owner's screen-capture state, staged like the PiP flag: it survives until an engine exists and is
+    /// re-applied to every engine this adapter creates, before that engine loads.
+    @ObservationIgnored private var screenMirrored = false
+    /// How the staged flag reaches a concrete engine (replaceable so tests can observe the real adapter path).
+    @ObservationIgnored var mirrorApplier: (AetherEngine, Bool) -> Void = { $0.setScreenMirrored($1) }
     @ObservationIgnored private var identity = PlaybackNowPlayingIdentity(title: "Live stream", subtitle: nil)
 
     init(logTag: String, makeEngine: @escaping @MainActor () throws -> AetherEngine = { try AetherEngine() }) {
@@ -110,6 +115,7 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
         self.lifetime = lifetime
         surfaceEngine = engine
         if pictureInPictureActive { engine.pictureInPictureActive = true }
+        if screenMirrored { mirrorApplier(engine, true) }
         lifetime.activeLoads += 1
         defer {
             lifetime.activeLoads -= 1
@@ -182,7 +188,10 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
         lifetime.engine.setNativeSubtitleRendering(enabled)
     }
     func setAirPlayReceiverShowsVideo(_ shows: Bool) { lifetime?.engine.setAirPlayReceiverShowsVideo(shows) }
-    func setScreenMirrored(_ mirrored: Bool) { lifetime?.engine.setScreenMirrored(mirrored) }
+    func setScreenMirrored(_ mirrored: Bool) {
+        screenMirrored = mirrored
+        if let engine = lifetime?.engine { mirrorApplier(engine, mirrored) }
+    }
 
     func setVideoGravity(_ gravity: PlaybackVideoGravity) {
         lifetime?.engine.videoGravity = gravity == .fit ? .resizeAspect : .resizeAspectFill
@@ -212,6 +221,7 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
         self.lifetime = lifetime
         surfaceEngine = engine
         if pictureInPictureActive { engine.pictureInPictureActive = true }
+        if screenMirrored { mirrorApplier(engine, true) }
     }
 
     private func configure(

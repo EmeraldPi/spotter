@@ -46,6 +46,36 @@ struct AetherPlaybackEngineSeamTests {
         #expect(engine.pictureInPictureActive)
     }
 
+    @Test func screenMirroredSetBeforeTheEngineExistsIsAppliedBeforeItLoads() throws {
+        let adapter = AetherPlaybackEngine(logTag: "seam")
+        defer { adapter.stop() }
+        var applied: [Bool] = []
+        adapter.mirrorApplier = { _, mirrored in applied.append(mirrored) }
+        adapter.applySessionPolicy(.pictureInPicture, identity: identity)
+        adapter.setScreenMirrored(true)
+        #expect(applied.isEmpty)  // no engine yet: staged, not dropped
+        adapter.adoptForTesting(try AetherEngine(), attemptID: UUID())
+        #expect(applied == [true])
+        // A replacement engine starts from the staged flag too.
+        adapter.adoptForTesting(try AetherEngine(), attemptID: UUID())
+        #expect(applied == [true, true])
+    }
+
+    @Test func screenMirroredFalseNeverTouchesAFreshEngineButClearsAnExistingOne() throws {
+        let adapter = AetherPlaybackEngine(logTag: "seam")
+        defer { adapter.stop() }
+        var applied: [Bool] = []
+        adapter.mirrorApplier = { _, mirrored in applied.append(mirrored) }
+        adapter.setScreenMirrored(false)
+        adapter.adoptForTesting(try AetherEngine(), attemptID: UUID())
+        #expect(applied.isEmpty)
+        adapter.setScreenMirrored(true)
+        adapter.setScreenMirrored(false)
+        #expect(applied == [true, false])
+        adapter.adoptForTesting(try AetherEngine(), attemptID: UUID())
+        #expect(applied == [true, false])
+    }
+
     @Test func standardConfigureLeavesEngineAsToday() throws {
         let rig = try adopt(.standard)
         defer { rig.adapter.stop() }

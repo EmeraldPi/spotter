@@ -376,20 +376,28 @@ final class PlaybackCoordinator {
     /// User Play/Pause for the full-screen player. A stale ID is ignored. Play records intent first (which makes the
     /// player pending demand), then audio is activated before any audible start; tokens are rechecked after the wait.
     func setPlaying(singleID: UUID, playing: Bool) async {
-        guard let single = singlePlayer, single.id == singleID else { return }
-        guard playing else {
-            single.pause()
-            syncEngines()
-            return
-        }
-        single.play()
-        syncEngines()
+        guard let single = recordTransportIntent(singleID: singleID, playing: playing), playing else { return }
         await finishUserStart(of: single)
+    }
+
+    /// Records Play or Pause intent SYNCHRONOUSLY, in arrival order (a newer Pause can never be overtaken by an
+    /// older Play), and defers only the audio wait for a Play. Every route that has no `await` of its own uses this.
+    func requestPlaying(singleID: UUID, playing: Bool) {
+        guard let single = recordTransportIntent(singleID: singleID, playing: playing), playing else { return }
+        Task { await finishUserStart(of: single) }
+    }
+
+    /// The synchronous half: intent first, then the engines follow. nil for a stale ID.
+    private func recordTransportIntent(singleID: UUID, playing: Bool) -> PlaybackController? {
+        guard let single = singlePlayer, single.id == singleID else { return nil }
+        if playing { single.play() } else { single.pause() }
+        syncEngines()
+        return single
     }
 
     /// The one entry for every transport route that does not start in Spotter's own button: the lock screen and
     /// Control Center (interceptor) and the Picture in Picture window (engine status reconciliation). A stale ID or an
-    /// unsupported command is inert. Pause applies synchronously; Play activates audio first, like the button.
+    /// unsupported command is inert. Both intents are recorded synchronously in arrival order; only a Play's audio wait is deferred, and it re-checks intent when it resumes.
     func handleRemote(singleID: UUID, command: PlaybackRemoteCommand) {
         guard let single = singlePlayer, single.id == singleID else { return }
         let playing: Bool
@@ -399,12 +407,7 @@ final class PlaybackCoordinator {
         case .togglePlayPause: playing = !single.wantsToPlay
         case .unsupported: return
         }
-        if playing {
-            Task { await setPlaying(singleID: singleID, playing: true) }
-        } else {
-            single.pause()
-            syncEngines()
-        }
+        requestPlaying(singleID: singleID, playing: playing)
     }
 
     /// Fresh load of the current stream with new play intent (explicit Retry).

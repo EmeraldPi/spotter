@@ -59,6 +59,11 @@ public final class PlaybackController: Identifiable {
     /// Whether the remembered pick of each kind was already resolved against THIS attempt's list. The memory itself
     /// outlives the attempt; this only avoids re-resolving. Reset with every engine.
     @ObservationIgnored private var resolvedSubtitleThisAttempt = false
+    /// Whether this attempt's engine has delivered a snapshot of each list. An empty list is a real "no tracks" only
+    /// after its own snapshot arrived: the adapter delivers `.playing` inline and queues the snapshots, so a status
+    /// can precede them and the list it sees is the previous (empty) one.
+    @ObservationIgnored private var receivedSubtitleSnapshot = false
+    @ObservationIgnored private var receivedAudioSnapshot = false
     @ObservationIgnored private var resolvedAudioThisAttempt = false
     /// The last `setNativeSubtitleRendering` value sent to the attached engine, nil when none was sent yet.
     @ObservationIgnored private var sentNativeRequest: Bool?
@@ -376,6 +381,7 @@ public final class PlaybackController: Identifiable {
     private func reduceTracks(_ kind: PlaybackTrackKind, tracks: [PlaybackTrack], selectedID: Int?) {
         switch kind {
         case .subtitle:
+            receivedSubtitleSnapshot = true
             if subtitleTracks != tracks { subtitleTracks = tracks }
             engineSubtitleSelection = selectedID
             if let pending = pendingSubtitle {
@@ -389,6 +395,7 @@ public final class PlaybackController: Identifiable {
                 selectedSubtitleID = selectedID
             }
         case .audio:
+            receivedAudioSnapshot = true
             if audioTracks != tracks { audioTracks = tracks }
             engineAudioSelection = selectedID
             if let pending = pendingAudio {
@@ -410,9 +417,14 @@ public final class PlaybackController: Identifiable {
     /// when the pick is already selected or already pending.
     private func resolveMemory(_ kind: PlaybackTrackKind) {
         if kind == .audio ? resolvedAudioThisAttempt : resolvedSubtitleThisAttempt { return }
+        // Audio is applied only once the route is known: a remote-bypass picture makes the list read-only, and the
+        // audio snapshot can arrive before the route facts. The memory is left untouched while waiting.
+        if kind == .audio, mediaFacts.route == .none { return }
         let tracks = kind == .audio ? audioTracks : subtitleTracks
+        let snapshot = kind == .audio ? receivedAudioSnapshot : receivedSubtitleSnapshot
         let result = trackMemory.resolve(
-            kind: kind, tracks: tracks, authoritative: attemptReachedPlaying, candidate: currentCandidate.id)
+            kind: kind, tracks: tracks, authoritative: attemptReachedPlaying && snapshot,
+            candidate: currentCandidate.id)
         guard case .applied(let target) = result.resolution else { return }
         if kind == .audio { resolvedAudioThisAttempt = true } else { resolvedSubtitleThisAttempt = true }
         let pending = kind == .audio ? pendingAudio : pendingSubtitle
@@ -630,6 +642,8 @@ public final class PlaybackController: Identifiable {
         attemptReachedPlaying = false
         resolvedSubtitleThisAttempt = false
         resolvedAudioThisAttempt = false
+        receivedSubtitleSnapshot = false
+        receivedAudioSnapshot = false
         sentNativeRequest = nil
         hostPickedSubtitle = false
         newDriver.onEvent = { [weak self] attemptID, event in self?.receive(event, attempt: attemptID) }
@@ -698,6 +712,7 @@ public final class PlaybackController: Identifiable {
             reduceTracks(.audio, tracks: tracks, selectedID: selectedID)
         case .mediaFacts(let facts):
             if mediaFacts != facts { mediaFacts = facts }
+            resolveMemory(.audio)  // the route may be what a received audio list was waiting for
             updateNativeRequest()
         case .airPlay(let state):
             if airPlay != state { airPlay = state }

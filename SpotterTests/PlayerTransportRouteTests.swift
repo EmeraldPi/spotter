@@ -49,6 +49,40 @@ import Testing
         #expect(rig.single.wantsToPlay)
     }
 
+    @Test func playThenPauseInArrivalOrderEndsPaused() async {
+        let rig = await playing()
+        rig.single.pause()
+        rig.env.coordinator.handleRemote(singleID: rig.single.id, command: .pause)
+        await settle()
+        let playsBefore = rig.engine.playCount
+        // Both commands arrive back to back, with no suspension point between them.
+        rig.env.coordinator.handleRemote(singleID: rig.single.id, command: .play)
+        rig.env.coordinator.handleRemote(singleID: rig.single.id, command: .pause)
+        await settle()
+        #expect(!rig.single.wantsToPlay)  // the newer Pause wins
+        #expect(rig.engine.playCount == playsBefore)  // a stale Play never reaches the engine
+        #expect(rig.engine.log.last != "play")
+    }
+
+    @Test func pauseThenPlayInArrivalOrderEndsPlaying() async {
+        let rig = await playing()
+        rig.env.coordinator.handleRemote(singleID: rig.single.id, command: .pause)
+        rig.env.coordinator.handleRemote(singleID: rig.single.id, command: .play)
+        await settle()
+        #expect(rig.single.wantsToPlay)
+    }
+
+    @Test func requestPlayingRecordsIntentSynchronously() async {
+        let rig = await playing()
+        rig.env.coordinator.requestPlaying(singleID: rig.single.id, playing: false)
+        #expect(!rig.single.wantsToPlay)  // no await needed
+        rig.env.coordinator.requestPlaying(singleID: rig.single.id, playing: true)
+        #expect(rig.single.wantsToPlay)
+        rig.env.coordinator.requestPlaying(singleID: rig.single.id, playing: false)
+        await settle()
+        #expect(!rig.single.wantsToPlay)
+    }
+
     @Test func unsupportedCommandsAreConsumedAndInert() async {
         let rig = await playing()
         rig.engine.emit(.remoteCommand(.unsupported))

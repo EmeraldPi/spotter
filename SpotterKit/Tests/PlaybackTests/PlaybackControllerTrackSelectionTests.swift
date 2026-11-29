@@ -239,12 +239,41 @@ struct PlaybackControllerTrackSelectionTests {
         engine1.emit(.audioTracks([aud(1, "eng", channels: 6, codec: "eac3"), untagged], selectedID: 2))
         await recover(rig)
         let engine2 = rig.factory.engines[1]
+        engine2.emit(.mediaFacts(facts(route: .loopback)))
         engine2.emit(.audioTracks([aud(1, "eng", channels: 6, codec: "eac3"), untagged], selectedID: 1))
         #expect(count("audio=2", engine2) == 1)
         #expect(rig.controller.selectedAudioID == 2)
     }
 
-    @Test func emptyListAfterPlayingRejectsRememberedPick() async {
+    @Test func statusBeforeSnapshotStillRestoresTheRememberedPick() async {
+        let (rig, engine1) = await started()
+        engine1.emit(.status(.playing))
+        engine1.emit(.subtitleTracks([sub(3, "eng")], selectedID: nil))
+        rig.controller.selectSubtitle(id: 3)
+        engine1.emit(.subtitleTracks([sub(3, "eng")], selectedID: 3))
+        await recover(rig)
+        let engine2 = rig.factory.engines[1]
+        // The adapter delivers `.playing` inline and queues the snapshots, so the list is still the previous (empty) one.
+        engine2.emit(.status(.playing))
+        engine2.emit(.subtitleTracks([sub(3, "eng")], selectedID: nil))
+        #expect(count("subtitle=3", engine2) == 1)
+    }
+
+    @Test func emptySnapshotReceivedBeforePlayingRejectsTheRememberedPick() async {
+        let (rig, engine1) = await started()
+        engine1.emit(.status(.playing))
+        engine1.emit(.subtitleTracks([sub(3, "eng")], selectedID: nil))
+        rig.controller.selectSubtitle(id: 3)
+        engine1.emit(.subtitleTracks([sub(3, "eng")], selectedID: 3))
+        await recover(rig)
+        let engine2 = rig.factory.engines[1]
+        engine2.emit(.subtitleTracks([], selectedID: nil))  // an authoritative "no tracks"
+        engine2.emit(.status(.playing))
+        engine2.emit(.subtitleTracks([sub(3, "eng")], selectedID: nil))
+        #expect(!engine2.log.contains("subtitle=3"))
+    }
+
+    @Test func playingWithoutAnyListYetNeitherAppliesNorRejects() async {
         let (rig, engine1) = await started()
         engine1.emit(.status(.playing))
         engine1.emit(.subtitleTracks([sub(3, "eng")], selectedID: nil))
@@ -253,8 +282,43 @@ struct PlaybackControllerTrackSelectionTests {
         await recover(rig)
         let engine2 = rig.factory.engines[1]
         engine2.emit(.status(.playing))
-        engine2.emit(.subtitleTracks([sub(3, "eng")], selectedID: nil))
-        #expect(!engine2.log.contains("subtitle=3"))  // already rejected by the authoritative empty list at playing
+        #expect(!engine2.log.contains { $0.hasPrefix("subtitle=") })
+        engine2.emit(.subtitleTracks([sub(3, "eng")], selectedID: nil))  // still remembered
+        #expect(count("subtitle=3", engine2) == 1)
+    }
+
+    @Test func audioRestoreWaitsForTheRouteFacts() async {
+        let (rig, engine1) = await started()
+        engine1.emit(.status(.playing))
+        engine1.emit(.mediaFacts(facts(route: .loopback)))
+        let untagged = aud(2, nil, channels: 2, codec: "ac3")
+        let list = [aud(1, "eng", channels: 6, codec: "eac3"), untagged]
+        engine1.emit(.audioTracks(list, selectedID: 1))
+        rig.controller.selectAudio(id: 2)
+        engine1.emit(.audioTracks(list, selectedID: 2))
+        await recover(rig)
+        let engine2 = rig.factory.engines[1]
+        engine2.emit(.audioTracks(list, selectedID: 1))  // the list arrives BEFORE the route is known
+        #expect(!engine2.log.contains("audio=2"))
+        engine2.emit(.mediaFacts(facts(route: .loopback)))
+        #expect(count("audio=2", engine2) == 1)
+    }
+
+    @Test func audioNeverRestoredOnARemoteBypassRoute() async {
+        let (rig, engine1) = await started()
+        engine1.emit(.status(.playing))
+        engine1.emit(.mediaFacts(facts(route: .loopback)))
+        let untagged = aud(2, nil, channels: 2, codec: "ac3")
+        let list = [aud(1, "eng", channels: 6, codec: "eac3"), untagged]
+        engine1.emit(.audioTracks(list, selectedID: 1))
+        rig.controller.selectAudio(id: 2)
+        engine1.emit(.audioTracks(list, selectedID: 2))
+        await recover(rig)
+        let engine2 = rig.factory.engines[1]
+        engine2.emit(.audioTracks(list, selectedID: 1))
+        engine2.emit(.mediaFacts(facts(route: .remoteBypass)))
+        #expect(!engine2.log.contains("audio=2"))
+        #expect(!rig.controller.canSelectAudio)
     }
 
     // MARK: Pending picks
