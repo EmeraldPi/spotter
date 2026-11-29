@@ -17,11 +17,13 @@ final class PlayerOrientationLock {
         var owner: UUID?
         var forcesLandscape = false
         var isLandscape = false
+        /// The newest request made for this scene; a late denial of an older one is ignored.
+        var latestToken = 0
     }
 
     private var scenes: [String: SceneState] = [:]
-    /// Identifies the newest request, so a late denial of an older one is ignored.
-    @ObservationIgnored private var requestToken = 0
+    /// Source of request tokens; each scene keeps the latest one it was given.
+    @ObservationIgnored private var tokenSource = 0
     @ObservationIgnored private let requester: any OrientationRequesting
 
     init(requester: any OrientationRequesting) {
@@ -42,13 +44,15 @@ final class PlayerOrientationLock {
     /// Re-reads the scene; call when the player appears and whenever its geometry changes. Observing portrait also
     /// discharges a pending portrait obligation.
     func refresh(scene: String?) {
-        guard let scene else { return }
-        let landscape = requester.interfaceOrientation(in: scene)?.isLandscape ?? false
+        guard let scene, let orientation = requester.interfaceOrientation(in: scene), orientation != .unknown else {
+            return  // geometry unavailable: keep the last known state and any pending obligation
+        }
         var state = scenes[scene] ?? SceneState()
         let wasLandscape = state.isLandscape
-        state.isLandscape = landscape
-        if !landscape, !state.forcesLandscape { state.owner = nil }
-        if wasLandscape != landscape || scenes[scene]?.owner != state.owner { scenes[scene] = state }
+        let previousOwner = state.owner
+        state.isLandscape = orientation.isLandscape
+        if orientation.isPortrait, !state.forcesLandscape { state.owner = nil }
+        if wasLandscape != state.isLandscape || previousOwner != state.owner { scenes[scene] = state }
     }
 
     /// `currentPlayerID` is the coordinator's presented controller; a button of any other (stale) controller does nothing.
@@ -56,14 +60,15 @@ final class PlayerOrientationLock {
         guard offersRotate, playerID == currentPlayerID, let scene else { return }
         refresh(scene: scene)
         var state = scenes[scene] ?? SceneState()
-        requestToken += 1
+        tokenSource += 1
+        state.latestToken = tokenSource
         if state.isLandscape {
             // Restore the mask now, but keep the owner: the scene is not portrait until we see it.
             state.forcesLandscape = false
             scenes[scene] = state
             requester.apply(in: scene, supported: baseMask, requesting: .portrait, onDenied: {})
         } else {
-            let token = requestToken
+            let token = tokenSource
             state.owner = playerID
             state.forcesLandscape = true
             scenes[scene] = state
@@ -73,21 +78,22 @@ final class PlayerOrientationLock {
         }
     }
 
-    /// The player view for `id` went away (Close, `closeSingle(id:)`, any dismissal).
-    func playerEnded(id: UUID) {
-        guard let (scene, state) = scenes.first(where: { $0.value.owner == id }) else { return }
-        requestToken += 1
-        var cleared = state
-        cleared.owner = nil
-        cleared.forcesLandscape = false
-        scenes[scene] = cleared
+    /// The player view for `id` in `scene` went away (Close, `closeSingle(id:)`, any dismissal). Both must match: one
+    /// coordinator can present the same controller in several scenes.
+    func playerEnded(id: UUID, scene: String?) {
+        guard let scene, var state = scenes[scene], state.owner == id else { return }
+        tokenSource += 1
+        state.latestToken = tokenSource
+        state.owner = nil
+        state.forcesLandscape = false
+        scenes[scene] = state
         requester.apply(in: scene, supported: baseMask, requesting: .portrait, onDenied: {})
     }
 
     private var baseMask: UIInterfaceOrientationMask { requester.isPhone ? .allButUpsideDown : .all }
 
     private func requestDenied(token: Int, owner: UUID, scene: String) {
-        guard requestToken == token, var state = scenes[scene], state.owner == owner, state.forcesLandscape else { return }
+        guard var state = scenes[scene], state.latestToken == token, state.owner == owner, state.forcesLandscape else { return }
         state.owner = nil
         state.forcesLandscape = false
         scenes[scene] = state

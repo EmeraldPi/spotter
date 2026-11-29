@@ -54,8 +54,10 @@ struct PlayerView: View {
         .background { SceneCaptureProbe { controller.setScreenMirrored($0) } }
         .background {
             PlayerSceneProbe {
-                sceneID = $0
-                orientationLock.refresh(scene: $0)
+                // Keep the last attached scene through a detach: the dismissal restores that scene.
+                guard let id = $0 else { return }
+                sceneID = id
+                orientationLock.refresh(scene: id)
             }
         }
         .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { _ in
@@ -72,7 +74,7 @@ struct PlayerView: View {
         }
         .onChange(of: controller.pictureSourceRevision) { pip?.sync() }
         .onDisappear {
-            orientationLock.playerEnded(id: controller.id)
+            orientationLock.playerEnded(id: controller.id, scene: sceneID)
             chrome.cancel()
             pip?.stop()
         }

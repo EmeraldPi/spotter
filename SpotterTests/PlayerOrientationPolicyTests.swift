@@ -96,7 +96,7 @@ private final class FakeOrientationRequester: OrientationRequesting {
         lock.toggle(playerID: idA, currentPlayerID: idA, scene: s1)  // out; UIKit never turns the scene
         #expect(lock.supportedMask(for: s1) == .allButUpsideDown)
         let before = requester.requests.count
-        lock.playerEnded(id: idA)  // the obligation survived
+        lock.playerEnded(id: idA, scene: s1)  // the obligation survived
         #expect(requester.requests.count == before + 1)
         #expect(requester.requests.last == .init(scene: s1, supported: .allButUpsideDown, requested: .portrait))
     }
@@ -108,28 +108,28 @@ private final class FakeOrientationRequester: OrientationRequesting {
         requester.orientations[s1] = .portrait
         lock.refresh(scene: s1)
         let before = requester.requests.count
-        lock.playerEnded(id: idA)
+        lock.playerEnded(id: idA, scene: s1)
         #expect(requester.requests.count == before)
     }
 
     @Test func closingWhileOverridingRestores() {
         let (lock, requester) = make()
         lock.toggle(playerID: idA, currentPlayerID: idA, scene: s1)
-        lock.playerEnded(id: idA)
+        lock.playerEnded(id: idA, scene: s1)
         #expect(lock.supportedMask(for: s1) == .allButUpsideDown)
         #expect(requester.requests.last == .init(scene: s1, supported: .allButUpsideDown, requested: .portrait))
     }
 
     @Test func closingWithoutAnOverrideRequestsNothing() {
         let (lock, requester) = make(orientation: .landscapeRight)
-        lock.playerEnded(id: idA)
+        lock.playerEnded(id: idA, scene: s1)
         #expect(requester.requests.isEmpty)
     }
 
     @Test func staleCloseOfAnotherPlayerIsANoOp() {
         let (lock, requester) = make()
         lock.toggle(playerID: idB, currentPlayerID: idB, scene: s1)
-        lock.playerEnded(id: idA)
+        lock.playerEnded(id: idA, scene: s1)
         #expect(lock.supportedMask(for: s1) == .landscape)
         #expect(requester.requests.count == 1)
     }
@@ -146,14 +146,14 @@ private final class FakeOrientationRequester: OrientationRequesting {
         requester.deny(0)
         #expect(lock.supportedMask(for: s1) == .allButUpsideDown)
         #expect(requester.requests.last == .init(scene: s1, supported: .allButUpsideDown, requested: nil))
-        lock.playerEnded(id: idA)
+        lock.playerEnded(id: idA, scene: s1)
         #expect(requester.requests.count == 2)
     }
 
     @Test func lateDenialNeverTouchesANewerPlayersOverride() {
         let (lock, requester) = make()
         lock.toggle(playerID: idA, currentPlayerID: idA, scene: s1)
-        lock.playerEnded(id: idA)
+        lock.playerEnded(id: idA, scene: s1)
         lock.toggle(playerID: idB, currentPlayerID: idB, scene: s1)
         let before = requester.requests.count
         requester.deny(0)
@@ -170,9 +170,47 @@ private final class FakeOrientationRequester: OrientationRequesting {
         #expect(lock.supportedMask(for: s2) == .landscape)
         #expect(lock.supportedMask(for: s1) == .allButUpsideDown)
         #expect(lock.supportedMask(for: nil) == .allButUpsideDown)
-        lock.playerEnded(id: idA)
+        lock.playerEnded(id: idA, scene: s2)
         #expect(requester.requests.map(\.scene) == [s2, s2])
         #expect(lock.supportedMask(for: s2) == .allButUpsideDown)
+    }
+
+    @Test func deniedRotateInOnOneSceneRollsBackWhileAnotherScenesOverrideStays() {
+        let (lock, requester) = make()
+        lock.toggle(playerID: idA, currentPlayerID: idA, scene: s1)  // request 0
+        lock.toggle(playerID: idB, currentPlayerID: idB, scene: s2)  // request 1
+        requester.deny(0)
+        #expect(lock.supportedMask(for: s1) == .allButUpsideDown)
+        #expect(lock.supportedMask(for: s2) == .landscape)
+        requester.deny(1)
+        #expect(lock.supportedMask(for: s2) == .allButUpsideDown)
+    }
+
+    @Test func sameControllerInTwoScenesClosesOnlyTheDismissedOne() {
+        let (lock, requester) = make()
+        lock.toggle(playerID: idA, currentPlayerID: idA, scene: s1)
+        lock.toggle(playerID: idA, currentPlayerID: idA, scene: s2)
+        lock.playerEnded(id: idA, scene: s2)
+        #expect(lock.supportedMask(for: s2) == .allButUpsideDown)
+        #expect(lock.supportedMask(for: s1) == .landscape)
+        #expect(requester.requests.last == .init(scene: s2, supported: .allButUpsideDown, requested: .portrait))
+        lock.playerEnded(id: idA, scene: nil)  // a detached view with no scene restores nothing
+        #expect(lock.supportedMask(for: s1) == .landscape)
+    }
+
+    @Test func unavailableGeometryKeepsThePortraitObligation() {
+        for unavailable in [nil, UIInterfaceOrientation.unknown] {
+            let (lock, requester) = make()
+            rotateIn(lock, requester, id: idA, scene: s1)
+            lock.toggle(playerID: idA, currentPlayerID: idA, scene: s1)  // denied out
+            requester.orientations[s1] = unavailable
+            lock.refresh(scene: s1)
+            #expect(lock.isLandscape(in: s1))  // last known state
+            let before = requester.requests.count
+            lock.playerEnded(id: idA, scene: s1)
+            #expect(requester.requests.count == before + 1)
+            #expect(requester.requests.last == .init(scene: s1, supported: .allButUpsideDown, requested: .portrait))
+        }
     }
 
     @Test func eachSceneReadsItsOwnOrientation() {
