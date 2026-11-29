@@ -712,8 +712,10 @@ public final class PlaybackController: Identifiable {
         case .audioTracks(let tracks, let selectedID):
             reduceTracks(.audio, tracks: tracks, selectedID: selectedID)
         case .mediaFacts(let facts):
+            // The route and the audio list are one update (the adapter sends the facts first, then the list). A route
+            // change makes the list on hand the previous update's, so audio waits for the list that follows.
+            if mediaFacts.route != facts.route { settledAudioSnapshot = false }
             if mediaFacts != facts { mediaFacts = facts }
-            resolveMemory(.audio)  // the route may be what a received audio list was waiting for
             updateNativeRequest()
         case .airPlay(let state):
             if airPlay != state { airPlay = state }

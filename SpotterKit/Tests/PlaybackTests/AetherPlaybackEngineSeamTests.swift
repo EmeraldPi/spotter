@@ -224,6 +224,24 @@ struct AetherPlaybackEngineSeamTests {
         #expect(names == ["facts", "subtitles", "audio"])
     }
 
+    @Test func aRouteChangeResendsTheAudioListRightAfterTheFacts() throws {
+        let rig = try adopt(.pictureInPicture)
+        defer { rig.adapter.stop() }
+        rig.adapter.refreshMediaForTesting()
+        let before = rig.events.received.count
+        rig.adapter.forgetFactsForTesting()  // the next refresh sees a different route (nil -> none)
+        rig.adapter.refreshMediaForTesting()
+        let tail = rig.events.received.dropFirst(before).compactMap { event -> String? in
+            switch event {
+            case .mediaFacts: "facts"
+            case .audioTracks: "audio"
+            case .subtitleTracks: "subtitles"
+            default: nil
+            }
+        }
+        #expect(tail == ["facts", "audio"])
+    }
+
     @Test func playingForgetsTheDeliveredTrackListsSoTheSettledOnesFollowIt() throws {
         let rig = try adopt(.pictureInPicture)
         defer { rig.adapter.stop() }

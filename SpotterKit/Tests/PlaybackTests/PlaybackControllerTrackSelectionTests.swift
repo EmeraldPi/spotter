@@ -303,7 +303,8 @@ struct PlaybackControllerTrackSelectionTests {
         #expect(count("subtitle=3", engine2) == 1)
     }
 
-    @Test func audioRestoreWaitsForTheRouteFacts() async {
+    /// Remembers audio track 2 on engine 1, then recovers; returns engine 2.
+    private func audioRecovered() async -> (Rig, FakePlaybackEngine, [PlaybackTrack]) {
         let (rig, engine1) = await started()
         engine1.emit(.status(.playing))
         engine1.emit(.mediaFacts(facts(route: .loopback)))
@@ -313,11 +314,38 @@ struct PlaybackControllerTrackSelectionTests {
         rig.controller.selectAudio(id: 2)
         engine1.emit(.audioTracks(list, selectedID: 2))
         await recover(rig)
-        let engine2 = rig.factory.engines[1]
-        engine2.emit(.audioTracks(list, selectedID: 1))  // the list arrives BEFORE the route is known
-        #expect(!engine2.log.contains("audio=2"))
+        return (rig, rig.factory.engines[1], list)
+    }
+
+    // Round 3: the route and the audio list are one update. Facts first, then the list that belongs to them; a
+    // facts event alone never resolves against the PREVIOUS list (the old test sent the list before the route).
+    @Test func audioRestoreWaitsForTheListThatFollowsTheRouteFacts() async {
+        let (_, engine2, list) = await audioRecovered()
+        engine2.emit(.status(.playing))
         engine2.emit(.mediaFacts(facts(route: .loopback)))
+        #expect(!engine2.log.contains("audio=2"))  // no list of this update yet
+        engine2.emit(.audioTracks(list, selectedID: 1))
         #expect(count("audio=2", engine2) == 1)
+    }
+
+    @Test func rememberedAudioAppearingInTheNewListIsRestoredNotDiscardedByTheFacts() async {
+        let (_, engine2, list) = await audioRecovered()
+        engine2.emit(.status(.playing))
+        engine2.emit(.audioTracks([list[0]], selectedID: 1))  // the previous refresh's list: no track 2 yet
+        engine2.emit(.mediaFacts(facts(route: .loopback)))  // must not reject against the previous list
+        engine2.emit(.audioTracks(list, selectedID: 1))  // the update's own list now has it
+        #expect(count("audio=2", engine2) == 1)
+    }
+
+    @Test func rememberedAudioMissingFromTheNewListSendsNoStaleSelection() async {
+        let (rig, engine2, list) = await audioRecovered()
+        engine2.emit(.status(.playing))
+        engine2.emit(.audioTracks(list, selectedID: 1))  // the previous refresh's list still has track 2
+        engine2.emit(.mediaFacts(facts(route: .loopback)))  // must not send against the previous list
+        #expect(!engine2.log.contains("audio=2"))
+        engine2.emit(.audioTracks([list[0]], selectedID: 1))  // the update's own list dropped it
+        #expect(!engine2.log.contains("audio=2"))
+        #expect(rig.controller.selectedAudioID == 1)
     }
 
     @Test func audioNeverRestoredOnARemoteBypassRoute() async {

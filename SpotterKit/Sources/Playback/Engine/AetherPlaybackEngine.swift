@@ -311,6 +311,9 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
     /// Test seam: the adapter's coalesced media refresh, run now.
     func refreshMediaForTesting() { if let lifetime { refreshMedia(lifetime, epoch: bridge.epoch) } }
 
+    /// Test seam: forgets the delivered facts, as a route change would.
+    func forgetFactsForTesting() { lifetime?.lastFacts = nil }
+
     /// Test seam: what `.playing` does to the delivered track snapshots.
     func forgetTracksForTesting() { lifetime?.forgetTracks() }
 
@@ -438,6 +441,8 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
             audioDecoderLabel: PlaybackFactSanitizer.decoderLabel(engine.activeAudioDecoder),
             audioDelivery: delivery, route: Self.route(from: engine.videoRoute))
         if facts != lifetime.lastFacts {
+            // A route-only change re-sends the audio list too: route and list are delivered together.
+            if facts.route != lifetime.lastFacts?.route { lifetime.lastAudio = nil }
             lifetime.lastFacts = facts
             bridge.handle(engineEvent: .mediaFacts(facts), epoch: epoch)
         }
