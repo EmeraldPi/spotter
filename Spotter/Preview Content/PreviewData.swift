@@ -10,11 +10,15 @@ import Storage
 enum PreviewData {
     static let games: [Game] = makeGames(startOfToday: Calendar.current.startOfDay(for: .now), calendar: .current)
 
-    /// The demo's fixed "now": 21:00 on the day starting at `startOfToday` (three hours before the next midnight; calendar
-    /// math, so a DST change moves no game). Both live games start before it and are still live under the ghost guard
+    /// The demo's fixed "now": 21:00 on the day starting at `startOfToday` (three hours before the day's end; calendar
+    /// intervals, so a DST change, even one that skips midnight, moves no game). Both live games start before it and are still live under the ghost guard
     /// (NBA 5 h, soccer 4 h) until after midnight, and always after 17:20, so a league row never reorders with the clock.
     static func demoNow(startOfToday: Date, calendar: Calendar) -> Date {
-        calendar.date(byAdding: .day, value: 1, to: startOfToday)!.addingTimeInterval(-3 * 3600)
+        // The day's own end, not "first valid time + 1 day": where DST skips midnight today starts at 01:00 and that
+        // sum would land at 01:00 tomorrow.
+        let end = calendar.dateInterval(of: .day, for: startOfToday)?.end
+            ?? calendar.date(byAdding: .day, value: 1, to: startOfToday)!
+        return end.addingTimeInterval(-3 * 3600)
     }
 
     /// The demo slate for the day starting at `startOfToday`. Pure: the two live games are anchored to the day, not

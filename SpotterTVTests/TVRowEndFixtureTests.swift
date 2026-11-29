@@ -7,15 +7,19 @@ import Testing
 /// Characterization of the Games feed the row-end UI tests walk (`TVUI.featuredGameIDs`, `TVUI.firstLeagueRowGameIDs` mirror the
 /// literals here; the UI target can't import app code). The demo feed is built by the same `HomeFeedBuilder` call `TVGamesView` makes.
 @MainActor @Suite struct TVRowEndFixtureTests {
-    /// A fixed calendar and two days (an ordinary one and a DST change) at four times of day: the feed must not
-    /// depend on the wall clock.
-    private static let calendar: Calendar = {
+    /// Fixed calendars and days (an ordinary day, a DST change, and a DST change that SKIPS midnight: Santiago on
+    /// 2026-09-06 starts at 01:00) at four times of day: the feed must not depend on the wall clock.
+    private static func calendar(_ zone: String) -> Calendar {
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "America/New_York")!
+        calendar.timeZone = TimeZone(identifier: zone)!
         return calendar
-    }()
-    private static let days = [DateComponents(year: 2026, month: 11, day: 25), DateComponents(year: 2026, month: 11, day: 1)]
-    private static let times = [(0, 1), (12, 0), (18, 0), (23, 59)]
+    }
+    private static let cases: [(calendar: Calendar, day: DateComponents)] = [
+        (calendar("America/New_York"), DateComponents(year: 2026, month: 11, day: 25)),
+        (calendar("America/New_York"), DateComponents(year: 2026, month: 11, day: 1)),
+        (calendar("America/Santiago"), DateComponents(year: 2026, month: 9, day: 6)),
+    ]
+    private static let times = [(1, 1), (12, 0), (18, 0), (23, 59)]  // 01:01 stands in for 00:01 (Santiago has no 00:xx)
 
     private func feed(startOfToday: Date, now: Date, calendar: Calendar) -> HomeFeed {
         HomeFeedBuilder.build(
@@ -23,19 +27,29 @@ import Testing
             preferences: PreviewData.preferences, now: now, calendar: calendar)
     }
 
-    /// Every (day, time of day) pair, as `(label, feed)`.
+    /// Every (calendar day, time of day) pair, as `(label, feed)`.
     private func feeds() -> [(String, HomeFeed)] {
-        let calendar = Self.calendar
-        return Self.days.flatMap { components -> [(String, HomeFeed)] in
+        Self.cases.flatMap { calendar, components -> [(String, HomeFeed)] in
             let start = calendar.startOfDay(for: calendar.date(from: components)!)
             return Self.times.map { hour, minute in
                 let now = calendar.date(bySettingHour: hour, minute: minute, second: 0, of: start)!
-                return ("\(components.month!)/\(components.day!) \(hour):\(minute)", feed(startOfToday: start, now: now, calendar: calendar))
+                return (
+                    "\(calendar.timeZone.identifier) \(components.month!)/\(components.day!) \(hour):\(minute)",
+                    feed(startOfToday: start, now: now, calendar: calendar))
             }
         }
     }
 
     @Test func featuredRowOrderIsStable() {
+        // The demo clock is 21:00 local on every case day, also when midnight is skipped (Santiago 2026-09-06).
+        for (calendar, components) in Self.cases {
+            let start = calendar.startOfDay(for: calendar.date(from: components)!)
+            let demoNow = PreviewData.demoNow(startOfToday: start, calendar: calendar)
+            #expect(
+                calendar.dateComponents([.day, .hour, .minute], from: demoNow)
+                    == DateComponents(day: components.day, hour: 21, minute: 0),
+                "\(calendar.timeZone.identifier)")
+        }
         for (label, feed) in feeds() {
             #expect(feed.featured.map(\.id) == ["401910007", "401929763", "401910006"], "\(label)")
         }
