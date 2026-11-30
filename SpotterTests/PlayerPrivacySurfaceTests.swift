@@ -44,8 +44,6 @@ import Testing
             let state = PlayerPiPButtonState.make(isPossible: pip.0, isActive: pip.1)
             assertClean([state.title, state.value, state.identifier], "PiP button")
         }
-        let gravity = [PlaybackVideoGravity.fit, .fill].map { PlayerControlLabels.gravity($0) }
-        assertClean(gravity.flatMap { [$0.title, $0.value] }, "Fit/Fill button")
         // Every row, the channel name included, passes the same positive filter (a hostile name reads "Live stream").
         let rows = StreamInfoRows.values(for: candidate, facts: facts, locale: en)
         assertClean(rows.map(\.value), "info rows")

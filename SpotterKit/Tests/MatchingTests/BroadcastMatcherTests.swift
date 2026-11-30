@@ -19,6 +19,21 @@ import Testing
         #expect(result.values.allSatisfy { $0.score == 100 && $0.network.key == "espn" })
     }
 
+    @Test func espnOneIsEspn() {
+        let hits = ["ESPN 1", "ESPN1", "espn 1", "  ESPN   1  ", "US: ESPN 1 HD", "ESPN1 FHD", "ESPN 1 (Backup)", "ESPN 1 West"]
+        let result = run([broadcast("ESPN")], hits)
+        #expect(Set(result.keys) == Set(hits))
+        #expect(result.values.allSatisfy { $0.score == 100 && $0.network.key == "espn" })
+    }
+
+    @Test func espnOneDoesNotPullInOtherEspnChannels() {
+        let misses = ["ESPN 2", "ESPN2", "ESPN 3", "ESPN 10", "ESPN 1 Deportes", "ESPN 1+", "ESPN News 1", "ESPNU 1"]
+        #expect(run([broadcast("ESPN")], misses).isEmpty)
+        // And ESPN 1 is not an ESPN2 channel.
+        let espn2 = run([broadcast("ESPN2")], ["ESPN 1", "ESPN 2"])
+        #expect(Set(espn2.keys) == ["ESPN 2"])
+    }
+
     @Test func feedTokenStillAliasExact() {
         let result = run([broadcast("ESPN")], ["ESPN West", "ESPN Feed"])
         #expect(result.count == 2)

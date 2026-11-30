@@ -29,9 +29,9 @@ public enum MultiviewChromePolicy {
 
     public static func backdrop(hasTiles: Bool) -> Backdrop { hasTiles ? .black : .theme }
 
-    /// The hand-made glass pill is 44 pt tall in a regular toolbar; a compact-height (landscape) bar is shorter, and a
-    /// 44 pt pill would be clipped by it.
-    public static func toolbarPillMinHeight(compactHeight: Bool) -> Double { compactHeight ? 32 : 44 }
+    /// Base height of every hand-made toolbar glass pill (Stop All and the Grid/Focus toggle), before Dynamic Type
+    /// scaling. One value for both, in every size class, so the two pills can never differ in height.
+    public static let toolbarPillBaseHeight: Double = 48
 
     /// Padding that keeps a tile's readout clear of its rounded corners and edge; tiny tiles get a tighter inset.
     public static func tileReadoutInset(tileHeight: Double) -> Double { tileHeight < 120 ? 4 : 6 }

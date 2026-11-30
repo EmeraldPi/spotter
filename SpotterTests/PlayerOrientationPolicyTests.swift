@@ -236,11 +236,11 @@ private final class FakeOrientationRequester: OrientationRequesting {
 }
 
 @Suite struct PlayerControlRowLayoutTests {
-    @Test func sixControlsTightenToFitAPhone() {
-        let widths = [CGFloat](repeating: 58, count: 6)
-        let spacing = PlayerControlRowLayout.spacing(widths: widths, available: 370)
-        #expect(abs(spacing - 4.4) < 0.001)
-        #expect(PlayerControlRowLayout.rows(widths: widths, available: 370) == [0..<6])
+    @Test func fiveControlsTightenToFitAPhone() {
+        let widths = [CGFloat](repeating: 58, count: 5)
+        let spacing = PlayerControlRowLayout.spacing(widths: widths, available: 310)
+        #expect(abs(spacing - 5) < 0.001)
+        #expect(PlayerControlRowLayout.rows(widths: widths, available: 310) == [0..<5])
     }
 
     @Test func fewControlsKeepTheNormalSpacing() {
@@ -253,11 +253,9 @@ private final class FakeOrientationRequester: OrientationRequesting {
         #expect(PlayerControlRowLayout.rows(widths: widths, available: 348) == [0..<6])
     }
 
-    @Test func displayZoomWidthWrapsToTwoRowsKeepingFitFillBesideRotate() {
-        let widths = [CGFloat](repeating: 58, count: 6)  // 320 pt screen − 32 padding = 288
-        #expect(PlayerControlRowLayout.rows(widths: widths, available: 288) == [0..<3, 3..<6])
-        let five = [CGFloat](repeating: 58, count: 5)
-        #expect(PlayerControlRowLayout.rows(widths: five, available: 250) == [0..<3, 3..<5])
+    @Test func displayZoomWidthWrapsToTwoRowsKeepingMuteBesideRotate() {
+        let widths = [CGFloat](repeating: 58, count: 5)  // 320 pt screen − 32 padding = 288
+        #expect(PlayerControlRowLayout.rows(widths: widths, available: 288) == [0..<3, 3..<5])
     }
 
     @Test func spacingNeverGoesNegative() {
@@ -287,18 +285,18 @@ private final class FakeOrientationRequester: OrientationRequesting {
         return (0..<count).compactMap { frames.values[$0] }
     }
 
-    @Test func sixControlsStayOnScreenAt402() async throws {
-        let rects = try await placed(count: 6, screenWidth: 402)
-        #expect(rects.count == 6)
+    @Test func fiveControlsStayOnScreenAt402() async throws {
+        let rects = try await placed(count: 5, screenWidth: 402)
+        #expect(rects.count == 5)
         #expect(rects.allSatisfy { $0.minX >= 0 && $0.maxX <= 402 })
         #expect(Set(rects.map(\.minY)).count == 1)
     }
 
-    @Test func sixControlsStayOnScreenAt320InTwoRows() async throws {
-        let rects = try await placed(count: 6, screenWidth: 320)
-        #expect(rects.count == 6)
+    @Test func fiveControlsStayOnScreenAt320InTwoRows() async throws {
+        let rects = try await placed(count: 5, screenWidth: 320)
+        #expect(rects.count == 5)
         #expect(rects.allSatisfy { $0.minX >= 0 && $0.maxX <= 320 && $0.width >= 44 && $0.height >= 44 })
         #expect(Set(rects.map(\.minY)).count == 2)
-        #expect(rects[4].minY == rects[5].minY)  // Fit/Fill beside Rotate
+        #expect(rects[3].minY == rects[4].minY)  // Mute beside Rotate
     }
 }

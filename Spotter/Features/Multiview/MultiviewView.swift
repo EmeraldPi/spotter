@@ -13,7 +13,7 @@ struct MultiviewView: View {
     @State private var menuHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @ScaledMetric(relativeTo: .subheadline) private var pillHeight: CGFloat = MultiviewChromePolicy.toolbarPillBaseHeight
 
     var body: some View {
         @Bindable var session = coordinator.multiview
@@ -63,11 +63,11 @@ struct MultiviewView: View {
                         Button(role: .destructive) {
                             chrome.revealOrPerform(performsWhileHidden: voiceOverEnabled) { confirmsStopAll = true }
                         } label: {
-                            // Native toolbar pill metrics (measured, 1206 px screenshot): 44 pt tall (32 in compact-height landscape, where the bar is shorter), 16 pt horizontal padding, body label.
+                            // Same height as the Grid/Focus toggle: one shared base, scaled the same way, in every size class.
                             Text("Stop All")
                                 .foregroundStyle(.red)
                                 .padding(.horizontal, 16)
-                                .frame(minHeight: MultiviewChromePolicy.toolbarPillMinHeight(compactHeight: verticalSizeClass == .compact))
+                                .frame(minHeight: pillHeight)
                                 .glassEffect(.regular.interactive(), in: .capsule)
                                 .contentShape(.capsule)
                         }

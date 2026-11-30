@@ -2,7 +2,7 @@ import SwiftUI
 
 /// A centered row whose gap tightens (down to zero) so every control stays on screen at phone width; controls keep their
 /// own size, so touch targets are never shrunk. When even zero spacing cannot fit (Display Zoom), the row wraps to two
-/// lines split in the middle, which keeps the last controls (Fit/Fill and Rotate) together.
+/// lines split in the middle, which keeps the last controls (Mute and Rotate) together.
 struct PlayerControlRowLayout: Layout {
     static let idealSpacing: CGFloat = 16
     static let lineSpacing: CGFloat = 8

@@ -55,7 +55,9 @@
     ],
     "channelNames": [
       "espn",
-      "espn usa"
+      "espn usa",
+      "espn 1",
+      "espn1"
     ],
     "affiliatePrefix": false,
     "matchable": true

@@ -9,7 +9,7 @@ struct MultiviewLayoutPicker: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var thumbSpace
     @ScaledMetric(relativeTo: .subheadline) private var segmentMinWidth: CGFloat = 90
-    @ScaledMetric(relativeTo: .subheadline) private var segmentHeight: CGFloat = 48
+    @ScaledMetric(relativeTo: .subheadline) private var segmentHeight: CGFloat = MultiviewChromePolicy.toolbarPillBaseHeight
 
     var body: some View {
         HStack(spacing: 0) {

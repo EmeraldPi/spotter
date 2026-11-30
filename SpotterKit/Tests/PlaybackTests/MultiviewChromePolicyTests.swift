@@ -19,9 +19,9 @@ struct MultiviewChromePolicyTests {
         #expect(MultiviewChromePolicy.backdrop(hasTiles: hasTiles) == (hasTiles ? .black : .theme))
     }
 
-    @Test func toolbarPillShrinksInCompactHeight() {
-        #expect(MultiviewChromePolicy.toolbarPillMinHeight(compactHeight: false) == 44)
-        #expect(MultiviewChromePolicy.toolbarPillMinHeight(compactHeight: true) == 32)
+    @Test func toolbarPillsShareOneBaseHeight() {
+        // Stop All and the Grid/Focus toggle both read this value (no compact-height variant), so they match.
+        #expect(MultiviewChromePolicy.toolbarPillBaseHeight == 48)
     }
 
     @Test func tileReadoutInsetIsPositiveAndSmallerForTinyTiles() {
