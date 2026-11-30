@@ -30,6 +30,15 @@ struct PlayerControls: View {
                     Spacer()
                     AirPlayRoutePicker()
                         .frame(width: 44, height: 44)
+                        // The system view draws no background. The sibling `.buttonStyle(.glass)` + `.circle`
+                        // buttons measure about 58 pt in `docs/screenshots/player-essentials/airplay-local.png`.
+                        // The glass is a centered background, so it paints at 58 pt while the picker keeps its
+                        // 44 pt footprint in the row layout.
+                        .background(alignment: .center) {
+                            Color.clear
+                                .frame(width: 58, height: 58)
+                                .glassEffect(.regular.interactive(), in: .circle)
+                        }
                     if let pip {
                         let state = PlayerPiPButtonState.make(isPossible: pip.isPossible, isActive: pip.isActive)
                         PlayerControlButton(title: state.title, systemImage: state.systemImage, value: state.value) {
