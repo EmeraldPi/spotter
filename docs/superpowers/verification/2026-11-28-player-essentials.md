@@ -10,7 +10,7 @@ Branch `player-improvements`; Task 6 BASE `24fe946`. Status: implemented, owner 
 | Task 6 hosted suites (`StreamInfoRowsTests` 13, `PlayerControlLabelsTests` 2, `InitialPlaybackArgumentTests` 5, `PlayerPrivacySurfaceTests` 1) | 21 executed, passed. `PlayerTrackPickerRowsTests` +1 (`selectedTitleNamesThePickForTheButtonValue`) |
 | `scripts/test.sh` | package + hosted passed: hosted 535 tests in 75 suites. Exit 149 only because the owner iPhone simulator is Shutdown and the in-place mirror cannot install (documented, unchanged) |
 | `scripts/rules-check.sh` | 18 PASS + 1 INFO |
-| `scripts/test-tv.sh`, `scripts/release-check.sh` | see "Gate addendum" below |
+| `scripts/test-tv.sh` (exclusive run) | exit 0; tv-unit 84/84 (63 functions), tv-ui 78/78; spike/loopback/assistive NOT RUN | reported and reviewed, green run on `6c0a9c1` |
 
 Captures (agent simulator only, Debug build, `docs/screenshots/player-essentials/`; every `.json` is the idb `describe-all`, grepped for `://`, `Bearer` and `@`: no match):
 `single` (controls row: Close player, AirPlay, Picture in Picture, Stream information, Add to Multiview, Pause, Mute, Fill screen), `controls` (tracks: adds Subtitles, Audio tracks), `subtitles-picker` (Off / English / French), `subtitles-after` (Subtitles value "French"), `audio-picker` (English · 5.1 · eac3 / Stereo · ac3), `audio-after` (Audio tracks value "Stereo · ac3", Subtitles still "French"), `info-sheet` (Channel, Source, Quality, "Video, h264 · 1920 × 1080", "Format, SDR", "Audio, libavcodec AC3 → CoreAudio"), `airplay-local` (notice + "Show on TV" 44 pt tall), `fill-toggled` (button reads "Fit to screen", value "Fill"), and the accessibility-extra-extra-extra-large set `controls-ax`, `subtitles-picker-ax`, `info-sheet-ax`, `airplay-local-ax`. Each interactive step: describe, assert the expected controls (`expect.sh`) BEFORE auditing, tap by AX label, re-describe, verify. Every capture passes `ax-audit.py --bounds --strict` (exit 0). The agent simulator was restored (dark, content size large, portrait).
@@ -113,15 +113,17 @@ Implemented: black `MultiviewBackdrop` while tiles exist; compact-height Stop Al
 
 Branch `player-improvements`, HEAD at writing `6c0a9c1`; main merged earlier (`0af39c3`). Commits: Featured/polling `1bb118b`, `8d9ce35`, `1ec46c8`, `c2b43d7`, `ed235aa`, `1fdb7ff`; Multiview landscape `106c3d4`, `a135950`; Rotate `97de0e8`, `268c772`, `e887ab1`, `b2bfbcb`; AirPlay `4e10a1a`, `c769a9a`, `6c0a9c1`. This section extends the record above; it is not a separate file. Nothing is merged. Decisions are in AGENTS.md (the 2026-11-29 "Player improvements batch" entry).
 
-### Gates (what this task re-ran vs. what is carried)
+### Gates
+
+HEAD `02e2bf1` differs from `6c0a9c1` only by the docs edits (`AGENTS.md` and this record; `git diff 6c0a9c1..HEAD --stat`), so the green runs on `6c0a9c1` below apply to the same code tree.
 
 | Gate | Result | Source |
 |---|---|---|
-| `swift test --package-path SpotterKit` | 833 tests in 10 runs, 0 failed | RE-RUN by Task 5 on `6c0a9c1` |
-| `scripts/rules-check.sh` | 18 PASS + 1 INFO | RE-RUN by Task 5 |
-| hosted `SpotterTests` (`scripts/test.sh`, exit 149 only from the shut-down owner iPhone mirror) | not re-run here; last counts come from the Task 1–4 reports | CARRIED, no number claimed in this record |
-| `scripts/test-tv.sh` (orchestrator-quoted tv-unit 84 / tv-ui 78) | not re-run here | CARRIED from the orchestrator brief; unverified by this task |
-| `scripts/release-check.sh` (15 PASS expected) | not re-run here | CARRIED |
+| `swift test --package-path SpotterKit` | 833 tests in 10 runs, 0 failed | run by Task 5 on `02e2bf1` (same code tree as `6c0a9c1`) |
+| `scripts/rules-check.sh` | 18 PASS + 1 INFO | run by Task 5 on `02e2bf1` |
+| hosted `SpotterTests` (`scripts/test.sh`) | 594 tests passed; exit 149 only from the shut-down owner iPhone mirror | reported and reviewed, green run on `6c0a9c1` |
+| `scripts/test-tv.sh` (exclusive run) | exit 0; tv-unit 84/84 (63 functions), tv-ui 78/78; spike/loopback/assistive NOT RUN | reported and reviewed, green run on `6c0a9c1` |
+| `scripts/release-check.sh` | exit 0, 15 PASS (9 iOS + 6 tv) | reported and reviewed, green run on `6c0a9c1` |
 
 ### Claims: automated / owner / gap
 
@@ -146,4 +148,4 @@ Branch `player-improvements`, HEAD at writing `6c0a9c1`; main merged earlier (`0
 
 ### Not claimed
 
-Strict AX bounds on any rotated screen; hosted, TV and release counts for the final HEAD (carried, not re-run by Task 5); a live TV UI run after 18:20 local on this HEAD.
+Strict AX bounds on any rotated screen; a live TV UI run after 18:20 local on this HEAD.
