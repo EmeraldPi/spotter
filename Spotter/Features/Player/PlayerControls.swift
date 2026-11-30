@@ -25,33 +25,36 @@ struct PlayerControls: View {
     var body: some View {
         VStack {
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 12) {
+                HStack(spacing: 0) {
                     PlayerControlButton(title: "Close player", systemImage: "xmark") { onInteract(); onClose() }
-                    Spacer()
-                    AirPlayRoutePicker()
-                        .frame(width: 44, height: 44)
-                        // The system view draws no background. The sibling `.buttonStyle(.glass)` + `.circle`
-                        // buttons measure about 58 pt in `docs/screenshots/player-essentials/airplay-local.png`.
-                        // The glass is a centered background, so it paints at 58 pt while the picker keeps its
-                        // 44 pt footprint in the row layout.
-                        .background(alignment: .center) {
-                            Color.clear
-                                .frame(width: 58, height: 58)
-                                .glassEffect(.regular.interactive(), in: .circle)
+                    // One flexible gap after Close; the trailing group keeps its own 12 pt spacing, so the row
+                    // reserves 12 pt less fixed width than a fixed gap on both sides of the Spacer.
+                    Spacer(minLength: 12)
+                    HStack(spacing: 12) {
+                        AirPlayRoutePicker()
+                            .frame(width: 44, height: 44)
+                            // The system view draws no background. The sibling `.buttonStyle(.glass)` + `.circle`
+                            // buttons measure about 58 pt in `docs/screenshots/player-essentials/airplay-local.png`.
+                            // The glass sits on a true 58 pt layout frame around the centered 44 pt picker: as a
+                            // non-layout background it ate 7 pt of each 12 pt HStack gap (owner saw the glass nearly
+                            // touch its neighbors in `player-top-row-airplay.png`). The 320 pt top row already overflowed
+                            // before this control grew; a full compact reflow is a follow-up.
+                            .frame(width: 58, height: 58)
+                            .glassEffect(.regular.interactive(), in: .circle)
+                        if let pip {
+                            let state = PlayerPiPButtonState.make(isPossible: pip.isPossible, isActive: pip.isActive)
+                            PlayerControlButton(title: state.title, systemImage: state.systemImage, value: state.value) {
+                                onInteract()
+                                pip.toggle()
+                            }
+                            .disabled(!state.isEnabled)
+                            .accessibilityIdentifier(state.identifier)
                         }
-                    if let pip {
-                        let state = PlayerPiPButtonState.make(isPossible: pip.isPossible, isActive: pip.isActive)
-                        PlayerControlButton(title: state.title, systemImage: state.systemImage, value: state.value) {
+                        PlayerControlButton(title: "Stream information", systemImage: "info.circle") { onInteract(); showsInfo = true }
+                        PlayerControlButton(title: "Add to Multiview", systemImage: "plus.rectangle.on.rectangle") {
                             onInteract()
-                            pip.toggle()
+                            onAdd()
                         }
-                        .disabled(!state.isEnabled)
-                        .accessibilityIdentifier(state.identifier)
-                    }
-                    PlayerControlButton(title: "Stream information", systemImage: "info.circle") { onInteract(); showsInfo = true }
-                    PlayerControlButton(title: "Add to Multiview", systemImage: "plus.rectangle.on.rectangle") {
-                        onInteract()
-                        onAdd()
                     }
                 }
                 // Icon-only buttons: capping their scale keeps five of them on one row of a phone. The title and the
