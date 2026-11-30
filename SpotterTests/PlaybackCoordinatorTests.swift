@@ -314,7 +314,7 @@ import Testing
         // A's confirmation, delivered late (queued KVO), must not re-arm consent for the receiver that replaced it.
         engine.emit(.externalVideo(true))
         #expect(engine.receiverVideoCalls == [true, false])
-        // B's observed inactive edge (externalVideo(false); also emitted when the player binding goes nil) re-arms confirmation; only then does its confirmed external video count.
+        // The next observed `externalVideo(false)` re-arms confirmation. It can come from a nil player binding and does not identify a receiver. Only then does B's confirmed external video count.
         engine.emit(.externalVideo(false))
         engine.emit(.airPlay(PlaybackAirPlayState(pictureStaysLocal: true, pictureCanMoveToReceiver: true)))
         engine.emit(.externalVideo(true))

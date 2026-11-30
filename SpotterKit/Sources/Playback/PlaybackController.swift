@@ -105,8 +105,8 @@ public final class PlaybackController: Identifiable {
     /// The current engine already has `setAirPlayReceiverShowsVideo(true)`; it reloads by itself, so no second call.
     private var receiverVideoSentToEngine = false
     /// Confirmed external video counts as consent only for the CURRENT route. A route loss disarms it (a confirmation
-    /// queued for the old receiver must not re-arm consent); the next `externalVideo(false)` (the old route's end)
-    /// arms it again, so the new route's own `true` counts even when no movable report precedes it.
+    /// queued for the old receiver must not re-arm consent). The next observed `externalVideo(false)` re-arms
+    /// confirmation. It can come from a nil player binding and does not identify a receiver.
     @ObservationIgnored private var receiverConfirmationArmed = true
     /// Play intent was recorded while Picture in Picture kept the engine but audio was not active; the driver is
     /// not told to play until `resumeTransport()`.
@@ -763,8 +763,8 @@ public final class PlaybackController: Identifiable {
             // only on the viewer's own choice (`showVideoOnReceiver`) or confirmed external video.
         case .externalVideo(let active):
             if isExternalVideoActive != active { isExternalVideoActive = active }
-            // Fence: after a route loss the first `false` is the old route's end (the adapter only delivers changes),
-            // so a later `true` is the new route's own confirmation. A movable report cannot arm it: queued reports
+            // Fence: after a route loss, the next observed `externalVideo(false)` re-arms confirmation. It can come from
+            // a nil player binding and does not identify a receiver. A movable report cannot arm it: queued reports
             // carry no receiver identity and a native receiver reports `.none`.
             if !active { receiverConfirmationArmed = true }
             if active, sessionPolicy == .pictureInPicture, receiverConfirmationArmed {
