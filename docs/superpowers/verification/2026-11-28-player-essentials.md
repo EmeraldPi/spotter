@@ -108,3 +108,42 @@ Implemented: black `MultiviewBackdrop` while tiles exist; compact-height Stop Al
 - Render-harness collapse: the four tiles collapse to a corner box in `multiview-landscape-light` before AND after the change (off-screen window canvas size), so tile layout evidence is weak; the backdrop result (black vs white before) is unaffected.
 - Real-device landscape (Dynamic Island side, Stop All clipping, readout inset, notice position) is an owner check.
 - Backdrop test is narrow: the policy takes only `hasTiles`; the light-mode proof is the render.
+
+## Player improvements batch (Tasks 1–4) — Task 5 evidence
+
+Branch `player-improvements`, HEAD at writing `6c0a9c1`; main merged earlier (`0af39c3`). Commits: Featured/polling `1bb118b`, `8d9ce35`, `1ec46c8`, `c2b43d7`, `ed235aa`, `1fdb7ff`; Multiview landscape `106c3d4`, `a135950`; Rotate `97de0e8`, `268c772`, `e887ab1`, `b2bfbcb`; AirPlay `4e10a1a`, `c769a9a`, `6c0a9c1`. This section extends the record above; it is not a separate file. Nothing is merged. Decisions are in AGENTS.md (the 2026-11-29 "Player improvements batch" entry).
+
+### Gates (what this task re-ran vs. what is carried)
+
+| Gate | Result | Source |
+|---|---|---|
+| `swift test --package-path SpotterKit` | 833 tests in 10 runs, 0 failed | RE-RUN by Task 5 on `6c0a9c1` |
+| `scripts/rules-check.sh` | 18 PASS + 1 INFO | RE-RUN by Task 5 |
+| hosted `SpotterTests` (`scripts/test.sh`, exit 149 only from the shut-down owner iPhone mirror) | not re-run here; last counts come from the Task 1–4 reports | CARRIED, no number claimed in this record |
+| `scripts/test-tv.sh` (orchestrator-quoted tv-unit 84 / tv-ui 78) | not re-run here | CARRIED from the orchestrator brief; unverified by this task |
+| `scripts/release-check.sh` (15 PASS expected) | not re-run here | CARRIED |
+
+### Claims: automated / owner / gap
+
+| Claim | Automated | Owner | Gap |
+|---|---|---|---|
+| AM3 shared Featured rule (live, soon ±30 min, later favorites, limit 10); TV Featured fixture repinned | `HomeFeedBuilder` package tests; TV Featured fixture | n/a | none |
+| Kickoff-crossing poll starts without relaunch (per-screen `TimelineView(.everyMinute)` + `liveScoreLease`, window opens 15 min before kickoff) and the lease drops on background | pure `needsPolling`/`ScreenLiveLease` unit tests; lease scoped to the visible screen | Watch a real kickoff cross the window, then background the app | no end-to-end timer test (SwiftUI timeline is not driven in tests) |
+| Demo feed independent of time of day, DST-safe (`demoNow` = day end − 3 h) | fixed-instant loops in `TVRowEndFixtureTests` and the parity tests (NY 2026-11-01, Santiago 2026-09-06; 00:01, 12:00, 18:00, 23:59) | n/a | no live TV UI run after 18:20 local was made for the latest HEAD by this task |
+| Rotate: scene-owned mask, label follows observed orientation, denied request rolls back, stale token ignored, scene-matched dismissal, portrait obligation kept until observed, unknown geometry keeps it, iPad unchanged | `PlayerOrientationPolicyTests` (fake requester, per-scene tokens) | Locked-phone rotate in / out / close, upright hold after close, VoiceOver labels | no real `UIWindowScene` request is exercised |
+| Six-control row wraps to two rows at 320 pt (Display Zoom) | hosted frame test `sixControlsStayOnScreenAt320InTwoRows` | n/a | no capture at 320 pt |
+| Multiview landscape chrome (black backdrop, compact pill, readout inset, stripe clamp) | policy tests; render harness (weak: tiles collapse in the off-screen window, see Task 2 section) | Landscape chrome clearance on a device; the 32 pt Stop All pill is provisional (reasoned, not measured) | strict AX bounds in landscape: no rotated simulator (`Simulator.app` absent), render has no AX tree |
+| AirPlay: receiver video sent at most once per engine, never under `.standard`; capability is not consent; viewer choice or confirmed external video moves it; capture never revokes it; receiver change (port-UID set differs, an AirPlay output was present before) or route loss withdraws it; adapter stages flags for each attached engine | `PlaybackControllerAirPlayTests`, `AetherPlaybackEngineSeamTests`, `PlaybackRuntimeTests` (`airPlayReceiverChanged`), `PlaybackCoordinatorTests`, `InitialPlaybackArgumentTests` (demo staging for `airplay-local` / `airplay-movable`) | Real Apple TV matrix, "Show on AirPlay" rejoin, direct receiver switch, Video/Format rows on a receiver, copy review ("Sound is playing through AirPlay. The picture stays on this device.", mirroring copy) | the real engine's `setAirPlayReceiverShowsVideo` and port UIDs are observed only through seams; a receiver that reports empty UIDs is never treated as changed |
+| Compile-red post-facto items (red steps not observed because the fix was written first or the red state was a compile error) | green tests only | n/a | recorded as gaps, non-blocking per the reviews; the same limitation already listed for Task 4 / Task 6 above |
+
+### Owner checklist (not verifiable here)
+
+1. A real kickoff crossing the 15-minute window, then backgrounding: polling starts and stops.
+2. Locked-phone Rotate: in, out, close the player (portrait restored, upright hold), VoiceOver labels of the Rotate control.
+3. Landscape Multiview: chrome clearance and the provisional 32 pt pill; landscape player chrome.
+4. Apple TV: matrix of receivers, "Show on AirPlay" rejoin, switching directly between receivers, Video and Format rows, all AirPlay and mirroring copy.
+5. Copy review of every new string above.
+
+### Not claimed
+
+Strict AX bounds on any rotated screen; hosted, TV and release counts for the final HEAD (carried, not re-run by Task 5); a live TV UI run after 18:20 local on this HEAD.
