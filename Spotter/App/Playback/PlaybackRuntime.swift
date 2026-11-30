@@ -25,15 +25,32 @@ final class PlaybackRuntime: PlaybackRuntimeManaging {
     private var audioActive = false
     private var tail: Task<Void, Never>?
     private var observers: [any NSObjectProtocol] = []
+    /// The AirPlay output identities seen at the last route change (nil until the first read).
+    private var airPlayOutputs: Set<String>?
+    private let readAirPlayOutputs: @MainActor () -> Set<String>
 
     init(
         audio: any PlaybackAudioSessionManaging,
         notificationCenter: NotificationCenter = .default,
+        airPlayOutputs: @escaping @MainActor () -> Set<String> = PlaybackRuntime.currentAirPlayOutputs,
         setIdleTimerDisabled: @escaping @MainActor (Bool) -> Void
     ) {
         self.audio = audio
         self.notificationCenter = notificationCenter
         self.setIdleTimerDisabled = setIdleTimerDisabled
+        self.readAirPlayOutputs = airPlayOutputs
+    }
+
+    /// Identities (port UIDs) of the AirPlay outputs on the current route.
+    static func currentAirPlayOutputs() -> Set<String> {
+        Set(AVAudioSession.sharedInstance().currentRoute.outputs.filter { $0.portType == .airPlay }.map(\.uid))
+    }
+
+    /// A change is established only when an AirPlay output was present before and the set differs now. Without a
+    /// distinguishable identity (empty UIDs on both sides) nothing is claimed.
+    static func airPlayReceiverChanged(previous: Set<String>?, current: Set<String>) -> Bool {
+        guard let previous, !previous.isEmpty else { return false }
+        return previous != current
     }
 
     static func live() -> PlaybackRuntime {
@@ -75,6 +92,7 @@ final class PlaybackRuntime: PlaybackRuntimeManaging {
 
     func startObserving() {
         guard observers.isEmpty else { return }
+        airPlayOutputs = readAirPlayOutputs()
         observers.append(notificationCenter.addObserver(
             forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
         ) { [weak self] note in
@@ -96,7 +114,14 @@ final class PlaybackRuntime: PlaybackRuntimeManaging {
             let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt)
                 .flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
             MainActor.assumeIsolated {
-                if reason == .oldDeviceUnavailable { self?.onEvent?(.privateRouteLost) }
+                guard let self else { return }
+                let current = self.readAirPlayOutputs()
+                let previous = self.airPlayOutputs
+                self.airPlayOutputs = current
+                if Self.airPlayReceiverChanged(previous: previous, current: current) {
+                    self.onEvent?(.airPlayReceiverChanged)
+                }
+                if reason == .oldDeviceUnavailable { self.onEvent?(.privateRouteLost) }
             }
         })
     }

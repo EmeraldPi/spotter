@@ -22,6 +22,8 @@ final class PreviewPlaybackEngine: PlaybackEngineDriving {
     var volume: Float = 1
     private let behavior: Behavior
     private var attemptID: UUID?
+    /// The receiver-video choice, staged like the production adapter so a setter before the load still counts.
+    private var receiverShowsVideo = false
     private var subtitles: [PlaybackTrack] = []
     private var audio: [PlaybackTrack] = []
 
@@ -39,14 +41,17 @@ final class PreviewPlaybackEngine: PlaybackEngineDriving {
             onEvent?(attemptID, .airPlay(PlaybackAirPlayState(pictureStaysLocal: true, pictureCanMoveToReceiver: false)))
         case .airPlayMovable:
             onEvent?(attemptID, .status(autoplay ? .playing : .paused))
-            onEvent?(attemptID, .airPlay(PlaybackAirPlayState(pictureStaysLocal: true, pictureCanMoveToReceiver: true)))
+            onEvent?(attemptID, .airPlay(receiverShowsVideo
+                ? .none : PlaybackAirPlayState(pictureStaysLocal: true, pictureCanMoveToReceiver: true)))
         case .reconnects: throw PlaybackProblem.unavailable
         case .fails(let problem): throw problem
         }
     }
 
     func setAirPlayReceiverShowsVideo(_ shows: Bool) {
-        guard case .airPlayMovable = behavior, shows, let attemptID else { return }
+        guard case .airPlayMovable = behavior else { return }
+        receiverShowsVideo = shows
+        guard shows, let attemptID else { return }
         onEvent?(attemptID, .airPlay(.none))
     }
 

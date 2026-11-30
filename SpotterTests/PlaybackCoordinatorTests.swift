@@ -286,7 +286,7 @@ import Testing
         #expect(env.runtime.calls.last == "clear")
     }
 
-    @Test func privateRouteLossWithdrawsTheReceiverVideoIntent() async throws {
+    @Test func genericRouteLossPausesButKeepsTheReceiverVideoIntent() async throws {
         let env = PlaybackEnv(singlePolicy: .pictureInPicture)
         env.ready()
         await env.coordinator.play(F.request("s1"))
@@ -296,6 +296,20 @@ import Testing
         engine.emit(.airPlay(PlaybackAirPlayState(pictureStaysLocal: true, pictureCanMoveToReceiver: true)))
         env.coordinator.singlePlayer?.showVideoOnReceiver()
         env.runtime.send(.privateRouteLost)
+        #expect(engine.receiverVideoCalls == [true])
+        #expect(env.coordinator.singlePlayer?.wantsToPlay == false)
+    }
+
+    @Test func receiverChangeWithdrawsTheReceiverVideoIntent() async throws {
+        let env = PlaybackEnv(singlePolicy: .pictureInPicture)
+        env.ready()
+        await env.coordinator.play(F.request("s1"))
+        await settle()
+        env.coordinator.start()
+        let engine = try #require(env.hub.engines.last)
+        engine.emit(.airPlay(PlaybackAirPlayState(pictureStaysLocal: true, pictureCanMoveToReceiver: true)))
+        env.coordinator.singlePlayer?.showVideoOnReceiver()
+        env.runtime.send(.airPlayReceiverChanged)
         #expect(engine.receiverVideoCalls == [true, false])
     }
 

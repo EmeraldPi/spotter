@@ -55,6 +55,11 @@ import Playback
         await settle()
         #expect(single?.airPlay == PlaybackAirPlayState.none)
         #expect(AirPlayNoticePresentation.make(single?.airPlay ?? .none) == nil)
+        // A replacement load (retry) must not stall on "Moving…": the staged consent applies to the new engine.
+        single?.retry()
+        await settle(200)
+        #expect(single?.airPlay == PlaybackAirPlayState.none)
+        #expect(single?.isReceiverMovePending == false)
         // The shared default (TV) keeps `.standard`: the tap never reaches the engine.
         let tv = PlaybackCoordinator.preview(scenario: .airplayMovable)
         await tv.play(PlaybackPreviewData.request(.single))

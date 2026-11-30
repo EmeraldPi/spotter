@@ -4,4 +4,6 @@ enum PlaybackRuntimeEvent: Equatable, Sendable {
     case interruptionEnded(shouldResume: Bool)
     /// A private output (headphones, Bluetooth, AirPlay) went away; playback should pause.
     case privateRouteLost
+    /// The set of AirPlay outputs changed (a receiver left or another took over): receiver consent no longer applies.
+    case airPlayReceiverChanged
 }

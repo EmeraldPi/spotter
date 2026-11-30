@@ -220,17 +220,22 @@ struct PlaybackControllerAirPlayTests {
         #expect(receiverCalls(factory.engines[1]) == 0)
     }
 
-    @Test func chosenScreenMirroringIsAnOptOut() async {
+    @Test func captureIsReportedToTheEngineAndNeverWithdrawsReceiverConsent() async {
         let (controller, factory) = makeController()
         controller.start(role: .primary)
         await settle()
         factory.engines[0].emit(.airPlay(movable))
         controller.showVideoOnReceiver()
         controller.setScreenMirrored(true)
-        #expect(receiverCalls(factory.engines[0], false) == 1)
+        #expect(factory.engines[0].log.contains("mirrored=true"))
+        #expect(receiverCalls(factory.engines[0], false) == 0)
+        controller.setScreenMirrored(false)
+        #expect(receiverCalls(factory.engines[0], false) == 0)
+        // The consent survives a reload: the next engine is told once the receiver is movable again.
         controller.stop()
         controller.start(role: .primary)
         await settle()
-        #expect(receiverCalls(factory.engines[1]) == 0)
+        factory.engines[1].emit(.airPlay(movable))
+        #expect(receiverCalls(factory.engines[1]) == 1)
     }
 }

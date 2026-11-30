@@ -305,8 +305,8 @@ public final class PlaybackController: Identifiable {
     public func setScreenMirrored(_ mirrored: Bool) {
         guard mirrored != isScreenMirrored else { return }
         isScreenMirrored = mirrored
-        // The viewer chose Screen Mirroring: that is an opt-out of moving the picture to the receiver.
-        if mirrored { withdrawReceiverVideo() }
+        // Capture is only reported to the engine; it never changes receiver consent (a recording would otherwise
+        // revoke it for good, and ending the recording could not restore it).
         observedDriver?.setScreenMirrored(mirrored)
     }
 

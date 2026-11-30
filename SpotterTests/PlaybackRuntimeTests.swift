@@ -126,6 +126,40 @@ import Testing
         #expect(!idle.current)
     }
 
+    @Test func receiverChangeIsClaimedOnlyWhenAirPlayOutputsDiffer() {
+        #expect(!PlaybackRuntime.airPlayReceiverChanged(previous: nil, current: ["a"]))
+        #expect(!PlaybackRuntime.airPlayReceiverChanged(previous: [], current: ["a"]))
+        #expect(!PlaybackRuntime.airPlayReceiverChanged(previous: ["a"], current: ["a"]))
+        #expect(PlaybackRuntime.airPlayReceiverChanged(previous: ["a"], current: []))
+        #expect(PlaybackRuntime.airPlayReceiverChanged(previous: ["a"], current: ["b"]))
+    }
+
+    @Test func routeLossWithTheSameReceiverOnlyPauses() async {
+        let center = NotificationCenter()
+        let runtime = PlaybackRuntime(audio: FakePlaybackAudioSession(), notificationCenter: center, airPlayOutputs: { ["tv"] }) { _ in }
+        var events: [PlaybackRuntimeEvent] = []
+        runtime.onEvent = { events.append($0) }
+        runtime.startObserving()
+        center.post(name: AVAudioSession.routeChangeNotification, object: nil, userInfo: [
+            AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue])
+        await spin { events.count >= 1 }
+        #expect(events == [.privateRouteLost])
+    }
+
+    @Test func routeLossThatDropsTheReceiverClaimsAChangeThenPauses() async {
+        let center = NotificationCenter()
+        var outputs: Set<String> = ["tv"]
+        let runtime = PlaybackRuntime(audio: FakePlaybackAudioSession(), notificationCenter: center, airPlayOutputs: { outputs }) { _ in }
+        var events: [PlaybackRuntimeEvent] = []
+        runtime.onEvent = { events.append($0) }
+        runtime.startObserving()
+        outputs = []
+        center.post(name: AVAudioSession.routeChangeNotification, object: nil, userInfo: [
+            AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue])
+        await spin { events.count >= 2 }
+        #expect(events == [.airPlayReceiverChanged, .privateRouteLost])
+    }
+
     @Test func interruptionAndRouteNotificationsBecomeEvents() async {
         let center = NotificationCenter()
         let (runtime, _) = make(FakePlaybackAudioSession(), center)
