@@ -42,4 +42,24 @@ import Playback
         if let single = coordinator.singlePlayer { coordinator.closeSingle(id: single.id) }
         #expect(coordinator.singlePlayer == nil)
     }
+
+    @Test func airplayMovableDemoClearsOnTapUnderThePhonePolicyAndStaysInertOnTheDefault() async {
+        // iOS demo entry: picture-in-picture policy, so Show on AirPlay really moves the picture.
+        let phone = PlaybackCoordinator.preview(scenario: .airplayMovable, singlePolicy: .pictureInPicture)
+        await phone.play(PlaybackPreviewData.request(.single))
+        await settle()
+        let single = phone.singlePlayer
+        #expect(single?.airPlay.pictureCanMoveToReceiver == true)
+        #expect(AirPlayNoticePresentation.make(single?.airPlay ?? .none)?.actionTitle == "Show on AirPlay")
+        single?.showVideoOnReceiver()
+        await settle()
+        #expect(single?.airPlay == PlaybackAirPlayState.none)
+        #expect(AirPlayNoticePresentation.make(single?.airPlay ?? .none) == nil)
+        // The shared default (TV) keeps `.standard`: the tap never reaches the engine.
+        let tv = PlaybackCoordinator.preview(scenario: .airplayMovable)
+        await tv.play(PlaybackPreviewData.request(.single))
+        await settle()
+        tv.singlePlayer?.showVideoOnReceiver()
+        #expect(tv.singlePlayer?.airPlay.pictureCanMoveToReceiver == true)
+    }
 }

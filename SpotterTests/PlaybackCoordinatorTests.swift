@@ -286,6 +286,19 @@ import Testing
         #expect(env.runtime.calls.last == "clear")
     }
 
+    @Test func privateRouteLossWithdrawsTheReceiverVideoIntent() async throws {
+        let env = PlaybackEnv(singlePolicy: .pictureInPicture)
+        env.ready()
+        await env.coordinator.play(F.request("s1"))
+        await settle()
+        env.coordinator.start()
+        let engine = try #require(env.hub.engines.last)
+        engine.emit(.airPlay(PlaybackAirPlayState(pictureStaysLocal: true, pictureCanMoveToReceiver: true)))
+        env.coordinator.singlePlayer?.showVideoOnReceiver()
+        env.runtime.send(.privateRouteLost)
+        #expect(engine.receiverVideoCalls == [true, false])
+    }
+
     @Test func demandIsNeverRaisedForIdleOrOffscreenMultiviewAndFinalZeroClearsOnce() async {
         let env = PlaybackEnv()
         env.ready()

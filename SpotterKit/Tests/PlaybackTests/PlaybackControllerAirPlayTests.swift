@@ -91,40 +91,69 @@ struct PlaybackControllerAirPlayTests {
         #expect(engine.log.filter { $0 == "load-enter" }.count == 1)
     }
 
-    // MARK: Automatic move to the receiver (Task 4 Phase 1, AM2)
+    // MARK: Moving the picture to the receiver (Task 4 Phase 1)
 
     private let movable = PlaybackAirPlayState(pictureStaysLocal: true, pictureCanMoveToReceiver: true)
     private let stuckLocal = PlaybackAirPlayState(pictureStaysLocal: true, pictureCanMoveToReceiver: false)
-    private func receiverCalls(_ engine: FakePlaybackEngine) -> Int { engine.log.filter { $0 == "receiverVideo=true" }.count }
+    private func receiverCalls(_ engine: FakePlaybackEngine, _ value: Bool = true) -> Int {
+        engine.log.filter { $0 == "receiverVideo=\(value)" }.count
+    }
 
-    @Test func movablePictureMovesOnceAutomatically() async {
+    @Test func capabilityAloneNeverMovesThePicture() async {
         let (controller, factory) = makeController()
         controller.start(role: .primary)
         await settle()
         let engine = factory.engines[0]
         engine.emit(.airPlay(movable))
+        #expect(receiverCalls(engine) == 0)
+        #expect(!controller.isReceiverMovePending)  // the button stays available: the receiver is unknown
+        controller.stop()
+        controller.start(role: .primary)
+        await settle()
+        #expect(receiverCalls(factory.engines[1]) == 0)
+    }
+
+    @Test func viewerChoiceMovesOnceAndHidesTheButtonWhilePending() async {
+        let (controller, factory) = makeController()
+        controller.start(role: .primary)
+        await settle()
+        let engine = factory.engines[0]
+        engine.emit(.airPlay(movable))
+        controller.showVideoOnReceiver()
         #expect(receiverCalls(engine) == 1)
         #expect(controller.isReceiverMovePending)
-        engine.emit(.airPlay(movable))
-        engine.emit(.airPlay(stuckLocal))
-        engine.emit(.airPlay(movable))
-        #expect(receiverCalls(engine) == 1)
         controller.showVideoOnReceiver()
+        engine.emit(.airPlay(movable))
         #expect(receiverCalls(engine) == 1)
     }
 
-    @Test func intentSurvivesLoadAndRecoveryEngines() async {
+    @Test func confirmedExternalVideoSendsOnce() async {
+        let (controller, factory) = makeController()
+        controller.start(role: .primary)
+        await settle()
+        factory.engines[0].emit(.externalVideo(true))
+        factory.engines[0].emit(.externalVideo(true))
+        #expect(receiverCalls(factory.engines[0]) == 1)
+        factory.engines[0].emit(.externalVideo(false))  // a reload's flicker is not a disconnect
+        controller.stop()
+        controller.start(role: .primary)
+        await settle()
+        #expect(receiverCalls(factory.engines[1]) == 1)
+    }
+
+    @Test func intentSurvivesLoadAndRecoveryEnginesBeforeTheyLoad() async {
         let (controller, factory) = makeController()
         controller.start(role: .primary)
         await settle()
         factory.engines[0].emit(.airPlay(movable))
+        controller.showVideoOnReceiver()
         controller.stop()
         controller.start(role: .primary)
         await settle()
         let log = factory.engines[1].log
         #expect(receiverCalls(factory.engines[1]) == 1)
         if let r = log.firstIndex(of: "receiverVideo=true"), let l = log.firstIndex(of: "load-enter") { #expect(r < l) }
-        #expect(!controller.isReceiverMovePending)  // the new engine has no picture-can-move report yet
+        #expect(!controller.isReceiverMovePending)  // a new engine has not reported yet
     }
 
     @Test func standardPolicyNeverCallsTheSetter() async {
@@ -134,6 +163,7 @@ struct PlaybackControllerAirPlayTests {
         await settle()
         let engine = factory.engines[0]
         engine.emit(.airPlay(movable))
+        engine.emit(.externalVideo(true))
         controller.showVideoOnReceiver()
         #expect(receiverCalls(engine) == 0)
         #expect(!controller.isReceiverMovePending)
@@ -149,14 +179,15 @@ struct PlaybackControllerAirPlayTests {
         await settle()
         let engine = factory.engines[0]
         engine.emit(.airPlay(movable))
-        engine.emit(.airPlay(.none))   // both flags drop as the engine reloads at the playhead
+        controller.showVideoOnReceiver()
+        engine.emit(.airPlay(.none))  // both flags drop as the engine reloads at the playhead
         engine.emit(.status(.loading))
         engine.emit(.status(.playing))
-        #expect(!controller.isReceiverMovePending)  // flags dropped
-        engine.emit(.airPlay(movable)) // a flag flicker on the same engine
+        #expect(!controller.isReceiverMovePending)
+        engine.emit(.airPlay(movable))  // a flag flicker on the same engine
         #expect(receiverCalls(engine) == 1)
         #expect(factory.engines.count == 1)
-        #expect(controller.isReceiverMovePending)  // sent to this engine and still reported movable
+        #expect(controller.isReceiverMovePending)
     }
 
     @Test func nothingHappensWhileLocalAndCannotMove() async {
@@ -172,15 +203,34 @@ struct PlaybackControllerAirPlayTests {
         #expect(receiverCalls(factory.engines[1]) == 0)
     }
 
-    @Test func ownExternalPlaybackSetsTheIntentForLaterEngines() async {
+    @Test func routeLossWithdrawsTheIntentAndTellsTheEngine() async {
         let (controller, factory) = makeController()
         controller.start(role: .primary)
         await settle()
-        factory.engines[0].emit(.externalVideo(true))
-        #expect(receiverCalls(factory.engines[0]) == 1)
+        factory.engines[0].emit(.airPlay(movable))
+        controller.showVideoOnReceiver()
+        controller.receiverRouteLost()
+        #expect(receiverCalls(factory.engines[0], false) == 1)
         controller.stop()
         controller.start(role: .primary)
         await settle()
-        #expect(receiverCalls(factory.engines[1]) == 1)
+        #expect(receiverCalls(factory.engines[1]) == 0)
+        // A different receiver is asked about afresh.
+        factory.engines[1].emit(.airPlay(movable))
+        #expect(receiverCalls(factory.engines[1]) == 0)
+    }
+
+    @Test func chosenScreenMirroringIsAnOptOut() async {
+        let (controller, factory) = makeController()
+        controller.start(role: .primary)
+        await settle()
+        factory.engines[0].emit(.airPlay(movable))
+        controller.showVideoOnReceiver()
+        controller.setScreenMirrored(true)
+        #expect(receiverCalls(factory.engines[0], false) == 1)
+        controller.stop()
+        controller.start(role: .primary)
+        await settle()
+        #expect(receiverCalls(factory.engines[1]) == 0)
     }
 }

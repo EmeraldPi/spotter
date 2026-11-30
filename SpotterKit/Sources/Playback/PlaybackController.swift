@@ -274,6 +274,17 @@ public final class PlaybackController: Identifiable {
         sendReceiverVideoIfNeeded()
     }
 
+    /// The receiver that held the route is gone (or the viewer opted out): forget the intent so the next receiver is
+    /// asked about afresh. A reload's flag flicker never reaches here.
+    public func receiverRouteLost() { withdrawReceiverVideo() }
+
+    private func withdrawReceiverVideo() {
+        receiverVideoIntent = false
+        guard receiverVideoSentToEngine else { return }
+        receiverVideoSentToEngine = false
+        if sessionPolicy == .pictureInPicture { observedDriver?.setAirPlayReceiverShowsVideo(false) }
+    }
+
     /// Calls the engine's setter at most once per engine, never under `.standard` (tiles and TV).
     private func sendReceiverVideoIfNeeded() {
         guard sessionPolicy == .pictureInPicture, receiverVideoIntent, !receiverVideoSentToEngine,
@@ -294,6 +305,8 @@ public final class PlaybackController: Identifiable {
     public func setScreenMirrored(_ mirrored: Bool) {
         guard mirrored != isScreenMirrored else { return }
         isScreenMirrored = mirrored
+        // The viewer chose Screen Mirroring: that is an opt-out of moving the picture to the receiver.
+        if mirrored { withdrawReceiverVideo() }
         observedDriver?.setScreenMirrored(mirrored)
     }
 
@@ -741,11 +754,8 @@ public final class PlaybackController: Identifiable {
             updateNativeRequest()
         case .airPlay(let state):
             if airPlay != state { airPlay = state }
-            // AM2: the picture moves by itself the moment the engine says it can; the engine reloads at the playhead.
-            if state.pictureCanMoveToReceiver, sessionPolicy == .pictureInPicture {
-                receiverVideoIntent = true
-                sendReceiverVideoIfNeeded()
-            }
+            // Capability is not consent: the audio port cannot tell an Apple TV from a HomePod, so the picture moves
+            // only on the viewer's own choice (`showVideoOnReceiver`) or confirmed external video.
         case .externalVideo(let active):
             if isExternalVideoActive != active { isExternalVideoActive = active }
             if active, sessionPolicy == .pictureInPicture {

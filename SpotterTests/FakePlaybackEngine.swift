@@ -12,6 +12,7 @@ final class FakePlaybackEngine: PlaybackEngineDriving {
     private(set) var pauseCount = 0
     private(set) var claimCount = 0
     private(set) var retryCount = 0
+    private(set) var receiverVideoCalls: [Bool] = []
     private(set) var lastRole: PlaybackOutputRole?
     private(set) var loadedChannel: String?
     private(set) var lastAttemptID: UUID?
@@ -64,6 +65,8 @@ final class FakePlaybackEngine: PlaybackEngineDriving {
         policies.append(entry)
         seamCalls.append(entry)
     }
+
+    func setAirPlayReceiverShowsVideo(_ shows: Bool) { receiverVideoCalls.append(shows) }
 
     func setPictureInPictureActive(_ active: Bool) {
         pipLog.append("pip=\(active)")

@@ -26,7 +26,8 @@ struct SpotterApp: App {
             _sourcesStore = State(initialValue: PreviewData.demoSourcesStore())
             // Demo: fake engines and a no-op runtime; no production engine or audio session is ever created.
             // The preview coordinator bypasses channel validation, not the explicit enabled-source restriction.
-            let coordinator = PlaybackCoordinator.preview(scenario: InitialPlaybackArgument.value)
+            let coordinator = PlaybackCoordinator.preview(
+                scenario: InitialPlaybackArgument.value, singlePolicy: .pictureInPicture)
             let playbackDemoActive = InitialPlaybackArgument.value != nil || InitialMultiviewArgument.value != nil
             coordinator.restrictSources(to: Phase5PreviewData.availableSourceIDs(playbackDemoActive: playbackDemoActive))
             _playbackCoordinator = State(initialValue: coordinator)

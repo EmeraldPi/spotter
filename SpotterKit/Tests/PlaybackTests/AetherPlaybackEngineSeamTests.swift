@@ -61,6 +61,26 @@ struct AetherPlaybackEngineSeamTests {
         #expect(applied == [true, true])
     }
 
+    @Test func receiverVideoSetBeforeTheEngineExistsIsAppliedBeforeItLoads() throws {
+        let adapter = AetherPlaybackEngine(logTag: "seam")
+        defer { adapter.stop() }
+        var applied: [Bool] = []
+        adapter.receiverApplier = { _, shows in applied.append(shows) }
+        adapter.applySessionPolicy(.pictureInPicture, identity: identity)
+        adapter.setAirPlayReceiverShowsVideo(true)
+        #expect(applied.isEmpty)  // no engine yet: staged, not dropped
+        adapter.adoptForTesting(try AetherEngine(), attemptID: UUID())
+        #expect(applied == [true])
+        // A replacement engine (load or recovery rung) starts from the staged value too.
+        adapter.adoptForTesting(try AetherEngine(), attemptID: UUID())
+        #expect(applied == [true, true])
+        // Withdrawn: the live engine is told, a fresh one is not.
+        adapter.setAirPlayReceiverShowsVideo(false)
+        #expect(applied == [true, true, false])
+        adapter.adoptForTesting(try AetherEngine(), attemptID: UUID())
+        #expect(applied == [true, true, false])
+    }
+
     @Test func screenMirroredFalseNeverTouchesAFreshEngineButClearsAnExistingOne() throws {
         let adapter = AetherPlaybackEngine(logTag: "seam")
         defer { adapter.stop() }

@@ -197,6 +197,7 @@ final class PlaybackCoordinator {
                 interruption = .none
             }
         case .privateRouteLost:
+            singlePlayer?.receiverRouteLost()
             pauseAllIntent()
         }
         syncEngines()

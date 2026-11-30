@@ -83,6 +83,10 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
     @ObservationIgnored private var screenMirrored = false
     /// How the staged flag reaches a concrete engine (replaceable so tests can observe the real adapter path).
     @ObservationIgnored var mirrorApplier: (AetherEngine, Bool) -> Void = { $0.setScreenMirrored($1) }
+    /// Whether the receiver on the audio route shows video, staged like the mirroring flag: the engine is made inside
+    /// `load`, so a value set earlier is applied to every engine this adapter creates, before that engine loads.
+    @ObservationIgnored private var receiverShowsVideo = false
+    @ObservationIgnored var receiverApplier: (AetherEngine, Bool) -> Void = { $0.setAirPlayReceiverShowsVideo($1) }
     @ObservationIgnored private var identity = PlaybackNowPlayingIdentity(title: "Live stream", subtitle: nil)
 
     init(logTag: String, makeEngine: @escaping @MainActor () throws -> AetherEngine = { try AetherEngine() }) {
@@ -117,6 +121,7 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
         surfaceEngine = engine
         if pictureInPictureActive { engine.pictureInPictureActive = true }
         if screenMirrored { mirrorApplier(engine, true) }
+        if receiverShowsVideo { receiverApplier(engine, true) }
         lifetime.activeLoads += 1
         defer {
             lifetime.activeLoads -= 1
@@ -188,7 +193,10 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
         guard let lifetime, lifetime.policy == .pictureInPicture else { return }
         lifetime.engine.setNativeSubtitleRendering(enabled)
     }
-    func setAirPlayReceiverShowsVideo(_ shows: Bool) { lifetime?.engine.setAirPlayReceiverShowsVideo(shows) }
+    func setAirPlayReceiverShowsVideo(_ shows: Bool) {
+        receiverShowsVideo = shows
+        if let engine = lifetime?.engine { receiverApplier(engine, shows) }
+    }
     func setScreenMirrored(_ mirrored: Bool) {
         screenMirrored = mirrored
         if let engine = lifetime?.engine { mirrorApplier(engine, mirrored) }
@@ -223,6 +231,7 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
         surfaceEngine = engine
         if pictureInPictureActive { engine.pictureInPictureActive = true }
         if screenMirrored { mirrorApplier(engine, true) }
+        if receiverShowsVideo { receiverApplier(engine, true) }
     }
 
     private func configure(
