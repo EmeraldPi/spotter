@@ -311,6 +311,14 @@ import Testing
         env.coordinator.singlePlayer?.showVideoOnReceiver()
         env.runtime.send(.airPlayReceiverChanged)
         #expect(engine.receiverVideoCalls == [true, false])
+        // A's confirmation, delivered late (queued KVO), must not re-arm consent for the receiver that replaced it.
+        engine.emit(.externalVideo(true))
+        #expect(engine.receiverVideoCalls == [true, false])
+        // B's own report arms confirmation; only then does its confirmed external video count.
+        engine.emit(.externalVideo(false))
+        engine.emit(.airPlay(PlaybackAirPlayState(pictureStaysLocal: true, pictureCanMoveToReceiver: true)))
+        engine.emit(.externalVideo(true))
+        #expect(engine.receiverVideoCalls == [true, false, true])
     }
 
     @Test func demandIsNeverRaisedForIdleOrOffscreenMultiviewAndFinalZeroClearsOnce() async {

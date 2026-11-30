@@ -104,6 +104,10 @@ public final class PlaybackController: Identifiable {
     @ObservationIgnored private var receiverVideoIntent = false
     /// The current engine already has `setAirPlayReceiverShowsVideo(true)`; it reloads by itself, so no second call.
     private var receiverVideoSentToEngine = false
+    /// Confirmed external video counts as consent only for the CURRENT receiver. A receiver change disarms it (a
+    /// confirmation already queued for the old receiver must not re-arm consent); the next receiver's own AirPlay
+    /// report, which says the picture can move, arms it again.
+    @ObservationIgnored private var receiverConfirmationArmed = true
     /// Play intent was recorded while Picture in Picture kept the engine but audio was not active; the driver is
     /// not told to play until `resumeTransport()`.
     @ObservationIgnored private var isTransportHeld = false
@@ -280,6 +284,7 @@ public final class PlaybackController: Identifiable {
 
     private func withdrawReceiverVideo() {
         receiverVideoIntent = false
+        receiverConfirmationArmed = false
         guard receiverVideoSentToEngine else { return }
         receiverVideoSentToEngine = false
         if sessionPolicy == .pictureInPicture { observedDriver?.setAirPlayReceiverShowsVideo(false) }
@@ -754,11 +759,12 @@ public final class PlaybackController: Identifiable {
             updateNativeRequest()
         case .airPlay(let state):
             if airPlay != state { airPlay = state }
+            if state.pictureCanMoveToReceiver { receiverConfirmationArmed = true }
             // Capability is not consent: the audio port cannot tell an Apple TV from a HomePod, so the picture moves
             // only on the viewer's own choice (`showVideoOnReceiver`) or confirmed external video.
         case .externalVideo(let active):
             if isExternalVideoActive != active { isExternalVideoActive = active }
-            if active, sessionPolicy == .pictureInPicture {
+            if active, sessionPolicy == .pictureInPicture, receiverConfirmationArmed {
                 receiverVideoIntent = true
                 sendReceiverVideoIfNeeded()
             }
