@@ -104,9 +104,9 @@ public final class PlaybackController: Identifiable {
     @ObservationIgnored private var receiverVideoIntent = false
     /// The current engine already has `setAirPlayReceiverShowsVideo(true)`; it reloads by itself, so no second call.
     private var receiverVideoSentToEngine = false
-    /// Confirmed external video counts as consent only for the CURRENT receiver. A receiver change disarms it (a
-    /// confirmation already queued for the old receiver must not re-arm consent); the next receiver's own AirPlay
-    /// report, which says the picture can move, arms it again.
+    /// Confirmed external video counts as consent only for the CURRENT route. A route loss disarms it (a confirmation
+    /// queued for the old receiver must not re-arm consent); the next `externalVideo(false)` (the old route's end)
+    /// arms it again, so the new route's own `true` counts even when no movable report precedes it.
     @ObservationIgnored private var receiverConfirmationArmed = true
     /// Play intent was recorded while Picture in Picture kept the engine but audio was not active; the driver is
     /// not told to play until `resumeTransport()`.
@@ -759,11 +759,14 @@ public final class PlaybackController: Identifiable {
             updateNativeRequest()
         case .airPlay(let state):
             if airPlay != state { airPlay = state }
-            if state.pictureCanMoveToReceiver { receiverConfirmationArmed = true }
             // Capability is not consent: the audio port cannot tell an Apple TV from a HomePod, so the picture moves
             // only on the viewer's own choice (`showVideoOnReceiver`) or confirmed external video.
         case .externalVideo(let active):
             if isExternalVideoActive != active { isExternalVideoActive = active }
+            // Fence: after a route loss the first `false` is the old route's end (the adapter only delivers changes),
+            // so a later `true` is the new route's own confirmation. A movable report cannot arm it: queued reports
+            // carry no receiver identity and a native receiver reports `.none`.
+            if !active { receiverConfirmationArmed = true }
             if active, sessionPolicy == .pictureInPicture, receiverConfirmationArmed {
                 receiverVideoIntent = true
                 sendReceiverVideoIfNeeded()

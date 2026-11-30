@@ -220,6 +220,43 @@ struct PlaybackControllerAirPlayTests {
         #expect(receiverCalls(factory.engines[1]) == 0)
     }
 
+    @Test func staleMovableReportThenStaleConfirmationStaysDropped() async {
+        let (controller, factory) = makeController()
+        controller.start(role: .primary)
+        await settle()
+        let engine = factory.engines[0]
+        engine.emit(.airPlay(movable))
+        controller.showVideoOnReceiver()
+        controller.receiverRouteLost()
+        // Receiver A's queued reports carry no receiver identity: neither may re-arm consent for the route now current.
+        engine.emit(.airPlay(movable))
+        engine.emit(.externalVideo(true))
+        #expect(receiverCalls(engine) == 1)
+        controller.stop()
+        controller.start(role: .primary)
+        await settle()
+        #expect(receiverCalls(factory.engines[1]) == 0)
+    }
+
+    @Test func freshNativeConfirmationWithoutMovableReportRestoresIntent() async {
+        let (controller, factory) = makeController()
+        controller.start(role: .primary)
+        await settle()
+        let engine = factory.engines[0]
+        engine.emit(.airPlay(movable))
+        controller.showVideoOnReceiver()
+        controller.receiverRouteLost()
+        // Native receiver B reports .none by contract; its own confirmation follows the old route's end.
+        engine.emit(.airPlay(.none))
+        engine.emit(.externalVideo(false))
+        engine.emit(.externalVideo(true))
+        #expect(receiverCalls(engine) == 2)
+        controller.stop()
+        controller.start(role: .primary)
+        await settle()
+        #expect(receiverCalls(factory.engines[1]) == 1)
+    }
+
     @Test func captureIsReportedToTheEngineAndNeverWithdrawsReceiverConsent() async {
         let (controller, factory) = makeController()
         controller.start(role: .primary)
