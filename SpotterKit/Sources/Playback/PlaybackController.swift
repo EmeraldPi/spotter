@@ -290,7 +290,7 @@ public final class PlaybackController: Identifiable {
         if sessionPolicy == .pictureInPicture { observedDriver?.setAirPlayReceiverShowsVideo(false) }
     }
 
-    /// Calls the engine's setter at most once per engine, never under `.standard` (tiles and TV).
+    /// Sends one `true` per uninterrupted receiver selection on an engine (a new selection can send again after withdrawal), never under `.standard` (tiles and TV).
     private func sendReceiverVideoIfNeeded() {
         guard sessionPolicy == .pictureInPicture, receiverVideoIntent, !receiverVideoSentToEngine,
             let driver = observedDriver else { return }
