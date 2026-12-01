@@ -54,27 +54,56 @@ struct StampTests {
         #expect(DeviceID.new() != DeviceID.new())
     }
 
-    @Test func fullRangeStampsAreObservedAndNeverTrap() {
-        let near = SyncStamp(millis: .max, counter: 5, device: Self.devB)
-        var clock = HybridClock(device: Self.devA, last: nil)
-        clock.observe(near)
-        let s = clock.tick(now: Date(timeIntervalSince1970: 100))
-        #expect(s > near)  // accepted, not ignored
-        var resumed = HybridClock(device: Self.devA, last: SyncStamp(millis: .max, counter: .max - 1, device: Self.devA))
-        let t1 = resumed.tick(now: Date(timeIntervalSince1970: 100))
-        #expect(t1.counter == .max)
-        // Terminal saturation holds instead of trapping.
-        let t2 = resumed.tick(now: Date(timeIntervalSince1970: 100))
-        #expect(t2.millis == .max && t2.counter == .max)
+    @Test func fullRangeStampsNeverTrap() {
         // Counter rollover below the top advances millis with checked arithmetic.
         var roll = HybridClock(device: Self.devA, last: SyncStamp(millis: 10, counter: .max, device: Self.devA))
         #expect(roll.tick(now: Date(timeIntervalSince1970: 0)) == SyncStamp(millis: 11, counter: 0, device: Self.devA))
-        // Absurd wall clocks saturate instead of trapping.
+        // Absurd wall clocks saturate instead of trapping, and every result decodes.
         var c = HybridClock(device: Self.devA, last: nil)
-        _ = c.tick(now: Date(timeIntervalSince1970: .infinity))
-        _ = c.tick(now: Date(timeIntervalSince1970: -.infinity))
-        _ = c.tick(now: Date(timeIntervalSince1970: .nan))
-        _ = c.tick(now: Date(timeIntervalSince1970: 1e300))
+        for t in [Double.infinity, -.infinity, .nan, 1e300] {
+            #expect(Self.decodes(c.tick(now: Date(timeIntervalSince1970: t))))
+        }
+    }
+
+    @Test func wallClockSaturatesBelowTerminalMillis() {
+        for t in [Double.infinity, 1e300, 9.3e15] {
+            var c = HybridClock(device: Self.devA, last: nil)
+            let s = c.tick(now: Date(timeIntervalSince1970: t))
+            #expect(s.millis == .max - 1 && s.counter == 0)
+        }
+    }
+
+    @Test func observeIgnoresMillisMaxAndNeverAdvancesTowardTerminal() {
+        var clock = HybridClock(device: Self.devA, last: nil)
+        let before = SyncStamp(millis: 100_000, counter: 0, device: Self.devA)
+        for counter: UInt32 in [0, 5, .max - 1, .max] {
+            clock.observe(SyncStamp(millis: .max, counter: counter, device: Self.devB))
+        }
+        // Ignored: the next tick follows the wall clock, not the observed stamps.
+        #expect(clock.tick(now: Date(timeIntervalSince1970: 100)) == before)
+        // Millis Int64.max - 1 is still observed.
+        clock.observe(SyncStamp(millis: .max - 1, counter: 3, device: Self.devB))
+        #expect(clock.tick(now: Date(timeIntervalSince1970: 100)) == SyncStamp(millis: .max - 1, counter: 4, device: Self.devA))
+    }
+
+    @Test func restoredMillisMaxStateNeverEmitsTerminal() {
+        for counter: UInt32 in [0, .max - 2, .max - 1, .max] {
+            var clock = HybridClock(device: Self.devA, last: SyncStamp(millis: .max, counter: counter, device: Self.devA))
+            for _ in 0..<4 {
+                let s = clock.tick(now: Date(timeIntervalSince1970: 100))
+                #expect(Self.decodes(s))
+                #expect(!(s.millis == .max && s.counter == .max))
+            }
+        }
+        // From (max, max - 2): one step to (max, max - 1), then hold there.
+        var clock = HybridClock(device: Self.devA, last: SyncStamp(millis: .max, counter: .max - 2, device: Self.devA))
+        #expect(clock.tick(now: Date(timeIntervalSince1970: 100)).counter == UInt32.max - 1)
+        #expect(clock.tick(now: Date(timeIntervalSince1970: 100)) == SyncStamp(millis: .max, counter: .max - 1, device: Self.devA))
+    }
+
+    static func decodes(_ stamp: SyncStamp) -> Bool {
+        guard let data = try? SyncCoding.encode(stamp) else { return false }
+        return (try? SyncCoding.decode(SyncStamp.self, from: data)) == stamp
     }
 
     @Test func terminalStampDecodeThrowsButNeighboursDecode() throws {
@@ -96,7 +125,11 @@ struct StampTests {
         clock.observe(edge)
         let t = clock.tick(now: Date(timeIntervalSince1970: 100))
         #expect(t.millis == .max && t.counter == 0 && t > edge)
+        #expect(Self.decodes(t))
         let t2 = clock.tick(now: Date(timeIntervalSince1970: 100))
-        #expect(t2 > t)
+        #expect(t2 > t && Self.decodes(t2))
+        // Restored (max - 1, max) without a wall-clock jump also rolls to (max, 0).
+        var restored = HybridClock(device: Self.devA, last: edge)
+        #expect(restored.tick(now: Date(timeIntervalSince1970: .infinity)) == SyncStamp(millis: .max, counter: 0, device: Self.devA))
     }
 }

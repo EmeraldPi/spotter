@@ -5,10 +5,10 @@ import Foundation
 /// The engine (Task 6 contract) must persist its last issued stamp after every tick and resume from it, so a
 /// restart can never reissue a stamp.
 ///
-/// Millis spans the full `Int64` range and all arithmetic is overflow-checked, so any decodable stamp can be
-/// observed. `SyncStamp` decoding rejects the single terminal stamp `(Int64.max, UInt32.max)`, so ticking never
-/// honestly reaches it (that needs 2^32 same-millisecond ticks or a year-292-million wall clock). If it were
-/// ever reached the clock would hold rather than trap; this is unreachable in practice.
+/// The clock never emits the terminal stamp `(Int64.max, UInt32.max)`, which `SyncStamp` decoding rejects, so
+/// everything it emits decodes. The wall clock saturates at `Int64.max - 1`; `observe` ignores stamps whose
+/// millis is `Int64.max`; the only way into millis `Int64.max` is a counter rollover at `Int64.max - 1`, and
+/// there the counter stops at `UInt32.max - 1` (see `tick`). All arithmetic is overflow-checked; nothing traps.
 public struct HybridClock: Sendable {
     public let device: DeviceID
     private var lastMillis: Int64
@@ -18,6 +18,9 @@ public struct HybridClock: Sendable {
         self.device = device
         self.lastMillis = last?.millis ?? Int64.min
         self.lastCounter = last?.counter ?? 0
+        // A terminal `last` cannot come from decoding (rejected) or from this clock; if one is passed in anyway,
+        // resume just below it so the clock can never emit it.
+        if lastMillis == .max && lastCounter == .max { lastCounter = .max - 1 }
     }
 
     public mutating func tick(now: Date) -> SyncStamp {
@@ -27,32 +30,37 @@ public struct HybridClock: Sendable {
             lastCounter = 0
         } else {
             let (counter, counterOverflow) = lastCounter.addingReportingOverflow(1)
-            if !counterOverflow {
+            let wouldBeTerminal = lastMillis == .max && counter == .max
+            if !counterOverflow && !wouldBeTerminal {
                 lastCounter = counter
-            } else {
-                let (millis, millisOverflow) = lastMillis.addingReportingOverflow(1)
-                if !millisOverflow {
-                    lastMillis = millis
-                    lastCounter = 0
-                }
-                // else: terminal saturation (see type docs); hold.
+            } else if counterOverflow && lastMillis < .max {
+                // (Int64.max - 1, UInt32.max) rolls over to (Int64.max, 0).
+                lastMillis += 1
+                lastCounter = 0
             }
+            // else: hold the last stamp, never emitting the terminal one. Unreachable in practice: it needs
+            // 2^32 same-millisecond ticks after millis reached Int64.max (itself only by 2^32 ticks at
+            // Int64.max - 1, since the wall clock saturates there and observe ignores millis == Int64.max).
         }
         return SyncStamp(millis: lastMillis, counter: lastCounter, device: device)
     }
 
+    /// Ignores stamps with millis `Int64.max`, so observing never moves the clock toward the terminal stamp.
+    /// (Merges compare stamps directly and are unaffected.)
     public mutating func observe(_ stamp: SyncStamp) {
+        guard stamp.millis < .max else { return }
         if stamp.millis > lastMillis || (stamp.millis == lastMillis && stamp.counter > lastCounter) {
             lastMillis = stamp.millis
             lastCounter = stamp.counter
         }
     }
 
-    /// Floor of the wall clock in milliseconds, saturating instead of trapping on absurd or NaN dates.
+    /// Floor of the wall clock in milliseconds, saturating at `Int64.max - 1` (never `Int64.max`) instead of
+    /// trapping on absurd, infinite or NaN dates.
     private static func millis(of date: Date) -> Int64 {
         let raw = (date.timeIntervalSince1970 * 1000).rounded(.down)
         if raw.isNaN { return 0 }
-        if raw >= 9.2e18 { return Int64.max }
+        if raw >= 9.2e18 { return Int64.max - 1 }
         if raw <= -9.2e18 { return Int64.min }
         return Int64(raw)
     }
