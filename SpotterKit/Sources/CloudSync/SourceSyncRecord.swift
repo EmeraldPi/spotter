@@ -7,12 +7,14 @@ import SpotterModels
 public struct SourceSyncRecord: Codable, Sendable, Equatable {
     public let id: SourceID
     public var addedAt: Date
-    public var name: LWWRegister<String>
-    public var kind: LWWRegister<SourceKind>
-    public var xtreamServer: LWWRegister<URL?>
-    public var xtreamUsername: LWWRegister<String?>
-    public var hasGuideOverride: LWWRegister<Bool>
-    public var isEnabled: LWWRegister<Bool>
+    // Registers are settable only inside the module, and the wire invariant does not depend on that: `init`,
+    // `source` and `encode(to:)` all reduce every value to its wire-safe form.
+    public internal(set) var name: LWWRegister<String>
+    public internal(set) var kind: LWWRegister<SourceKind>
+    public internal(set) var xtreamServer: LWWRegister<URL?>
+    public internal(set) var xtreamUsername: LWWRegister<String?>
+    public internal(set) var hasGuideOverride: LWWRegister<Bool>
+    public internal(set) var isEnabled: LWWRegister<Bool>
 
     public init(
         id: SourceID, addedAt: Date,
@@ -24,10 +26,11 @@ public struct SourceSyncRecord: Codable, Sendable, Equatable {
         self.addedAt = addedAt
         self.name = LWWRegister(value: SourceSyncProjection.sanitizedName(name.value), stamp: name.stamp)
         self.kind = kind
+        let username = SourceSyncProjection.sanitizedUsername(xtreamUsername.value)
         self.xtreamServer = LWWRegister(
-            value: SourceSyncProjection.sanitizedServer(xtreamServer.value), stamp: xtreamServer.stamp)
-        self.xtreamUsername = LWWRegister(
-            value: SourceSyncProjection.sanitizedUsername(xtreamUsername.value), stamp: xtreamUsername.stamp)
+            value: SourceSyncProjection.sanitizedServer(xtreamServer.value, username: username),
+            stamp: xtreamServer.stamp)
+        self.xtreamUsername = LWWRegister(value: username, stamp: xtreamUsername.stamp)
         self.hasGuideOverride = hasGuideOverride
         self.isEnabled = isEnabled
     }
@@ -61,6 +64,23 @@ public struct SourceSyncRecord: Codable, Sendable, Equatable {
             isEnabled: try c.decode(LWWRegister<Bool>.self, forKey: .isEnabled))
     }
 
+    /// Encodes the sanitized form, so a register mutated after construction still cannot put a credential-bearing
+    /// value on the wire.
+    public func encode(to encoder: any Encoder) throws {
+        let safe = SourceSyncRecord(
+            id: id, addedAt: addedAt, name: name, kind: kind, xtreamServer: xtreamServer,
+            xtreamUsername: xtreamUsername, hasGuideOverride: hasGuideOverride, isEnabled: isEnabled)
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(safe.id, forKey: .id)
+        try c.encode(safe.addedAt, forKey: .addedAt)
+        try c.encode(safe.name, forKey: .name)
+        try c.encode(safe.kind, forKey: .kind)
+        try c.encode(safe.xtreamServer, forKey: .xtreamServer)
+        try c.encode(safe.xtreamUsername, forKey: .xtreamUsername)
+        try c.encode(safe.hasGuideOverride, forKey: .hasGuideOverride)
+        try c.encode(safe.isEnabled, forKey: .isEnabled)
+    }
+
     /// The newest stamp of any field: a tombstone removes the record only when strictly newer than this.
     public var latestStamp: SyncStamp {
         [name.stamp, kind.stamp, xtreamServer.stamp, xtreamUsername.stamp, hasGuideOverride.stamp, isEnabled.stamp]
@@ -69,10 +89,13 @@ public struct SourceSyncRecord: Codable, Sendable, Equatable {
 
     /// The local `Source` this record projects to (no status; secrets are never part of it).
     public var source: Source {
-        Source(
-            id: id, name: name.value, kind: kind.value, xtreamServer: xtreamServer.value,
-            xtreamUsername: xtreamUsername.value, hasGuideOverride: hasGuideOverride.value,
-            isEnabled: isEnabled.value, addedAt: addedAt)
+        let safe = SourceSyncRecord(
+            id: id, addedAt: addedAt, name: name, kind: kind, xtreamServer: xtreamServer,
+            xtreamUsername: xtreamUsername, hasGuideOverride: hasGuideOverride, isEnabled: isEnabled)
+        return Source(
+            id: id, name: safe.name.value, kind: safe.kind.value, xtreamServer: safe.xtreamServer.value,
+            xtreamUsername: safe.xtreamUsername.value, hasGuideOverride: safe.hasGuideOverride.value,
+            isEnabled: safe.isEnabled.value, addedAt: addedAt)
     }
 
     /// Field-wise last-writer-wins; `addedAt` keeps the earliest value (commutative, associative, idempotent).

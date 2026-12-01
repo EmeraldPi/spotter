@@ -19,7 +19,8 @@ public enum SourcesSyncMerge {
     ///
     /// - `effects` describe what changes for THIS device, so they are computed against the local document.
     /// - `conflicts` need a shared `base` (nil base → none) and are limited to name/kind/xtreamServer/
-    ///   xtreamUsername of a source live on both sides and in the base, where BOTH sides moved away from the
+    ///   xtreamUsername of a source live on both sides AND in the base (a record deleted in the base is no
+    ///   shared ancestor: last-writer-wins decides silently), where BOTH sides moved away from the
     ///   base to different values. The merged value stays the last-writer-wins winner. A row whose two display
     ///   strings are identical (for example servers that differ only in port) is not worth showing and is skipped.
     public static func merge(
@@ -60,7 +61,7 @@ public enum SourcesSyncMerge {
         for source in merged.sources.sorted(by: { $0.id.rawValue.uuidString < $1.id.rawValue.uuidString }) {
             guard let l = local.records[source.id], let r = remote.records[source.id],
                   let b = base.records[source.id], let m = merged.records[source.id],
-                  local.isLive(l), remote.isLive(r) else { continue }
+                  local.isLive(l), remote.isLive(r), base.isLive(b) else { continue }
             func add<V: Equatable>(
                 _ field: SyncConflictField, _ pick: (SourceSyncRecord) -> V, _ display: (V) -> String
             ) {

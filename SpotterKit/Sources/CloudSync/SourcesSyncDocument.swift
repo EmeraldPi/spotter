@@ -78,20 +78,26 @@ public struct SourcesSyncDocument: Codable, Sendable, Equatable {
             doc.records[source.id] = existing
         }
         for old in from where !newIDs.contains(old.id) {
-            guard doc.records[old.id] != nil else { continue }
+            guard let record = doc.records[old.id] else { continue }
+            // Strictly-newer rule: an equal or older effective tombstone changes nothing (the record stays and
+            // no tombstone is written), exactly as a merge would treat it.
+            let effective = max(doc.tombstones[old.id] ?? stamp, stamp)
+            guard effective > record.latestStamp else { continue }
             doc.records[old.id] = nil
-            doc.tombstones[old.id] = max(doc.tombstones[old.id] ?? stamp, stamp)
+            doc.tombstones[old.id] = effective
         }
 
-        func liveIDs(_ sources: [Source]) -> [SourceID] {
+        func liveIDs(_ sources: [Source], in document: SourcesSyncDocument) -> [SourceID] {
             var seen = Set<SourceID>()
             return sources.map(\.id).filter { id in
-                guard let record = doc.records[id], doc.isLive(record) else { return false }
+                guard let record = document.records[id], document.isLive(record) else { return false }
                 return seen.insert(id).inserted
             }
         }
-        let newOrder = liveIDs(to)
-        if newOrder != liveIDs(from).filter({ newIDs.contains($0) }) {
+        // Membership of the old sequence is judged against the PRE-edit document, so a source that only just
+        // became projectable counts as an addition and the order is restamped to place it.
+        let newOrder = liveIDs(to, in: doc)
+        if newOrder != liveIDs(from, in: self).filter({ newIDs.contains($0) }) {
             doc.order = LWWRegister(value: newOrder, stamp: stamp)
         }
         return doc

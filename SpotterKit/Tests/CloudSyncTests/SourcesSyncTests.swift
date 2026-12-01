@@ -113,9 +113,81 @@ struct SourcesSyncTests {
         var doc = Self.doc([old, recent], Self.st(1))
         doc = doc.recording(from: [old, recent], to: [], stamp: oldStamp)
         doc.tombstones[recent.id] = recentStamp
+        // A stale replica's merge brought the beaten content back: it is hidden but present.
+        let stale = Self.doc([old, recent], Self.st(1, 0, Self.b))
+        doc = doc.merged(with: stale)
+        #expect(doc.records[old.id] != nil && doc.records[recent.id] != nil)
+        #expect(doc.sources.isEmpty)
         doc.pruneTombstones(olderThan: Self.now.addingTimeInterval(-SyncBudget.tombstoneRetention))
         #expect(doc.tombstones[old.id] == nil)
+        #expect(doc.records[old.id] == nil)  // beaten content goes with its pruned tombstone
         #expect(doc.tombstones[recent.id] == recentStamp)
+        #expect(doc.records[recent.id] != nil)  // inside retention: both stay
+    }
+
+    @Test func recordingDeleteMustBeStrictlyNewerThanTheRecord() {
+        let s = Self.src("A")
+        let doc = Self.doc([s], Self.st(10))
+        // Equal and older delete stamps change NOTHING (record and tombstones both untouched).
+        for stamp in [Self.st(10), Self.st(9), Self.st(10, 0, Self.b).self] where stamp <= doc.records[s.id]!.latestStamp {
+            let after = doc.recording(from: [s], to: [], stamp: stamp)
+            #expect(after == doc, "\(stamp)")
+            #expect(Self.names(after) == ["A"])
+        }
+        // Strictly newer deletes.
+        let newer = doc.recording(from: [s], to: [], stamp: Self.st(10, 1))
+        #expect(newer.records[s.id] == nil)
+        #expect(newer.tombstones[s.id] == Self.st(10, 1))
+        #expect(newer.sources.isEmpty)
+        // An existing strictly-newer tombstone beats the record even when the new stamp is older.
+        var held = doc
+        held.tombstones[s.id] = Self.st(20)
+        let again = held.recording(from: [s], to: [], stamp: Self.st(15))
+        #expect(again.records[s.id] == nil)
+        #expect(again.tombstones[s.id] == Self.st(20))
+    }
+
+    @Test func newlyProjectableSourceIsOrderedByTheEditNotLeftAtTheTail() {
+        let bad = Self.src("Fixed", server: "http://h/?password=x", kind: .xtream)  // unprojectable before the edit
+        let first = Self.src("First", added: 1), last = Self.src("Last", added: 9)
+        let base = Self.doc([first, bad, last], Self.st(1))
+        #expect(base.records[bad.id] == nil)
+        let fixed = Self.src("Fixed", id: bad.id, server: "http://h", kind: .xtream)
+        let after = base.recording(from: [first, bad, last], to: [first, fixed, last], stamp: Self.st(5))
+        #expect(Self.names(after) == ["First", "Fixed", "Last"])
+        #expect(after.order.stamp == Self.st(5))
+    }
+
+    @Test func conflictNeedsALiveAncestor() {
+        let s = Self.src("Orig")
+        let seed = Self.doc([s], Self.st(1))
+        // The shared base held the source as deleted: no shared ancestor, so LWW decides silently.
+        var base = seed
+        base.tombstones[s.id] = Self.st(2)
+        let local = seed.recording(from: [s], to: [Self.src("Mine", id: s.id)], stamp: Self.st(5, 0, Self.a))
+        let remote = seed.recording(from: [s], to: [Self.src("Theirs", id: s.id)], stamp: Self.st(6, 0, Self.b))
+        #expect(!base.isLive(base.records[s.id]!))
+        let result = SourcesSyncMerge.merge(local: local, remote: remote, base: base, now: Self.now)
+        #expect(result.conflicts.isEmpty)
+        #expect(Self.names(result.merged) == ["Theirs"])
+    }
+
+    @Test func portOnlyServerDifferenceShowsNoRowButAppliesLWW() {
+        let s = Self.src("X", server: "https://h.example:1", username: "u", kind: .xtream)
+        let base = Self.doc([s], Self.st(1))
+        func variant(_ port: Int, _ stamp: SyncStamp) -> SourcesSyncDocument {
+            base.recording(
+                from: [s], to: [Self.src("X", id: s.id, server: "https://h.example:\(port)", username: "u", kind: .xtream)],
+                stamp: stamp)
+        }
+        let loser = variant(2, Self.st(5, 0, Self.a)), winner = variant(3, Self.st(6, 0, Self.b))
+        let losing = SourcesSyncMerge.merge(local: loser, remote: winner, base: base, now: Self.now)
+        let winning = SourcesSyncMerge.merge(local: winner, remote: loser, base: base, now: Self.now)
+        #expect(losing.conflicts.isEmpty && winning.conflicts.isEmpty)
+        #expect(losing.merged == winning.merged)
+        #expect(losing.merged.sources.first?.xtreamServer?.absoluteString == "https://h.example:3")
+        #expect(losing.effects.connectionChanged == [s.id])  // the losing replica must reconnect
+        #expect(winning.effects.connectionChanged.isEmpty)  // the winning replica changes nothing
     }
 
     // MARK: conflicts
@@ -264,13 +336,25 @@ struct SourcesSyncTests {
     // MARK: recording / laws
 
     @Test func recordingStampsOnlyChangedFields() throws {
-        let s = Self.src("X", enabled: true)
+        let s = Self.src("X", server: "https://h", username: "u", kind: .xtream, enabled: true)
         let base = Self.doc([s], Self.st(1))
-        let after = base.recording(from: [s], to: [Self.src("X", id: s.id, enabled: false)], stamp: Self.st(7))
-        let record = try #require(after.records[s.id])
-        #expect(record.isEnabled.stamp == Self.st(7))
-        #expect(record.name.stamp == Self.st(1))
-        #expect(after.order.stamp == Self.st(1))
+        let edits: [(String, (inout Source) -> Void)] = [
+            ("name", { $0.name = "Y" }), ("kind", { $0.kind = .m3u }),
+            ("server", { $0.xtreamServer = URL(string: "https://other") }),
+            ("username", { $0.xtreamUsername = "v" }), ("override", { $0.hasGuideOverride = true }),
+            ("enabled", { $0.isEnabled = false }),
+        ]
+        for (index, (label, edit)) in edits.enumerated() {
+            var edited = s
+            edit(&edited)
+            let record = try #require(base.recording(from: [s], to: [edited], stamp: Self.st(7)).records[s.id])
+            let stamps = [record.name.stamp, record.kind.stamp, record.xtreamServer.stamp,
+                          record.xtreamUsername.stamp, record.hasGuideOverride.stamp, record.isEnabled.stamp]
+            for (field, stamp) in stamps.enumerated() {
+                #expect(stamp == (field == index ? Self.st(7) : Self.st(1)), "\(label) edit, field \(field)")
+            }
+            #expect(base.recording(from: [s], to: [edited], stamp: Self.st(7)).order.stamp == Self.st(1))
+        }
     }
 
     @Test func recordingSkipsUnprojectableNewSources() {
