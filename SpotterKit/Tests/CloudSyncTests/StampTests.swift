@@ -73,17 +73,37 @@ struct StampTests {
         }
     }
 
-    @Test func observeIgnoresMillisMaxAndNeverAdvancesTowardTerminal() {
+    @Test func observeRejectsOnlyTheTerminalStamp() {
+        // The terminal stamp is ignored: the next tick follows the wall clock.
         var clock = HybridClock(device: Self.devA, last: nil)
-        let before = SyncStamp(millis: 100_000, counter: 0, device: Self.devA)
-        for counter: UInt32 in [0, 5, .max - 1, .max] {
-            clock.observe(SyncStamp(millis: .max, counter: counter, device: Self.devB))
-        }
-        // Ignored: the next tick follows the wall clock, not the observed stamps.
-        #expect(clock.tick(now: Date(timeIntervalSince1970: 100)) == before)
+        clock.observe(SyncStamp(millis: .max, counter: .max, device: Self.devB))
+        #expect(clock.tick(now: Date(timeIntervalSince1970: 100)) == SyncStamp(millis: 100_000, counter: 0, device: Self.devA))
+        // A valid rollover stamp (max, 0) is observed: the next tick is strictly greater, at an ordinary wall time.
+        let rollover = SyncStamp(millis: .max, counter: 0, device: Self.devB)
+        clock.observe(rollover)
+        let next = clock.tick(now: Date(timeIntervalSince1970: 100))
+        #expect(next > rollover && next.millis == .max && next.counter == 1 && Self.decodes(next))
+        // Other valid millis-max stamps are observed too.
+        var c2 = HybridClock(device: Self.devA, last: nil)
+        c2.observe(SyncStamp(millis: .max, counter: 5, device: Self.devB))
+        #expect(c2.tick(now: Date(timeIntervalSince1970: 1)) == SyncStamp(millis: .max, counter: 6, device: Self.devA))
         // Millis Int64.max - 1 is still observed.
-        clock.observe(SyncStamp(millis: .max - 1, counter: 3, device: Self.devB))
-        #expect(clock.tick(now: Date(timeIntervalSince1970: 100)) == SyncStamp(millis: .max - 1, counter: 4, device: Self.devA))
+        var c3 = HybridClock(device: Self.devA, last: nil)
+        c3.observe(SyncStamp(millis: .max - 1, counter: 3, device: Self.devB))
+        #expect(c3.tick(now: Date(timeIntervalSince1970: 100)) == SyncStamp(millis: .max - 1, counter: 4, device: Self.devA))
+    }
+
+    @Test func observedMaxMinusOneCounterHoldsWithoutEmittingTerminal() {
+        // Round-4 hold semantics: (max, max - 1) is the last emittable stamp; the clock holds there.
+        var clock = HybridClock(device: Self.devA, last: nil)
+        clock.observe(SyncStamp(millis: .max, counter: .max - 1, device: Self.devB))
+        for _ in 0..<3 {
+            let s = clock.tick(now: Date(timeIntervalSince1970: 100))
+            #expect(s == SyncStamp(millis: .max, counter: .max - 1, device: Self.devA) && Self.decodes(s))
+        }
+        // Observing the terminal stamp afterwards changes nothing.
+        clock.observe(SyncStamp(millis: .max, counter: .max, device: Self.devB))
+        #expect(Self.decodes(clock.tick(now: Date(timeIntervalSince1970: 100))))
     }
 
     @Test func restoredMillisMaxStateNeverEmitsTerminal() {

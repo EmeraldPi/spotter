@@ -6,9 +6,9 @@ import Foundation
 /// restart can never reissue a stamp.
 ///
 /// The clock never emits the terminal stamp `(Int64.max, UInt32.max)`, which `SyncStamp` decoding rejects, so
-/// everything it emits decodes. The wall clock saturates at `Int64.max - 1`; `observe` ignores stamps whose
-/// millis is `Int64.max`; the only way into millis `Int64.max` is a counter rollover at `Int64.max - 1`, and
-/// there the counter stops at `UInt32.max - 1` (see `tick`). All arithmetic is overflow-checked; nothing traps.
+/// everything it emits decodes. The wall clock saturates at `Int64.max - 1`; `observe` ignores only the terminal
+/// stamp itself; at millis `Int64.max` (reached by rollover or by observing a valid stamp) the counter stops at
+/// `UInt32.max - 1` (see `tick`). All arithmetic is overflow-checked; nothing traps.
 public struct HybridClock: Sendable {
     public let device: DeviceID
     private var lastMillis: Int64
@@ -39,16 +39,17 @@ public struct HybridClock: Sendable {
                 lastCounter = 0
             }
             // else: hold the last stamp, never emitting the terminal one. Unreachable in practice: it needs
-            // 2^32 same-millisecond ticks after millis reached Int64.max (itself only by 2^32 ticks at
-            // Int64.max - 1, since the wall clock saturates there and observe ignores millis == Int64.max).
+            // 2^32 same-millisecond ticks after millis reached Int64.max (by rollover or by observing a peer's
+            // valid stamp there; the wall clock saturates at Int64.max - 1).
         }
         return SyncStamp(millis: lastMillis, counter: lastCounter, device: device)
     }
 
-    /// Ignores stamps with millis `Int64.max`, so observing never moves the clock toward the terminal stamp.
+    /// Ignores exactly the terminal stamp `(Int64.max, UInt32.max)` (decoding rejects it; nothing can follow it).
+    /// Every other stamp, including valid rollover stamps `(Int64.max, 0...UInt32.max - 1)`, is observed.
     /// (Merges compare stamps directly and are unaffected.)
     public mutating func observe(_ stamp: SyncStamp) {
-        guard stamp.millis < .max else { return }
+        guard !(stamp.millis == .max && stamp.counter == .max) else { return }
         if stamp.millis > lastMillis || (stamp.millis == lastMillis && stamp.counter > lastCounter) {
             lastMillis = stamp.millis
             lastCounter = stamp.counter
