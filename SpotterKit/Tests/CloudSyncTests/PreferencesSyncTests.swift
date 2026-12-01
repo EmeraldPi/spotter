@@ -253,17 +253,86 @@ struct PreferencesSyncTests {
 
     @Test func encodedBytesContainNoKeyOutsideTheAllowlist() throws {
         let base = Preferences(
-            favoriteTeams: [Self.lakers, Self.celtics], hiddenLeagueIDs: ["nfl"], leagueOrder: ["nba"],
-            appearance: .dark, refreshIntervals: .init(channelsHours: 12, guideHours: 2))
+            favoriteTeams: [Self.lakers, Self.celtics, Self.yankees], hiddenLeagueIDs: ["nfl", "nhl"],
+            leagueOrder: ["nba"], appearance: .dark, refreshIntervals: .init(channelsHours: 12, guideHours: 2))
         var doc = PreferencesSyncDocument.seeded(from: base, stamp: Self.st(1))
-        doc = doc.recording(from: base, to: Preferences(), stamp: Self.st(2))  // tombstones present too
+        var edited = base
+        edited.removeFavorite(Self.celtics.key)  // tombstone for a favorite; lakers/yankees stay live
+        edited.hiddenLeagueIDs.remove("nhl")  // tombstone for a hidden league; nfl stays live
+        doc = doc.recording(from: base, to: edited, stamp: Self.st(2))
         let data = try SyncCoding.encode(doc)
-        let object = try JSONSerialization.jsonObject(with: data)
+        let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(
+            Set(object.keys)
+                == ["favorites", "favoriteOrder", "hiddenLeagues", "leagueOrder", "leagueOrderMembers", "appearance",
+                    "channelsHours", "guideHours"])
+        for field in ["favorites", "hiddenLeagues"] {
+            let set = try #require(object[field] as? [String: Any])
+            #expect(Set(set.keys) == ["entries", "tombstones"])
+            #expect(try #require(set["entries"] as? [Any]).isEmpty == false)
+            #expect(try #require(set["tombstones"] as? [Any]).isEmpty == false)
+        }
         let keys = Self.objectKeys(object)
         #expect(keys.subtracting(Self.allowedKeys).isEmpty)
-        #expect(keys.isSuperset(of: ["favorites", "favoriteOrder", "hiddenLeagues", "leagueOrder", "appearance"]))
+        // A live FavoriteTeam payload is encoded in full.
+        #expect(keys.isSuperset(of: ["leagueID", "teamID", "displayName", "abbreviation", "element", "key", "id"]))
         let text = String(decoding: data, as: UTF8.self)
         #expect(!text.contains("http"))
+    }
+
+    // MARK: fix round 1
+
+    @Test func joiningBaselinesOnTheCloudProjection() {
+        let x = PreferencesSyncDocument.seeded(from: Preferences(leagueOrder: ["a"]), stamp: Self.st(5, 0, Self.a))
+        let y = PreferencesSyncDocument.seeded(from: Preferences(leagueOrder: ["b", "c"]), stamp: Self.st(1, 0, Self.b))
+        let cloud = x.merged(with: y)
+        #expect(cloud.preferences.leagueOrder == ["a", "b", "c"])
+        let joined = cloud.joining(Preferences(leagueOrder: ["c"]), stamp: Self.st(20))
+        #expect(joined.preferences.leagueOrder == ["a", "b", "c"])
+        #expect(joined.leagueOrder.stamp == cloud.leagueOrder.stamp)
+        #expect(joined == cloud)
+    }
+
+    @Test func joiningFavoritesBaselinesOnTheCloudProjection() {
+        let fx = PreferencesSyncDocument.seeded(from: Preferences(favoriteTeams: [Self.lakers]), stamp: Self.st(5, 0, Self.a))
+        var fy = PreferencesSyncDocument.seeded(from: Preferences(), stamp: Self.st(1, 0, Self.b))
+        fy.favorites.insert(Self.celtics, for: Self.celtics.key, at: Self.st(2, 0, Self.b))
+        let cloud = fx.merged(with: fy)  // celtics live but unnamed by the winning order
+        let before = cloud.preferences.favoriteTeams
+        let joined = cloud.joining(Preferences(favoriteTeams: [Self.celtics]), stamp: Self.st(20))
+        #expect(joined.preferences.favoriteTeams == before)
+        #expect(joined.favoriteOrder.stamp == cloud.favoriteOrder.stamp)
+    }
+
+    @Test func memberInvariantHoldsAtSettersAndDecode() throws {
+        var doc = PreferencesSyncDocument.seeded(from: Preferences(leagueOrder: ["x"]), stamp: Self.st(1))
+        doc.leagueOrderMembers = []
+        #expect(doc.leagueOrderMembers == ["x"])
+        doc.leagueOrder = LWWRegister(value: ["q", "p"], stamp: Self.st(2))
+        #expect(doc.leagueOrderMembers == ["p", "q", "x"])
+        // Decoding a payload whose members omit an order ID repairs it.
+        var json = try #require(
+            try JSONSerialization.jsonObject(with: SyncCoding.encode(doc)) as? [String: Any])
+        json["leagueOrderMembers"] = ["x"]
+        let decoded = try SyncCoding.decode(
+            PreferencesSyncDocument.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(decoded.leagueOrderMembers == ["p", "q", "x"])
+        json["leagueOrderMembers"] = nil
+        let absent = try SyncCoding.decode(
+            PreferencesSyncDocument.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(absent.leagueOrderMembers == ["p", "q"])
+    }
+
+    @Test func damagedMemberListConvergesUnderBothGroupings() {
+        func doc(_ order: [String], _ m: Int64) -> PreferencesSyncDocument {
+            PreferencesSyncDocument.seeded(from: Preferences(leagueOrder: order), stamp: Self.st(m))
+        }
+        let x = doc(["x"], 1)
+        var y = doc(["y"], 2)
+        y.leagueOrderMembers = []  // the reviewer's damaged replica
+        let z = doc(["z"], 3)
+        #expect(x.merged(with: y).merged(with: z) == x.merged(with: y.merged(with: z)))
+        #expect(x.merged(with: y).merged(with: z).preferences.leagueOrder == ["z", "x", "y"])
     }
 
     @Test func encodingIsByteStable() throws {

@@ -11,11 +11,18 @@ public struct PreferencesSyncDocument: Codable, Sendable, Equatable {
     public var favorites: LWWElementSet<TeamKey, FavoriteTeam>
     public var favoriteOrder: LWWRegister<[TeamKey]>
     public var hiddenLeagues: LWWElementSet<String, Bool>
-    public var leagueOrder: LWWRegister<[String]>
+    public var leagueOrder: LWWRegister<[String]> {
+        didSet { repairMembers() }
+    }
     /// Every league ID any replica ever placed in an order (grow-only, sorted, unique). The register keeps only
     /// the winner's order, so the losing side's extra IDs live here and the projection appends them; storing
     /// them in the register instead would make merge non-associative.
-    public var leagueOrderMembers: [String]
+    ///
+    /// Invariant: always sorted, unique and a superset of `leagueOrder.value`. Setters, `init` and decoding all
+    /// enforce it, because merge relies on it for associativity.
+    public var leagueOrderMembers: [String] {
+        didSet { repairMembers() }
+    }
     public var appearance: LWWRegister<AppearancePreference>
     public var channelsHours: LWWRegister<Int>
     public var guideHours: LWWRegister<Int>
@@ -38,6 +45,31 @@ public struct PreferencesSyncDocument: Codable, Sendable, Equatable {
         self.appearance = appearance
         self.channelsHours = channelsHours
         self.guideHours = guideHours
+    }
+
+    private mutating func repairMembers() {
+        let repaired = Array(Set(leagueOrderMembers).union(leagueOrder.value)).sorted()
+        if repaired != leagueOrderMembers { leagueOrderMembers = repaired }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case favorites, favoriteOrder, hiddenLeagues, leagueOrder, leagueOrderMembers, appearance
+        case channelsHours, guideHours
+    }
+
+    /// Decoding completes the member list from the order register, so a damaged or older payload cannot break
+    /// the invariant.
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            favorites: try c.decode(LWWElementSet<TeamKey, FavoriteTeam>.self, forKey: .favorites),
+            favoriteOrder: try c.decode(LWWRegister<[TeamKey]>.self, forKey: .favoriteOrder),
+            hiddenLeagues: try c.decode(LWWElementSet<String, Bool>.self, forKey: .hiddenLeagues),
+            leagueOrder: try c.decode(LWWRegister<[String]>.self, forKey: .leagueOrder),
+            leagueOrderMembers: try c.decodeIfPresent([String].self, forKey: .leagueOrderMembers) ?? [],
+            appearance: try c.decode(LWWRegister<AppearancePreference>.self, forKey: .appearance),
+            channelsHours: try c.decode(LWWRegister<Int>.self, forKey: .channelsHours),
+            guideHours: try c.decode(LWWRegister<Int>.self, forKey: .guideHours))
     }
 
     /// Every field written at `stamp`. For a device that has no cloud copy to join; a device that does should
@@ -105,21 +137,26 @@ public struct PreferencesSyncDocument: Codable, Sendable, Equatable {
     /// appended). Appearance and intervals keep the cloud's established values.
     public func joining(_ local: Preferences, stamp: SyncStamp) -> PreferencesSyncDocument {
         var doc = self
-        let live = favorites.live
-        for team in local.favoriteTeams where live[team.key] == nil && doc.favorites.live[team.key] == nil {
-            doc.favorites.insert(team, for: team.key, at: stamp)
+        // Baseline on what the cloud actually shows (the projection), not the raw winning registers: IDs that
+        // appear only through the extras rule must not count as local-only.
+        let cloud = preferences
+        let cloudFavoriteKeys = Set(cloud.favoriteTeams.map(\.key))
+        var addedTeams: [TeamKey] = []
+        for team in local.favoriteTeams where !cloudFavoriteKeys.contains(team.key) {
+            if doc.favorites.live[team.key] == nil { doc.favorites.insert(team, for: team.key, at: stamp) }
+            addedTeams.append(team.key)
         }
         for id in local.hiddenLeagueIDs where doc.hiddenLeagues.live[id] == nil {
             doc.hiddenLeagues.insert(true, for: id, at: stamp)
         }
-        let extraKeys = Self.uniqueKeys(local.favoriteTeams.map(\.key)).filter { !favoriteOrder.value.contains($0) }
-        if !extraKeys.isEmpty {
-            doc.favoriteOrder = LWWRegister(value: favoriteOrder.value + extraKeys, stamp: stamp)
+        let newKeys = Self.unique(addedTeams)
+        if !newKeys.isEmpty {
+            doc.favoriteOrder = LWWRegister(value: cloud.favoriteTeams.map(\.key) + newKeys, stamp: stamp)
         }
-        let extraLeagues = Self.unique(local.leagueOrder).filter { !leagueOrder.value.contains($0) }
+        let cloudLeagues = Set(cloud.leagueOrder)
+        let extraLeagues = Self.unique(local.leagueOrder).filter { !cloudLeagues.contains($0) }
         if !extraLeagues.isEmpty {
-            doc.leagueOrder = LWWRegister(value: leagueOrder.value + extraLeagues, stamp: stamp)
-            doc.leagueOrderMembers = Array(Set(doc.leagueOrderMembers).union(extraLeagues)).sorted()
+            doc.leagueOrder = LWWRegister(value: cloud.leagueOrder + extraLeagues, stamp: stamp)
         }
         return doc
     }
