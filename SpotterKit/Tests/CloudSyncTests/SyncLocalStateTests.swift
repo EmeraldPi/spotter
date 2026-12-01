@@ -49,7 +49,8 @@ struct SyncLocalStateTests {
     @Test func missingFileAndMissingFlagYieldsFreshDeviceAndDefaultOn() async {
         let (store, file) = Self.makeStore()
         let first = await store.load()
-        #expect(FileManager.default.fileExists(atPath: file.path))  // saved at once: the device ID is stable
+        #expect(!FileManager.default.fileExists(atPath: file.path))  // load is a pure read
+        try? await store.save(first.state)
         let second = await store.load()
         #expect(first.state.isEnabled)
         #expect(first.consent == .enabled)
@@ -120,29 +121,28 @@ struct SyncLocalStateTests {
 
     // MARK: Flag authority
 
-    @Test func flagOffBeatsJsonOnAndCorrectsTheMirror() async throws {
+    @Test func flagOffBeatsJsonOnAndTheNextSaveCorrectsTheMirror() async throws {
         let flag = InMemorySyncEnabledFlag(value: false)
         let (store, file) = Self.makeStore(flag: flag)
-        var state = Self.populated()
-        try await store.save(state)  // mirror says ON (internal setter not used: default)
-        #expect(state.isEnabled)
+        try Self.write(#"{"isEnabled":true,"keychainMigrated":true}"#, to: file)
         let loaded = await store.load()
         #expect(!loaded.state.isEnabled)
         #expect(loaded.consent == .disabled)
-        #expect(try Self.rawJSON(file)["isEnabled"] as? Bool == false)  // mirror corrected
-        state = loaded.state
-        #expect(state.documents == Self.populated(device: state.device).documents)  // rest untouched
+        #expect(try Self.rawJSON(file)["isEnabled"] as? Bool == true)  // load wrote nothing
+        try await store.save(loaded.state)
+        #expect(try Self.rawJSON(file)["isEnabled"] as? Bool == false)  // the save is the sole writer
+        #expect(await flag.value == false)
     }
 
-    @Test func flagOnBeatsJsonOffAndCorrectsTheMirror() async throws {
+    @Test func flagOnBeatsJsonOffAndTheNextSaveCorrectsTheMirror() async throws {
         let flag = InMemorySyncEnabledFlag(value: true)
         let (store, file) = Self.makeStore(flag: flag)
-        var state = Self.populated()
-        state.isEnabled = false
-        try await store.save(state)
+        try Self.write(#"{"isEnabled":false}"#, to: file)
         let loaded = await store.load()
         #expect(loaded.state.isEnabled)
         #expect(loaded.consent == .enabled)
+        #expect(try Self.rawJSON(file)["isEnabled"] as? Bool == false)  // load wrote nothing
+        try await store.save(loaded.state)
         #expect(try Self.rawJSON(file)["isEnabled"] as? Bool == true)
     }
 
@@ -161,13 +161,41 @@ struct SyncLocalStateTests {
         #expect(loaded.consent == .enabled)
     }
 
-    @Test func missingFlagWithAnExplicitOffMirrorKeepsOffAndHealsTheFlag() async throws {
+    @Test func missingFlagWithAnExplicitOffMirrorKeepsOffAndOnlyASaveHealsTheFlag() async throws {
         let flag = InMemorySyncEnabledFlag(value: nil)
         let (store, file) = Self.makeStore(flag: flag)
         try Self.write(#"{"isEnabled":false}"#, to: file)
         let loaded = await store.load()
         #expect(loaded.consent == .disabled)
+        #expect(await flag.value == nil)  // load never creates the flag
+        try await store.save(loaded.state)
         #expect(await flag.value == false)
+    }
+
+    @Test func loadWithNoFlagAndNoMirrorWritesNothingAndDerivesOn() async {
+        let flag = InMemorySyncEnabledFlag(value: nil)
+        let (store, file) = Self.makeStore(flag: flag)
+        let loaded = await store.load()
+        #expect(loaded.consent == .enabled && loaded.state.isEnabled)
+        #expect(await flag.value == nil)
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+    }
+
+    @Test func aFreshInstallPersistsDefaultOnOnTheFirstSave() async throws {
+        let flag = InMemorySyncEnabledFlag(value: nil)
+        let (store, file) = Self.makeStore(flag: flag)
+        try await store.save(await store.load().state)
+        #expect(await flag.value == true)
+        #expect(try Self.rawJSON(file)["isEnabled"] as? Bool == true)
+    }
+
+    @Test func setEnabledOffPersistsFlagAndMirrorOff() async throws {
+        let flag = InMemorySyncEnabledFlag(value: nil)
+        let (store, file) = Self.makeStore(flag: flag)
+        _ = try await store.setEnabled(false, in: await store.load().state)
+        #expect(await flag.value == false)
+        #expect(try Self.rawJSON(file)["isEnabled"] as? Bool == false)
+        #expect(await store.load().consent == .disabled)
     }
 
     @Test func unreadableFlagHoldsSyncAndNeverDefaultsOn() async throws {
@@ -196,6 +224,7 @@ struct SyncLocalStateTests {
         let flag = FileProbingFlag(file: file)
         let (store, _) = Self.makeStore(file: file, flag: flag)
         let state = await store.load().state
+        try await store.save(state)  // seeds a mirror that says ON
         let updated = try await store.setEnabled(false, in: state)
         #expect(await flag.mirrorAtWrite == true)  // the file still said ON when the flag was written
         #expect(await flag.value == false)
@@ -287,7 +316,8 @@ struct SyncLocalStateTests {
     @Test func withAnUnreadableFlagSaveKeepsTheReadableMirror() async throws {
         let flag = InMemorySyncEnabledFlag(value: false)
         let (store, file) = Self.makeStore(flag: flag)
-        let state = await store.load().state  // mirror OFF
+        let state = await store.load().state
+        try await store.save(state)  // mirror OFF (from the flag)
         await flag.setReadFails(true)
         var stale = state
         stale.isEnabled = true  // caller snapshot says ON
@@ -300,8 +330,8 @@ struct SyncLocalStateTests {
         let (store, file) = Self.makeStore(
             flag: RacingFlag(inner: inner, afterFirstRead: { try? await inner.write(true) }))
         try Self.write(#"{"isEnabled":false}"#, to: file)  // explicit OFF mirror, flag missing
-        let loaded = await store.load()
-        #expect(loaded.consent == .enabled)
+        try await store.save(SyncLocalState())
+        #expect(await store.load().consent == .enabled)
         #expect(await inner.value == true)  // the repair did not overwrite the newer ON
         #expect(try Self.rawJSON(file)["isEnabled"] as? Bool == true)
     }
