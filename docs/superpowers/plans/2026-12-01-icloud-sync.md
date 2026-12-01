@@ -99,11 +99,11 @@ public enum SyncCoding // encode (sortedKeys, ISO8601 ms) / decode — shared by
 - Consumes: `Preferences`, `FavoriteTeam`, `TeamKey`, `AppearancePreference`, `SourceRefreshIntervals`, Task 1 primitives.
 - Produces:
 ```swift
-public struct PreferencesSyncDocument: Codable, Sendable, Equatable // favorites: LWWElementSet<TeamKey,FavoriteTeam>; favoriteOrder: LWWRegister<[TeamKey]>; hiddenLeagues: LWWElementSet<String,Bool>; leagueOrder: LWWRegister<[String]>; appearance: LWWRegister<AppearancePreference>; channelsHours/guideHours: LWWRegister<Int>
-  // static func seeded(from:stamp:); func recording(from:to:stamp:) — stamps only changed fields; func merged(with:) -> Self; var preferences: Preferences (projection)
+public struct PreferencesSyncDocument: Codable, Sendable, Equatable // favorites: LWWElementSet<TeamKey,FavoriteTeam>; favoriteOrder: LWWRegister<[TeamKey]>; hiddenLeagues: LWWElementSet<String,Bool>; leagueOrder: LWWRegister<[String]>; leagueOrderMembers: grow-only member list backing the projection; appearance: LWWRegister<AppearancePreference>; channelsHours/guideHours: LWWRegister<Int>
+// static func seeded(from:stamp:); func recording(from:to:stamp:) — stamps only changed fields; func merged(with:) -> Self; func joining(_:stamp:) — first join onto an existing cloud document (Task 6 MUST use this, never merged-against-seed, or local defaults outrank cloud values); var preferences: Preferences (projection)
 ```
 
-- [ ] **Step 1: Write failing tests** — first join unions favorites + hidden; removal beats older add, re-add after removal wins; concurrent reorders: winner order + loser's extra IDs appended; appearance/intervals independent LWW; `recording` leaves unchanged fields' stamps intact; projection round-trips the Task-5-tolerant `Preferences` fixture; encoded bytes contain no key outside the allowlist.
+- [ ] **Step 1: Write failing tests** — first join unions favorites + hidden; removal beats older add, re-add after removal wins; concurrent reorders: winner order + unseen extra IDs appended in deterministic sorted order (associativity requirement — Ruling 2026-12-01: loser-relative order is not associative, so extras sort; favorites missing from the winner order likewise append sorted by key); appearance/intervals independent LWW; `recording` leaves unchanged fields' stamps intact; projection round-trips the Task-5-tolerant `Preferences` fixture; encoded bytes contain no key outside the allowlist.
 - [ ] **Step 2–4: Fail → implement → pass** (`swift test --package-path SpotterKit`).
 - [ ] **Step 5: Commit.** `feat(sync): preferences sync document and merge`
 
