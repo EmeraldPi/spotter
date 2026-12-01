@@ -57,19 +57,33 @@ public struct SourcesSyncDocument: Codable, Sendable, Equatable {
     /// username for another, one URL-shaped name for another) restamps nothing, even when the document holds a
     /// different value written elsewhere. The engine (Task 6) diffs the local sources against this document to
     /// find what the wire form lost; Task 7 carries the full server URL and username through CloudKit.
+    ///
+    /// Only a GENUINE addition (a source in `to` but not in `from`) inserts a record. A source present on both
+    /// sides that the document lacks (a remote tombstone beat it) is never re-inserted by an edit: the tombstone
+    /// stands unless the source is locally re-added. When the old and new local projections are identical the
+    /// document is returned unchanged.
     public func recording(from: [Source], to: [Source], stamp: SyncStamp) -> SourcesSyncDocument {
+        let project = { (sources: [Source]) in sources.map { SourceSyncProjection.record(from: $0, stamp: stamp) } }
+        if project(from) == project(to) { return self }
+
         var doc = self
         let oldByID = Dictionary(from.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let newIDs = Set(to.map(\.id))
 
         for source in to {
             let projected = SourceSyncProjection.record(from: source, stamp: stamp)
-            guard let existing = doc.records[source.id] else {
-                doc.records[source.id] = projected
+            guard let old = oldByID[source.id] else {
+                // Genuine addition. A source the cloud already holds LIVE that this device only just got: nothing to
+                // restamp. Beaten content kept by a merge (hidden by a tombstone) is overwritten by the re-add.
+                if let existing = doc.records[source.id] {
+                    if !doc.isLive(existing) { doc.records[source.id] = existing.merged(with: projected) }
+                } else {
+                    doc.records[source.id] = projected
+                }
                 continue
             }
-            // A source the cloud already knows that this device only just got: nothing to restamp.
-            guard let old = oldByID[source.id] else { continue }
+            // An edit of a source the document no longer holds (tombstoned elsewhere): the tombstone stands.
+            guard let existing = doc.records[source.id] else { continue }
             let before = SourceSyncProjection.record(from: old, stamp: stamp)
             doc.records[source.id] = existing.adopting(
                 projected,

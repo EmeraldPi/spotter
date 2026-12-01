@@ -147,6 +147,41 @@ struct SourcesSyncTests {
         #expect(again.tombstones[s.id] == Self.st(20))
     }
 
+    @Test func pathOnlyEditNeverRevivesARemotelyTombstonedSource() {
+        // KVS holds only a tombstone for S; this device still has S locally and edits only its path.
+        let s = Self.src("S", server: "https://a/one", username: "u", kind: .xtream)
+        let other = Self.src("O", added: 1)
+        let kvs = Self.doc([other, s], Self.st(1)).recording(from: [other, s], to: [other], stamp: Self.st(5, 0, Self.b))
+        #expect(kvs.records[s.id] == nil && kvs.tombstones[s.id] == Self.st(5, 0, Self.b))
+        var edited = s
+        edited.xtreamServer = URL(string: "https://a/two")  // origin unchanged: identical projection
+        let after = kvs.recording(from: [other, s], to: [other, edited], stamp: Self.st(9))
+        #expect(after == kvs)  // no insert, no restamp, tombstone stands, order untouched
+        // Old and new both hold S: an edit is not an addition, so even a real change does not re-insert it.
+        let renamed = kvs.recording(from: [other, s], to: [other, Self.src("S2", id: s.id, server: "https://a/one", username: "u", kind: .xtream)], stamp: Self.st(9))
+        #expect(renamed.records[s.id] == nil && renamed.tombstones[s.id] == Self.st(5, 0, Self.b))
+        #expect(Self.names(renamed) == ["O"])
+    }
+
+    @Test func genuinelyNewLocalSourceStillInsertsWithTheFreshStamp() throws {
+        let a = Self.src("A", added: 1), n = Self.src("N", server: "https://n", username: "u", kind: .xtream, added: 2)
+        let base = Self.doc([a], Self.st(1))
+        let after = base.recording(from: [a], to: [a, n], stamp: Self.st(7))
+        let record = try #require(after.records[n.id])
+        #expect(record.latestStamp == Self.st(7) && record.name.stamp == Self.st(7) && record.isEnabled.stamp == Self.st(7))
+        #expect(Self.names(after) == ["A", "N"] && after.order.stamp == Self.st(7))
+        #expect(after.records[a.id] == base.records[a.id])
+        // A locally RE-ADDED source (absent from the old local list) is a genuine addition over a remote tombstone.
+        let tombed = base.recording(from: [a], to: [], stamp: Self.st(5, 0, Self.b))
+        let readded = tombed.recording(from: [], to: [a], stamp: Self.st(9))
+        #expect(Self.names(readded) == ["A"] && readded.records[a.id]?.latestStamp == Self.st(9))
+        // Same when a stale replica's merge brought the beaten content back (present but hidden).
+        let hidden = tombed.merged(with: base)
+        #expect(hidden.records[a.id] != nil && hidden.sources.isEmpty)
+        let readdedOverHidden = hidden.recording(from: [], to: [a], stamp: Self.st(9))
+        #expect(Self.names(readdedOverHidden) == ["A"] && readdedOverHidden.records[a.id]?.latestStamp == Self.st(9))
+    }
+
     @Test func urlShapedNameSyncsWithAnEmptyNameInPlaceAndARenameRestampsOnlyTheName() throws {
         let bad = Self.src("http://h/?name", server: "http://h", kind: .xtream)  // URL-shaped name: emptied, never skipped
         let first = Self.src("First", added: 1), last = Self.src("Last", added: 9)
