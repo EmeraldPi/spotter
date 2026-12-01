@@ -127,65 +127,18 @@ struct PlaybackControllerAirPlayTests {
         #expect(receiverCalls(engine) == 1)
     }
 
-    @Test func passiveConfirmationWithoutArmingStaysLocal() async {
+    @Test func confirmedExternalVideoSendsOnce() async {
         let (controller, factory) = makeController()
         controller.start(role: .primary)
         await settle()
-        // A pre-existing route reports its confirmation at bind time, with no tap and no observed transition:
-        // the picture must stay local. Ground truth is still recorded for the notice.
         factory.engines[0].emit(.externalVideo(true))
         factory.engines[0].emit(.externalVideo(true))
-        #expect(receiverCalls(factory.engines[0]) == 0)
-        #expect(!controller.isReceiverMovePending)
-        #expect(controller.isExternalVideoActive)
-        // A reload stages nothing: the new engine is never told.
+        #expect(receiverCalls(factory.engines[0]) == 1)
+        factory.engines[0].emit(.externalVideo(false))  // a reload's flicker is not a disconnect
         controller.stop()
         controller.start(role: .primary)
         await settle()
-        #expect(receiverCalls(factory.engines[1]) == 0)
-    }
-
-    @Test func passiveRouteNeverArmsWithoutTransition() async {
-        let (controller, factory) = makeController()
-        controller.start(role: .primary)
-        await settle()
-        let engine = factory.engines[0]
-        engine.emit(.externalVideo(true))
-        #expect(receiverCalls(engine) == 0)
-        // Only the viewer's own choice moves the picture.
-        engine.emit(.airPlay(movable))
-        controller.showVideoOnReceiver()
-        #expect(receiverCalls(engine) == 1)
-    }
-
-    @Test func routeGainArmsConfirmation() async {
-        let (controller, factory) = makeController()
-        controller.start(role: .primary)
-        await settle()
-        let engine = factory.engines[0]
-        // A newly observed route arms confirmation, but sets no intent and tells no engine by itself.
-        controller.receiverRouteGained()
-        #expect(receiverCalls(engine) == 0)
-        #expect(!controller.isReceiverMovePending)
-        engine.emit(.airPlay(movable))
-        engine.emit(.externalVideo(true))
-        #expect(receiverCalls(engine) == 1)
-    }
-
-    @Test func gainIsPerRoute() async {
-        let (controller, factory) = makeController()
-        controller.start(role: .primary)
-        await settle()
-        let engine = factory.engines[0]
-        controller.receiverRouteGained()
-        controller.receiverRouteLost()
-        // A's confirmation, delivered late (queued KVO), must stay dropped per the round-3 fence.
-        engine.emit(.externalVideo(true))
-        #expect(receiverCalls(engine) == 0)
-        // The next observed `externalVideo(false)` re-arms; only then does a confirmation count.
-        engine.emit(.externalVideo(false))
-        engine.emit(.externalVideo(true))
-        #expect(receiverCalls(engine) == 1)
+        #expect(receiverCalls(factory.engines[1]) == 1)
     }
 
     @Test func intentSurvivesLoadAndRecoveryEnginesBeforeTheyLoad() async {
@@ -214,10 +167,6 @@ struct PlaybackControllerAirPlayTests {
         controller.showVideoOnReceiver()
         #expect(receiverCalls(engine) == 0)
         #expect(!controller.isReceiverMovePending)
-        // A newly observed route arms nothing by itself, and a confirmation without arming stays local.
-        controller.receiverRouteGained()
-        engine.emit(.externalVideo(true))
-        #expect(receiverCalls(engine) == 0)
         controller.stop()
         controller.start(role: .secondary)
         await settle()

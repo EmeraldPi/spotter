@@ -104,12 +104,10 @@ public final class PlaybackController: Identifiable {
     @ObservationIgnored private var receiverVideoIntent = false
     /// The current engine already has `setAirPlayReceiverShowsVideo(true)`; it reloads by itself, so no second call.
     private var receiverVideoSentToEngine = false
-    /// Confirmed external video counts as consent only when the confirmation was armed in this controller's
-    /// lifetime: a fresh controller starts disarmed (a pre-existing route's bind-time report is not consent), and a
-    /// route loss disarms it (a confirmation queued for the old receiver must not re-arm consent). Arming comes from
-    /// an observed route gain (`receiverRouteGained()`); the next observed `externalVideo(false)` also re-arms. A
-    /// `false` can come from a nil player binding and does not identify a receiver.
-    @ObservationIgnored private var receiverConfirmationArmed = false
+    /// Confirmed external video counts as consent only for the CURRENT route. A route loss disarms it (a confirmation
+    /// queued for the old receiver must not re-arm consent). The next observed `externalVideo(false)` re-arms
+    /// confirmation. It can come from a nil player binding and does not identify a receiver.
+    @ObservationIgnored private var receiverConfirmationArmed = true
     /// Play intent was recorded while Picture in Picture kept the engine but audio was not active; the driver is
     /// not told to play until `resumeTransport()`.
     @ObservationIgnored private var isTransportHeld = false
@@ -283,12 +281,6 @@ public final class PlaybackController: Identifiable {
     /// The receiver that held the route is gone (or the viewer opted out): forget the intent so the next receiver is
     /// asked about afresh. A reload's flag flicker never reaches here.
     public func receiverRouteLost() { withdrawReceiverVideo() }
-
-    /// A newly observed AirPlay route arms confirmation, but sets no intent and tells no engine: only a confirmation
-    /// (or the viewer's tap) moves the picture. The baseline read never calls this, so a pre-existing route stays
-    /// local until the viewer taps "Show on AirPlay" or picks the receiver in the route picker (a pick is a lifetime
-    /// route change, so it gains, arms, and its confirmation moves the picture).
-    public func receiverRouteGained() { receiverConfirmationArmed = true }
 
     private func withdrawReceiverVideo() {
         receiverVideoIntent = false
@@ -768,10 +760,7 @@ public final class PlaybackController: Identifiable {
         case .airPlay(let state):
             if airPlay != state { airPlay = state }
             // Capability is not consent: the audio port cannot tell an Apple TV from a HomePod, so the picture moves
-            // only on the viewer's own choice (`showVideoOnReceiver`) or an armed confirmation. A passive report (a
-            // pre-existing route at bind time, or a rebind's initial delivery) stays local: it records ground truth
-            // for the notice but neither arms nor sends. A rejoin differs by a lifetime transition — a route gain
-            // arms it, then the confirmation moves it.
+            // only on the viewer's own choice (`showVideoOnReceiver`) or confirmed external video.
         case .externalVideo(let active):
             if isExternalVideoActive != active { isExternalVideoActive = active }
             // Fence: after a route loss, the next observed `externalVideo(false)` re-arms confirmation. It can come from

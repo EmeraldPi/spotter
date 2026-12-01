@@ -53,15 +53,6 @@ final class PlaybackRuntime: PlaybackRuntimeManaging {
         return previous != current
     }
 
-    /// A gain is established only when no AirPlay output was present before and one is now. A nil previous (never
-    /// observed) counts as nothing before, so a non-empty current is a gain; the baseline snapshot in
-    /// `startObserving()` only records and never emits.
-    static func airPlayRouteGained(previous: Set<String>?, current: Set<String>) -> Bool {
-        guard current.count > 0 else { return false }
-        guard let previous else { return true }
-        return previous.isEmpty
-    }
-
     static func live() -> PlaybackRuntime {
         PlaybackRuntime(audio: PlaybackAudioSession()) { UIApplication.shared.isIdleTimerDisabled = $0 }
     }
@@ -129,9 +120,6 @@ final class PlaybackRuntime: PlaybackRuntimeManaging {
                 self.airPlayOutputs = current
                 if Self.airPlayReceiverChanged(previous: previous, current: current) {
                     self.onEvent?(.airPlayReceiverChanged)
-                }
-                if Self.airPlayRouteGained(previous: previous, current: current) {
-                    self.onEvent?(.airPlayRouteGained)
                 }
                 if reason == .oldDeviceUnavailable { self.onEvent?(.privateRouteLost) }
             }
