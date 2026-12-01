@@ -144,7 +144,9 @@ public struct PreferencesSyncDocument: Codable, Sendable, Equatable {
         var addedTeams: [TeamKey] = []
         for team in local.favoriteTeams where !cloudFavoriteKeys.contains(team.key) {
             if doc.favorites.live[team.key] == nil { doc.favorites.insert(team, for: team.key, at: stamp) }
-            addedTeams.append(team.key)
+            // Only an addition that is live after tombstone filtering counts: a newer removal keeps it removed
+            // and must not touch the order.
+            if doc.favorites.live[team.key] != nil { addedTeams.append(team.key) }
         }
         for id in local.hiddenLeagueIDs where doc.hiddenLeagues.live[id] == nil {
             doc.hiddenLeagues.insert(true, for: id, at: stamp)

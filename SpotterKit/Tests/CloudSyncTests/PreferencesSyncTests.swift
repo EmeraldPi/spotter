@@ -304,6 +304,19 @@ struct PreferencesSyncTests {
         #expect(joined.favoriteOrder.stamp == cloud.favoriteOrder.stamp)
     }
 
+    @Test func tombstoneBlockedJoinLeavesTheOrderAlone() {
+        let a = Self.lakers, b = Self.celtics, c = Self.yankees
+        var cloud = PreferencesSyncDocument.seeded(
+            from: Preferences(favoriteTeams: [a, b, c]), stamp: Self.st(1, 0, Self.b))
+        cloud.favorites.remove(b.key, at: Self.st(5, 0, Self.b))
+        #expect(cloud.preferences.favoriteTeams == [a, c])
+        let joined = cloud.joining(Preferences(favoriteTeams: [b]), stamp: Self.st(3))
+        #expect(joined.preferences.favoriteTeams == [a, c])
+        #expect(joined.favoriteOrder == cloud.favoriteOrder)
+        #expect(joined.favoriteOrder.stamp == Self.st(1, 0, Self.b))
+        #expect(joined == cloud)
+    }
+
     @Test func memberInvariantHoldsAtSettersAndDecode() throws {
         var doc = PreferencesSyncDocument.seeded(from: Preferences(leagueOrder: ["x"]), stamp: Self.st(1))
         doc.leagueOrderMembers = []
