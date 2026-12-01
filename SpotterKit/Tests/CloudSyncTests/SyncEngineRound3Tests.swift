@@ -81,7 +81,7 @@ struct SyncEngineRound3Tests {
         #expect(a.engine.availability == .problem(.quotaExceeded))
         let held = try #require(await a.store.load().state.bases[SyncEngineStateKeys.pendingDeletes])
         #expect(!held.isEmpty)
-        #expect(a.engine.documents[SyncKeys.sources] != nil)
+        #expect(a.engine.documents.isEmpty)  // round 4: a rejected join keeps nothing it merged
         cloud.quotaExceeded = false
         await a.engine.refresh(local: { a.local })
         #expect(try #require(a.sourcesDoc).tombstones[s.id] != nil)  // pushed

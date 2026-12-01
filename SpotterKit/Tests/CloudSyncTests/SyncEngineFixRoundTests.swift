@@ -256,11 +256,27 @@ struct SyncEngineFixRoundTests {
         await b.edit { $0.sources.append(added) }
         cloud.deliverPending()
         var log: [String] = []
+        // Deterministic hand-off through instrumented gate seams (signals, no yields, no timing): the pull takes
+        // the gate and is HELD there until the test lets it go; the second call is queued only after that is
+        // observed, and the pull is released only after the engine reports the second call parked.
+        let pullHolds = SyncTestSignal(), letPullGo = SyncTestSignal(), queuedParked = SyncTestSignal()
+        var acquisitions = 0
+        a.engine.gateAcquiredForTesting = {
+            acquisitions += 1
+            log.append("acquired \(acquisitions)")
+            guard acquisitions == 1 else { return }
+            pullHolds.fire()
+            await letPullGo.wait()
+        }
+        a.engine.gateParkedForTesting = {
+            log.append("parked")
+            queuedParked.fire()
+        }
         a.engine.gateReleasedForTesting = { log.append("released") }
-        // Deterministic hand-off: the pull holds the gate; only once that is OBSERVED do we queue the second call,
-        // and we only let anything finish after the engine reports it waiting behind the gate.
-        let pull = Task { await a.drain() }
-        for _ in 0..<1000 where !a.engine.isGateHeld { await Task.yield() }
+        let changes = a.kvs.inner.takeDeliveredChanges()
+        let change = try #require(changes.count == 1 ? changes.first : nil)  // the pull is exactly one pass
+        let pull = Task { await a.deliver(change) }
+        await pullHolds.wait()
         #expect(a.engine.isGateHeld)
         let queued = Task { () -> SyncEngineOutcome? in
             await a.engine.localChanged({
@@ -268,13 +284,16 @@ struct SyncEngineFixRoundTests {
                 return a.local
             })
         }
-        for _ in 0..<1000 where a.engine.waitingOperations == 0 { await Task.yield() }
+        await queuedParked.wait()
         #expect(a.engine.waitingOperations == 1)  // proof: the second call is parked at the gate...
-        #expect(log.isEmpty)  // ...and has not evaluated its provider yet, nor has the pull released
+        #expect(log == ["acquired 1", "parked"])  // ...has not evaluated its provider, and the pull still holds
+        letPullGo.fire()
         _ = await pull.value
         let outcome = try #require(await queued.value)
         a.engine.gateReleasedForTesting = nil
-        #expect(Array(log.prefix(2)) == ["released", "provider sees pulled source"])
+        a.engine.gateAcquiredForTesting = nil
+        a.engine.gateParkedForTesting = nil
+        #expect(log == ["acquired 1", "parked", "released", "acquired 2", "provider sees pulled source", "released"])
         #expect(outcome.sourceEffects.deleted.isEmpty)
         let doc = try #require(a.sourcesDoc)
         #expect(Set(doc.sources.map(\.id)) == [s1.id, added.id])

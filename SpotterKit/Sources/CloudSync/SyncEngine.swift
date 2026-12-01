@@ -54,12 +54,17 @@ public final class SyncEngine {
     public var isPushHeld: Bool { state.bases[SyncEngineStateKeys.pushHold] != nil }
     /// The canonical document bodies this device holds, by KVS key (for convergence checks).
     var documents: [String: Data] { state.documents }
-    /// Test seam: runs right before the engine writes, after it decided to (used to flip the account mid-push).
     /// Test seam: called each time the serial gate is released (proves a queued call waited its turn).
     var gateReleasedForTesting: (@MainActor () -> Void)?
+    /// Test seam: awaited by every operation right after it takes the gate, before it does anything else (lets a
+    /// test hold the gate for exactly as long as it wants, with no timing involved).
+    var gateAcquiredForTesting: (@MainActor () async -> Void)?
+    /// Test seam: called when an operation parks behind the gate (it has not evaluated its snapshot provider).
+    var gateParkedForTesting: (@MainActor () -> Void)?
     /// Test seams: whether an operation holds the gate and how many are queued behind it.
     var isGateHeld: Bool { locked }
     var waitingOperations: Int { waiters.count }
+    /// Test seam: runs right before the engine writes, after it decided to (used to flip the account mid-push).
     var beforePushForTesting: (@MainActor () -> Void)?
 
     private let kvs: any KeyValueSyncStoring
@@ -452,7 +457,8 @@ public final class SyncEngine {
             return stamped(SyncEngineOutcome())
         }
         let epoch = generation
-        let documentsBefore = state.documents  // restored if the account moves mid-pass
+        let documentsBefore = state.documents  // restored if the account moves mid-pass or the push fails
+        let basesBefore = state.bases, conflictsBefore = state.conflicts  // restored if the push fails
         let fresh = pendingFresh
         pendingFresh = false
         availability = .syncing
@@ -582,7 +588,9 @@ public final class SyncEngine {
                     ?? localDoc.pruningExclusions(before: exclusionCutoff)
             } else {
                 let stamp = await stamp()
-                let deleted = Set(pendingDeletes.keys).union(local.deletedSources)
+                // Only a deletion the merge actually carried out counts: a queued delete that lost to a newer
+                // cloud edit leaves the source live, and its pins (the cloud's newer ones included) must survive.
+                let deleted = Set(pendingDeletes.keys).union(local.deletedSources).subtracting(liveAfter)
                 var ownPins = local.overrides
                 ownPins.pins.removeAll { deleted.contains($0.sourceID) }  // never re-offer a deleted source's pin
                 merged = (remoteOverrides.body?.joining(ownPins, stamp: stamp)
@@ -651,6 +659,18 @@ public final class SyncEngine {
                     if case .available(let now) = account.current() { applySwitch(to: now) } else { applySwitch(to: nil) }
                 }
             }
+        }
+
+        if quota || blocked {
+            // Rollback: a pass whose push failed keeps NOTHING it merged (documents, bases, conflict rows go back
+            // to their pre-pass values), so a rejected join cannot leave tombstones behind that a later account
+            // would receive. `lastStamp` stays advanced (a stamp is never reused). The outcome still reaches the
+            // local stores, so the next pass reports against the snapshot instead of the reverted documents.
+            state.documents = documentsBefore
+            state.bases = basesBefore
+            state.conflicts = conflictsBefore
+            outcome.newConflicts = []
+            pendingFresh = true
         }
 
         // Pre-join deletions are forgotten only once their tombstones are in the cloud (or the cloud already has
@@ -787,12 +807,16 @@ public final class SyncEngine {
 
     private func acquire() async {
         if locked {
-            await withCheckedContinuation { waiters.append($0) }
+            await withCheckedContinuation {
+                waiters.append($0)
+                gateParkedForTesting?()
+            }
         } else {
             locked = true
         }
         opStamp = nil
         newConflictRows = []
+        if let hook = gateAcquiredForTesting { await hook() }
     }
 
     private func release() {
