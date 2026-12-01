@@ -76,4 +76,27 @@ struct StampTests {
         _ = c.tick(now: Date(timeIntervalSince1970: .nan))
         _ = c.tick(now: Date(timeIntervalSince1970: 1e300))
     }
+
+    @Test func terminalStampDecodeThrowsButNeighboursDecode() throws {
+        func json(_ m: String, _ c: UInt32) -> Data {
+            Data("{\"counter\":\(c),\"device\":\"00000000-0000-0000-0000-00000000000A\",\"millis\":\(m)}".utf8)
+        }
+        let max = String(Int64.max)
+        #expect(throws: (any Error).self) { try SyncCoding.decode(SyncStamp.self, from: json(max, .max)) }
+        #expect(try SyncCoding.decode(SyncStamp.self, from: json(max, .max - 1)).counter == .max - 1)
+        #expect(try SyncCoding.decode(SyncStamp.self, from: json(String(Int64.max - 1), .max)).millis == .max - 1)
+        // Round trip of an ordinary stamp is byte-stable.
+        let s = SyncStamp(millis: 3, counter: 2, device: Self.devA)
+        #expect(try SyncCoding.decode(SyncStamp.self, from: SyncCoding.encode(s)) == s)
+    }
+
+    @Test func tickAndObserveAtLastMillisecond() {
+        let edge = SyncStamp(millis: .max - 1, counter: .max, device: Self.devB)
+        var clock = HybridClock(device: Self.devA, last: nil)
+        clock.observe(edge)
+        let t = clock.tick(now: Date(timeIntervalSince1970: 100))
+        #expect(t.millis == .max && t.counter == 0 && t > edge)
+        let t2 = clock.tick(now: Date(timeIntervalSince1970: 100))
+        #expect(t2 > t)
+    }
 }

@@ -50,18 +50,63 @@ struct RegisterTests {
         #expect(x.merged(with: x) == x)
     }
 
-    @Test func sameMillisecondDatesMergeCommutativelyWithEqualDecodedValues() throws {
+    @Test func sameMillisecondDatesCommuteOnTheWire() throws {
         let stamp = SyncStamp(millis: 9, counter: 0, device: Self.a)
         let x = LWWRegister(value: Date(timeIntervalSince1970: 1.1231), stamp: stamp)
         let y = LWWRegister(value: Date(timeIntervalSince1970: 1.1234), stamp: stamp)
         #expect(try SyncCoding.encode(x) == SyncCoding.encode(y))
-        #expect(x.merged(with: y) == y.merged(with: x))
-        let decoded = try SyncCoding.decode(LWWRegister<Date>.self, from: SyncCoding.encode(x))
-        #expect(decoded.value == x.merged(with: y).value)
-        #expect(try SyncCoding.decode(LWWRegister<Date>.self, from: SyncCoding.encode(y)) == decoded)
-        // Set elements behave the same.
+        let xy = try SyncCoding.encode(x.merged(with: y))
+        let yx = try SyncCoding.encode(y.merged(with: x))
+        #expect(xy == yx)
+        let a = try SyncCoding.decode(LWWRegister<Date>.self, from: xy)
+        let b = try SyncCoding.decode(LWWRegister<Date>.self, from: yx)
+        #expect(a == b)
         var s1 = LWWElementSet<String, Date>(); s1.insert(x.value, for: "k", at: stamp)
         var s2 = LWWElementSet<String, Date>(); s2.insert(y.value, for: "k", at: stamp)
-        #expect(s1.merged(with: s2) == s2.merged(with: s1))
+        #expect(try SyncCoding.encode(s1.merged(with: s2)) == SyncCoding.encode(s2.merged(with: s1)))
+    }
+
+    @Test func byteOrderTripleWithNonCanonicalStringsIsAssociative() {
+        let stamp = SyncStamp(millis: 4, counter: 0, device: Self.a)
+        let composed = R(value: "caf\u{E9}", stamp: stamp)
+        let decomposed = R(value: "cafe\u{301}", stamp: stamp)
+        let plain = R(value: "cafe", stamp: stamp)
+        let all = [composed, decomposed, plain]
+        #expect(composed.value == decomposed.value)  // Swift equality ignores canonical equivalence
+        for x in all { for y in all { for z in all {
+            let l = x.merged(with: y).merged(with: z)
+            let r = x.merged(with: y.merged(with: z))
+            #expect(Array(l.value.utf8) == Array(r.value.utf8))
+            #expect(Array(x.merged(with: y).value.utf8) == Array(y.merged(with: x).value.utf8))
+        } } }
+        var s: [LWWElementSet<String, String>] = []
+        for r in all { var e = LWWElementSet<String, String>(); e.insert(r.value, for: "k", at: stamp); s.append(e) }
+        for x in s { for y in s { for z in s {
+            let l = x.merged(with: y).merged(with: z).live["k"]!
+            let r = x.merged(with: y.merged(with: z)).live["k"]!
+            #expect(Array(l.utf8) == Array(r.utf8))
+        } } }
+    }
+
+    struct Poison: Codable, Equatable, Sendable {
+        var ok: Bool
+        func encode(to encoder: any Encoder) throws {
+            if !ok { throw EncodingError.invalidValue(self, .init(codingPath: [], debugDescription: "no")) }
+            var c = encoder.singleValueContainer(); try c.encode("fine")
+        }
+        init(ok: Bool) { self.ok = ok }
+        init(from decoder: any Decoder) throws { ok = true }
+    }
+
+    @Test func oneSidedEncodeFailurePicksEncodableSide() {
+        let stamp = SyncStamp(millis: 4, counter: 0, device: Self.a)
+        let good = LWWRegister(value: Poison(ok: true), stamp: stamp)
+        let bad = LWWRegister(value: Poison(ok: false), stamp: stamp)
+        #expect(good.merged(with: bad).value.ok)
+        #expect(bad.merged(with: good).value.ok)
+        var g = LWWElementSet<String, Poison>(); g.insert(Poison(ok: true), for: "k", at: stamp)
+        var b = LWWElementSet<String, Poison>(); b.insert(Poison(ok: false), for: "k", at: stamp)
+        #expect(g.merged(with: b).live["k"]?.ok == true)
+        #expect(b.merged(with: g).live["k"]?.ok == true)
     }
 }

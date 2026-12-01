@@ -1,15 +1,20 @@
 import Foundation
 
-/// Deterministic resolution when two writes carry the SAME stamp but different payloads (for example two
-/// clocks resumed from one checkpoint under one device ID, or a corrupt wire value). The payload with the
-/// lexicographically greater canonical encoding wins. If the encodings are identical (values that differ
-/// only below the wire's precision, such as Dates inside one millisecond) the canonical decoded form is
-/// returned, so the result never depends on argument order.
+/// Deterministic, total resolution when two writes carry the SAME stamp but different payloads.
+///
+/// Only the canonical `SyncCoding` bytes are compared; nothing is decoded here. The greater byte string wins,
+/// an unencodable payload sorts below any encodable one, and identical bytes keep the left value (they are
+/// wire-identical: the canonical, truncating decode equalizes any sub-precision difference, such as Dates
+/// inside one millisecond, on the next round trip). Same-device stamp reissue is prevented upstream by the
+/// engine persisting its last stamp after every tick (Task 6 contract).
 enum SyncTieBreak {
-    static func resolve<T: Codable & Equatable>(_ a: T, _ b: T) -> T {
-        if a == b { return a }
-        guard let ea = try? SyncCoding.encode(a), let eb = try? SyncCoding.encode(b) else { return a }
-        if ea == eb { return (try? SyncCoding.decode(T.self, from: ea)) ?? a }
-        return eb.lexicographicallyPrecedes(ea) ? a : b
+    static func resolve<T: Encodable>(_ a: T, _ b: T) -> T {
+        let ea = try? SyncCoding.encode(a)
+        let eb = try? SyncCoding.encode(b)
+        switch (ea, eb) {
+        case (nil, nil), (_?, nil): return a
+        case (nil, _?): return b
+        case let (x?, y?): return y.lexicographicallyPrecedes(x) || x == y ? a : b
+        }
     }
 }

@@ -2,10 +2,13 @@ import Foundation
 
 /// Issues strictly increasing stamps for one device, never below any stamp it has issued or observed.
 ///
+/// The engine (Task 6 contract) must persist its last issued stamp after every tick and resume from it, so a
+/// restart can never reissue a stamp.
+///
 /// Millis spans the full `Int64` range and all arithmetic is overflow-checked, so any decodable stamp can be
-/// observed and nothing is admitted to a merge that the clock ignores. The only non-increasing case is the
-/// terminal stamp `(Int64.max, UInt32.max)`, which would need 2^32 writes inside the last representable
-/// millisecond; it is unreachable in practice, and there the clock holds at that stamp rather than trap.
+/// observed. `SyncStamp` decoding rejects the single terminal stamp `(Int64.max, UInt32.max)`, so ticking never
+/// honestly reaches it (that needs 2^32 same-millisecond ticks or a year-292-million wall clock). If it were
+/// ever reached the clock would hold rather than trap; this is unreachable in practice.
 public struct HybridClock: Sendable {
     public let device: DeviceID
     private var lastMillis: Int64
