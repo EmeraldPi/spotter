@@ -3,14 +3,27 @@ import SpotterModels
 
 /// Well-known file locations. Directories are created by `JSONFileStore.save`, not here.
 public enum StorageLocation {
-    /// Application Support/Spotter/preferences.json
+    #if os(tvOS)
+    /// tvOS refuses to create Library/Application Support (mkdir fails 513 on device, so no JSON store ever
+    /// persists there), while Library itself is writable (Preferences and Caches prove it). The JSON stores live
+    /// directly under Library on tvOS instead. iOS is unaffected.
+    private static var persistentBase: URL {
+        URL.libraryDirectory.appending(path: "Spotter/", directoryHint: .isDirectory)
+    }
+    #else
+    private static var persistentBase: URL {
+        URL.applicationSupportDirectory.appending(path: "Spotter/", directoryHint: .isDirectory)
+    }
+    #endif
+
+    /// Library/Spotter/preferences.json (Application Support on iOS)
     public static var preferencesFile: URL {
-        URL.applicationSupportDirectory.appending(path: "Spotter/preferences.json")
+        persistentBase.appending(path: "preferences.json")
     }
 
-    /// Application Support/Spotter/sources.json ([Source] + statuses; never secrets)
+    /// Library/Spotter/sources.json (Application Support on iOS; [Source] + statuses; never secrets)
     public static var sourcesFile: URL {
-        URL.applicationSupportDirectory.appending(path: "Spotter/sources.json")
+        persistentBase.appending(path: "sources.json")
     }
 
     /// Caches/Spotter/sources/<uuid>/ (channels.bin and guide.bin, both encrypted)
@@ -18,9 +31,9 @@ public enum StorageLocation {
         URL.cachesDirectory.appending(path: "Spotter/sources/\(id.rawValue.uuidString)")
     }
 
-    /// Application Support/Spotter/overrides.json (stream pins and wrong-game exclusions; no secrets)
+    /// Library/Spotter/overrides.json (Application Support on iOS; stream pins and wrong-game exclusions; no secrets)
     public static var matchOverridesFile: URL {
-        URL.applicationSupportDirectory.appending(path: "Spotter/overrides.json")
+        persistentBase.appending(path: "overrides.json")
     }
 
     /// Caches/Spotter/schedule.json

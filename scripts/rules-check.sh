@@ -38,7 +38,7 @@ bad=$(grep -rhoE --include='*.swift' --exclude-dir='Preview Content' \
 SHARED_OS_BRANCHES=(Spotter/App/Playback/MultiviewViewport.swift SpotterTests/FakePlaybackRuntime.swift SpotterTests/PlaybackAppFixtures.swift Spotter/App/Playback/PlaybackAudioSession.swift)
 
 kit=$(grep -rlE --include='*.swift' '#if !?os\(' SpotterKit/Sources | sort || true)
-want_kit=$'SpotterKit/Sources/Storage/EncryptedFileStore.swift\nSpotterKit/Sources/Storage/KeychainSecretStore.swift'
+want_kit=$'SpotterKit/Sources/Storage/EncryptedFileStore.swift\nSpotterKit/Sources/Storage/KeychainSecretStore.swift\nSpotterKit/Sources/Storage/StorageLocation.swift'
 [ "$kit" = "$want_kit" ] && echo "PASS kit-os-branches" || { echo "FAIL kit-os-branches"; echo "$kit"; fail=1; }
 
 shared=$(grep -rlE --include='*.swift' '#if !?os\(' Spotter SpotterTests 2>/dev/null | sort || true)
