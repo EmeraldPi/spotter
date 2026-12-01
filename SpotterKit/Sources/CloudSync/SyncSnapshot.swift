@@ -21,3 +21,6 @@ public struct SyncSnapshot: Sendable, Equatable {
         self.overrides = overrides
     }
 }
+
+/// Evaluated by the engine UNDER its serial gate, so a queued call never diffs a stale, pre-captured snapshot.
+public typealias SyncSnapshotProvider = @MainActor () -> SyncSnapshot

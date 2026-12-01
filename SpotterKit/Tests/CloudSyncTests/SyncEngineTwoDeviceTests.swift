@@ -26,6 +26,23 @@ struct SyncEngineTwoDeviceTests {
         return p.a.engine.conflicts.isEmpty ? p.b : p.a
     }
 
+    /// Both devices rename the same source while the other's push is already in their store but not yet
+    /// processed (a notification still queued): the second editor reads the first's bytes during its own pass.
+    private static func renameBoth(
+        _ p: (cloud: InMemoryCloud, clock: ClockBox, a: SyncTestDevice, b: SyncTestDevice), first: Side
+    ) async {
+        let (one, two) = first == .a ? (p.a, p.b) : (p.b, p.a)
+        let (n1, n2) = first == .a ? ("From A", "From B") : ("From B", "From A")
+        p.clock.advance(1)
+        await one.edit { $0.sources[0].name = n1 }
+        p.cloud.deliverPending()
+        p.clock.advance(1)
+        await two.edit { $0.sources[0].name = n2 }
+        await SyncTestDevice.settle(p.cloud, [p.a, p.b])
+    }
+
+    enum Side { case a, b }
+
     // MARK: first join
 
     @Test func firstJoinUnionsBothSidesAndDeletesNothing() async {
@@ -122,11 +139,7 @@ struct SyncEngineTwoDeviceTests {
         p.cloud.deliverPending()
         await p.b.start()
         await SyncTestDevice.settle(p.cloud, [p.a, p.b])
-        clockTick(p.clock)
-        await p.a.edit { $0.sources[0].name = "From A" }
-        clockTick(p.clock)
-        await p.b.edit { $0.sources[0].name = "From B" }
-        await SyncTestDevice.settle(p.cloud, [p.a, p.b])
+        await Self.renameBoth(p, first: .a)
         #expect(p.a.local.sources[0].name == p.b.local.sources[0].name)
         #expect(p.a.local.sources[0].name == "From B")  // the later edit wins quietly
         let h = Self.holder(p)
@@ -182,15 +195,11 @@ struct SyncEngineTwoDeviceTests {
         p.cloud.deliverPending()
         await p.b.start()
         await SyncTestDevice.settle(p.cloud, [p.a, p.b])
-        clockTick(p.clock)
-        await p.a.edit { $0.sources[0].name = "From A" }
-        clockTick(p.clock)
-        await p.b.edit { $0.sources[0].name = "From B" }
-        await SyncTestDevice.settle(p.cloud, [p.a, p.b])
+        await Self.renameBoth(p, first: .a)
         let h = Self.holder(p)
         let row = try #require(h.engine.conflicts.first)
         clockTick(p.clock)
-        let outcome = await h.engine.resolve(row, useOther: true, local: h.local)
+        let outcome = await h.engine.resolve(row, useOther: true, local: { h.local })
         h.apply(outcome)
         #expect(h.local.sources[0].name == "From A")
         #expect(h.engine.conflicts.isEmpty)
@@ -206,16 +215,12 @@ struct SyncEngineTwoDeviceTests {
         p.cloud.deliverPending()
         await p.b.start()
         await SyncTestDevice.settle(p.cloud, [p.a, p.b])
-        clockTick(p.clock)
-        await p.a.edit { $0.sources[0].name = "From A" }
-        clockTick(p.clock)
-        await p.b.edit { $0.sources[0].name = "From B" }
-        await SyncTestDevice.settle(p.cloud, [p.a, p.b])
+        await Self.renameBoth(p, first: .a)
         let h = Self.holder(p)
         let row = try #require(h.engine.conflicts.first)
         let writes = h.kvs.writes
-        let keep = await h.engine.resolve(row, useOther: false, local: h.local)
-        #expect(keep == SyncEngineOutcome())
+        let keep = await h.engine.resolve(row, useOther: false, local: { h.local })
+        #expect(keep.isEmpty)
         #expect(h.engine.conflicts.isEmpty)
         #expect(h.kvs.writes == writes)
         // dismiss on an already-gone row is harmless; on a live row it drops it.
@@ -231,11 +236,7 @@ struct SyncEngineTwoDeviceTests {
         p.cloud.deliverPending()
         await p.b.start()
         await SyncTestDevice.settle(p.cloud, [p.a, p.b])
-        clockTick(p.clock)
-        await p.a.edit { $0.sources[0].name = "From A" }
-        clockTick(p.clock)
-        await p.b.edit { $0.sources[0].name = "From B" }
-        await SyncTestDevice.settle(p.cloud, [p.a, p.b])
+        await Self.renameBoth(p, first: .a)
         let h = Self.holder(p)
         let row = try #require(h.engine.conflicts.first)
         await h.engine.dismiss(row)
@@ -250,11 +251,7 @@ struct SyncEngineTwoDeviceTests {
         p.cloud.deliverPending()
         await p.b.start()
         await SyncTestDevice.settle(p.cloud, [p.a, p.b])
-        clockTick(p.clock)
-        await p.a.edit { $0.sources[0].name = "From A" }
-        clockTick(p.clock)
-        await p.b.edit { $0.sources[0].name = "From B" }
-        await SyncTestDevice.settle(p.cloud, [p.a, p.b])
+        await Self.renameBoth(p, first: .a)
         let h = Self.holder(p)
         let restarted = h.restarted()
         await restarted.start()

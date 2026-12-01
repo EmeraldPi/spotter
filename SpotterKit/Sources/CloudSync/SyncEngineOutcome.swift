@@ -14,15 +14,25 @@ public struct SyncEngineOutcome: Sendable, Equatable {
     public var overrides: MatchOverrides?
     /// Conflict rows raised (or replaced with different values) by this pass.
     public var newConflicts: [SyncConflict]
+    /// The engine epoch (`SyncEngine.generation`) this outcome was computed in. An applier must discard an
+    /// outcome whose generation no longer equals the engine's: an account switch, consent change or restart
+    /// happened since.
+    public var generation: Int
+
+    /// Nothing to apply (the generation is not content).
+    public var isEmpty: Bool {
+        preferences == nil && sources == nil && sourceEffects.isEmpty && overrides == nil && newConflicts.isEmpty
+    }
 
     public init(
         preferences: Preferences? = nil, sources: [Source]? = nil, sourceEffects: SourceSyncEffects = SourceSyncEffects(),
-        overrides: MatchOverrides? = nil, newConflicts: [SyncConflict] = []
+        overrides: MatchOverrides? = nil, newConflicts: [SyncConflict] = [], generation: Int = 0
     ) {
         self.preferences = preferences
         self.sources = sources
         self.sourceEffects = sourceEffects
         self.overrides = overrides
         self.newConflicts = newConflicts
+        self.generation = generation
     }
 }

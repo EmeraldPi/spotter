@@ -25,6 +25,8 @@ final class CountingKVS: KeyValueSyncStoring {
     private(set) var reads = 0
     private(set) var writes = 0
     private(set) var synchronizes = 0
+    /// Keys whose non-removal writes are silently dropped (a per-key quota rejection).
+    var rejecting: Set<String> = []
 
     init(_ inner: InMemoryKeyValueSyncStore) { self.inner = inner }
 
@@ -37,6 +39,7 @@ final class CountingKVS: KeyValueSyncStoring {
 
     func set(_ data: Data?, forKey key: String) {
         writes += 1
+        if data != nil, rejecting.contains(key) { return }
         inner.set(data, forKey: key)
     }
 
@@ -64,6 +67,7 @@ final class SyncTestDevice {
     let file: URL
     let clock: ClockBox
     let id: DeviceID
+    let presaveDevice: Bool
     let engine: SyncEngine
     var local: SyncSnapshot
     var lastOutcome = SyncEngineOutcome()
@@ -74,8 +78,9 @@ final class SyncTestDevice {
         cloud: InMemoryCloud, id: DeviceID = .new(), clock: ClockBox, local: SyncSnapshot = SyncSnapshot(),
         file: URL? = nil, flag: InMemorySyncEnabledFlag = InMemorySyncEnabledFlag(),
         account: CloudAccountState = .available(fingerprint: SyncTestDevice.fingerprint),
-        kvs existing: CountingKVS? = nil
+        kvs existing: CountingKVS? = nil, presaveDevice: Bool = false
     ) {
+        self.presaveDevice = presaveDevice
         self.cloud = cloud
         self.kvs = existing ?? CountingKVS(cloud.device())
         self.probe = InMemoryAccountProbe(account)
@@ -96,28 +101,34 @@ final class SyncTestDevice {
     func restarted(local: SyncSnapshot? = nil) -> SyncTestDevice {
         SyncTestDevice(
             cloud: cloud, id: id, clock: clock, local: local ?? self.local, file: file, flag: flag,
-            account: probe.state, kvs: kvs)
+            account: probe.state, kvs: kvs, presaveDevice: presaveDevice)
     }
 
-    @discardableResult func start() async -> SyncEngineOutcome {
-        if !FileManager.default.fileExists(atPath: file.path) {
-            try? await store.save(SyncLocalState(device: id))  // a fixed device ID keeps tie-breaks deterministic
+    /// Starts the engine. `awaitInitialSync` plays the part Task 9 will: when the cloud has nothing readable the
+    /// engine waits, so an empty `.initialSync` is delivered (a genuinely empty account).
+    @discardableResult func start(awaitInitialSync: Bool = true) async -> SyncEngineOutcome {
+        if presaveDevice, !FileManager.default.fileExists(atPath: file.path) {
+            // Only the seeded convergence run does this, to make UUID tie-breaks reproducible.
+            try? await store.save(SyncLocalState(device: id))
         }
-        let outcome = await engine.start(local: local)
+        var outcome = await engine.start(local: { [unowned self] in self.local })
         apply(outcome)
+        if awaitInitialSync, engine.isAwaitingInitialSync {
+            outcome = await deliver(KeyValueSyncChange(reason: .initialSync, keys: []))
+        }
         return outcome
     }
 
     @discardableResult func edit(_ mutate: (inout SyncSnapshot) -> Void) async -> SyncEngineOutcome {
         mutate(&local)
-        let outcome = await engine.localChanged(local)
+        let outcome = await engine.localChanged({ [unowned self] in self.local })
         local.deletedSources = []
         apply(outcome)
         return outcome
     }
 
     @discardableResult func deliver(_ change: KeyValueSyncChange) async -> SyncEngineOutcome {
-        let outcome = await engine.remoteChanged(change, local: local)
+        let outcome = await engine.remoteChanged(change, local: { [unowned self] in self.local })
         apply(outcome)
         return outcome
     }

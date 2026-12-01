@@ -40,7 +40,7 @@ struct SyncConvergenceRun {
         }
 
         let ids = [SyncFixtures.devA, SyncFixtures.devB, SyncFixtures.devC]
-        var devices = ids.map { SyncTestDevice(cloud: cloud, id: $0, clock: clock) }
+        var devices = ids.map { SyncTestDevice(cloud: cloud, id: $0, clock: clock, presaveDevice: true) }
         defer { for d in devices { try? FileManager.default.removeItem(at: d.file.deletingLastPathComponent()) } }
 
         // Some devices start with content of their own.
@@ -120,9 +120,12 @@ struct SyncConvergenceRun {
                 Set(d.local.overrides.exclusions) == Set(devices[0].local.overrides.exclusions),
                 "seed \(seed): exclusions diverged")
         }
-        // The cloud copy agrees with every device too.
-        for key in [SyncKeys.preferences, SyncKeys.sources, SyncKeys.overrides] {
-            #expect(devices[0].kvs.peek(key) != nil, "seed \(seed): cloud empty for \(key)")
+        // Every replica holds the very same bytes under every key (not merely a key): the cloud copy converged.
+        for key in SyncKeys.all {
+            let first = try #require(devices[0].kvs.peek(key), "seed \(seed): cloud empty for \(key)")
+            for d in devices.dropFirst() {
+                #expect(d.kvs.peek(key) == first, "seed \(seed): KVS bytes diverged for \(key)")
+            }
         }
     }
 

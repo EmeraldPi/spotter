@@ -19,9 +19,15 @@ struct SyncEngineTests {
     @Test func firstStartPersistsStateBeforeAnyTick() async throws {
         let cloud = InMemoryCloud(), clock = ClockBox()
         let a = Self.kvsDevice(cloud, F.devA, clock)
-        await a.start()
+        #expect(!FileManager.default.fileExists(atPath: a.file.path))  // nothing was pre-saved by the fixture
+        await a.start(awaitInitialSync: false)  // gated: no tick can have happened yet
         let loaded = await a.store.load()
-        #expect(loaded.state.device == F.devA)  // stable DeviceID is on disk once started
+        #expect(FileManager.default.fileExists(atPath: a.file.path))
+        #expect(loaded.state.lastStamp == nil)  // the state was saved before any stamp was issued
+        // The device ID the first save wrote is the one a restart reads back.
+        let restarted = a.restarted()
+        await restarted.start(awaitInitialSync: false)
+        #expect(await restarted.store.load().state.device == loaded.state.device)
     }
 
     @Test func everyTickIsPersistedWriteAhead() async throws {
@@ -65,7 +71,7 @@ struct SyncEngineTests {
         await b.start()
         await SyncTestDevice.settle(cloud, [a, b])
         let outcome = await a.deliver(KeyValueSyncChange(reason: .serverChange, keys: SyncKeys.all))
-        #expect(outcome == SyncEngineOutcome())
+        #expect(outcome.isEmpty)
         #expect(outcome.preferences == nil && outcome.sources == nil && outcome.overrides == nil)
         #expect(outcome.sourceEffects.isEmpty && outcome.newConflicts.isEmpty)
     }
@@ -77,7 +83,7 @@ struct SyncEngineTests {
         let writes = a.kvs.writes
         #expect(writes > 0)
         await a.deliver(KeyValueSyncChange(reason: .serverChange, keys: SyncKeys.all))
-        await a.engine.refresh(local: a.local)
+        await a.engine.refresh(local: { a.local })
         await a.edit { _ in }  // an edit that changes nothing
         #expect(a.kvs.writes == writes)
     }
@@ -101,14 +107,14 @@ struct SyncEngineTests {
         let cloud = InMemoryCloud(), clock = ClockBox()
         let a = Self.kvsDevice(cloud, F.devA, clock, local: F.snapshot(favorites: [F.team("nba", "1")]))
         await a.start()
-        _ = try await a.engine.setEnabled(false, local: a.local)
+        _ = try await a.engine.setEnabled(false, local: { a.local })
         #expect(a.engine.availability == .disabled)
         let calls = a.kvs.calls
         clock.advance(10)
         await a.edit { $0.preferences.favoriteTeams.append(F.team("nba", "2")) }
         await a.deliver(KeyValueSyncChange(reason: .serverChange, keys: SyncKeys.all))
         await a.deliver(KeyValueSyncChange(reason: .accountChange, keys: []))
-        await a.engine.refresh(local: a.local)
+        await a.engine.refresh(local: { a.local })
         await a.restarted().start()
         #expect(a.kvs.calls == calls)  // zero reads, writes and synchronizes
         #expect(a.engine.availability == .disabled)
@@ -122,14 +128,14 @@ struct SyncEngineTests {
         cloud.deliverPending()
         await b.start()
         await SyncTestDevice.settle(cloud, [a, b])
-        _ = try await a.engine.setEnabled(false, local: a.local)
+        _ = try await a.engine.setEnabled(false, local: { a.local })
         clock.advance(10)
         await a.edit { $0.preferences.favoriteTeams.append(F.team("nba", "2")) }  // stamped locally
         clock.advance(10)
         await b.edit { $0.preferences.favoriteTeams.append(F.team("nba", "3")) }
         await SyncTestDevice.settle(cloud, [a, b])
         #expect(Set(a.local.preferences.favoriteTeams.map(\.key.teamID)) == ["1", "2"])  // still off: nothing arrived
-        let outcome = try await a.engine.setEnabled(true, local: a.local)
+        let outcome = try await a.engine.setEnabled(true, local: { a.local })
         a.apply(outcome)
         await SyncTestDevice.settle(cloud, [a, b])
         let keys = Set(a.local.preferences.favoriteTeams.map(\.key.teamID))
@@ -160,7 +166,7 @@ struct SyncEngineTests {
         await a.edit { $0.preferences.favoriteTeams.append(F.team("nba", "2")) }
         a.probe.state = .available(fingerprint: SyncTestDevice.fingerprint)
         cloud.deliverPending()
-        let rejoined = await a.engine.refresh(local: a.local)
+        let rejoined = await a.engine.refresh(local: { a.local })
         a.apply(rejoined)
         await SyncTestDevice.settle(cloud, [a, b])
         #expect(Set(a.local.preferences.favoriteTeams.map(\.key.teamID)) == ["1", "2", "9"])
@@ -194,7 +200,7 @@ struct SyncEngineTests {
         #expect(SyncKeys.all.map { a.kvs.peek($0) } == before)
         #expect(a.engine.availability == .problem(.quotaExceeded))
         cloud.quotaExceeded = false
-        await a.engine.refresh(local: a.local)
+        await a.engine.refresh(local: { a.local })
         #expect(a.prefsDoc?.preferences.favoriteTeams.count == 2)
         if case .upToDate = a.engine.availability {} else { Issue.record("expected upToDate, got \(a.engine.availability)") }
     }
@@ -328,7 +334,7 @@ struct SyncEngineTests {
         #expect(state.accountFingerprint == Data(repeating: 9, count: 32))
         #expect(a.engine.isPushHeld)
         // Later reads keep holding the push.
-        await a.engine.refresh(local: a.local)
+        await a.engine.refresh(local: { a.local })
         #expect(a.kvs.writes == writes)
         // The next explicit local edit lifts the hold.
         clock.advance(10)
@@ -386,8 +392,8 @@ struct SyncEngineTests {
     @Test func callsBeforeStartDoNothing() async {
         let cloud = InMemoryCloud(), clock = ClockBox()
         let a = Self.kvsDevice(cloud, F.devA, clock, local: F.snapshot(favorites: [F.team("nba", "1")]))
-        let outcome = await a.engine.localChanged(a.local)
-        #expect(outcome == SyncEngineOutcome())
+        let outcome = await a.engine.localChanged({ a.local })
+        #expect(outcome.isEmpty)
         #expect(a.kvs.calls == 0)
     }
 
