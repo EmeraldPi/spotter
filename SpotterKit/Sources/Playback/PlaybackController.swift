@@ -86,6 +86,10 @@ public final class PlaybackController: Identifiable {
     /// Picture in Picture window is gone (engine released, or its source replaced). The owner decides at once
     /// whether anything may keep running, so no replacement engine can start in a context that forbids it.
     @ObservationIgnored public var onPictureInPictureSourceLost: (@MainActor () -> Void)?
+    /// The engine reported a different external-video state (the picture moved to or back from an AirPlay
+    /// receiver). The owner re-evaluates at once whether anything may keep running, so a receiver lost in the
+    /// background suspends instead of playing to nothing.
+    @ObservationIgnored public var onExternalVideoChanged: (@MainActor () -> Void)?
     /// Consulted before every engine this controller creates. False means a replacement may not be built now
     /// (e.g. the app is backgrounded without Picture in Picture): the controller suspends instead.
     @ObservationIgnored public var replacementGate: (@MainActor () -> Bool)?
@@ -762,7 +766,10 @@ public final class PlaybackController: Identifiable {
             // Capability is not consent: the audio port cannot tell an Apple TV from a HomePod, so the picture moves
             // only on the viewer's own choice (`showVideoOnReceiver`) or confirmed external video.
         case .externalVideo(let active):
-            if isExternalVideoActive != active { isExternalVideoActive = active }
+            if isExternalVideoActive != active {
+                isExternalVideoActive = active
+                onExternalVideoChanged?()
+            }
             // Fence: after a route loss, the next observed `externalVideo(false)` re-arms confirmation. It can come from
             // a nil player binding and does not identify a receiver. A movable report cannot arm it: queued reports
             // carry no receiver identity and a native receiver reports `.none`.

@@ -164,7 +164,10 @@ final class PlaybackCoordinator {
     /// is on screen. Multiview, transfers and reservations always use `isForegroundEligible`.
     private var singleEligible: Bool {
         isForegroundEligible
-            || (backgrounded && interruption == .none && singlePlayer?.isPictureInPictureActive == true)
+            // An AirPlay receiver showing the video keeps the engine alive across lock, like Picture in Picture:
+            // the picture has somewhere to go, so suspending would black out the TV.
+            || (backgrounded && interruption == .none
+                && (singlePlayer?.isPictureInPictureActive == true || singlePlayer?.isExternalVideoActive == true))
     }
 
     /// User-driven Picture in Picture state from the system callbacks. A stale controller ID is ignored.
@@ -336,6 +339,7 @@ final class PlaybackCoordinator {
         problem = nil
         if let old = singlePlayer {
             old.onAvailabilityChange = nil
+            old.onExternalVideoChanged = nil
             old.onPictureInPictureSourceLost = nil
             old.onRemoteCommand = nil
             old.stop()
@@ -357,6 +361,9 @@ final class PlaybackCoordinator {
             self?.audioFailed = false
             self?.syncEngines()
         }
+        // An external-video flip re-evaluates eligibility at once: a receiver gained in the foreground changes
+        // nothing, a receiver lost in the background suspends instead of playing to nothing.
+        controller.onExternalVideoChanged = { [weak self] in self?.syncEngines() }
         controller.audioGate = { [weak self] in self?.audioReady ?? true }
         singlePlayer = controller
         syncEngines()  // Multiview stops first; the pending launch is demand; the engine loads after activation.
@@ -367,6 +374,7 @@ final class PlaybackCoordinator {
     func closeSingle(id: UUID) {
         guard let single = singlePlayer, single.id == id else { return }
         single.onAvailabilityChange = nil
+        single.onExternalVideoChanged = nil
         single.onPictureInPictureSourceLost = nil
         single.onRemoteCommand = nil
         single.stop()
