@@ -108,7 +108,35 @@ Steps (TDD — red first):
 4. Evidence: agent-capture still of the OD4 demo + `ax-audit` bounds check; light/dark + AX sizes
    are owner checks (follows Phase 6 T2 precedent).
 
-## Task 2 — No auto-AirPlay; wait for an explicit user tap
+## Task 2 — No auto-AirPlay — SUPERSEDED (owner correction 2026-12-01)
+
+The owner wants the pre-existing behavior: starting playback while already connected to the Apple TV
+auto-moves video + sound there (no tap). The 11-hour coder run implemented disarmed-start + route-gain
+arming per this section, but it was reverted uncommitted-work-preserving (`revert(airplay)` commit) before
+any merge: **auto-move on a pre-existing route is the desired UX, not a bug.** The real bug is Task 3.
+`receiverConfirmationArmed` starts `true` again; no `.airPlayRouteGained` event exists. The Task-1
+centering work is unaffected.
+
+## Task 3 — Lock keeps an AirPlayed single alive (the actual bug)
+
+Root cause: locking the phone backgrounds the app → `syncEngines()` finds the single ineligible
+(`singleEligible` = foreground, or backgrounded + PiP-active) → `controller.suspend()` →
+`releaseEngine()` tears the engine down → the TV goes dark. Unlock re-arms through the foreground
+restore path, which reads as "auto resume". PiP sessions already survive this; external-video sessions
+did not.
+
+Files: `Spotter/App/Playback/PlaybackCoordinator.swift` (`singleEligible` + an
+`onExternalVideoChanged` owner hook wired/cleared beside the other controller callbacks so a receiver
+lost in the background re-syncs at once), `SpotterKit/Sources/Playback/PlaybackController.swift`
+(the hook declaration + firing it when `.externalVideo` changes the value). Tests (hosted, no
+simulator): `SpotterTests/PlaybackCoordinatorTests.swift` — `backgroundedExternalVideoSingleKeepsItsEngine`
+(red first, observed), `backgroundedLocalSingleStillSuspends` (contrast guard), 
+`externalVideoLostWhileBackgroundedSuspends` (the hook's reason to exist: no stale background engine).
+
+Preserved: local-background suspend, PiP behavior, route-loss withdrawal, foreground semantics,
+`.standard` silence (hook fires, coordinator's single path is what reads it). No new user-facing
+strings; the App Review audio-mode justification (owner check since Task 2, player essentials) now also
+covers video-to-TV across lock — standard for AirPlay video apps, still the owner's call to justify.
 
 Files: modify `SpotterKit/Sources/Playback/PlaybackController.swift`,
 `Spotter/App/Playback/PlaybackRuntime.swift` (`PlaybackRuntimeEvent.swift` for the new case),
