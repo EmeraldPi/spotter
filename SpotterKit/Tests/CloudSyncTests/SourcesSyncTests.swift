@@ -148,11 +148,11 @@ struct SourcesSyncTests {
     }
 
     @Test func newlyProjectableSourceIsOrderedByTheEditNotLeftAtTheTail() {
-        let bad = Self.src("Fixed", server: "http://h/?password=x", kind: .xtream)  // unprojectable before the edit
+        let bad = Self.src("http://h/?name", server: "http://h", kind: .xtream)  // URL-shaped name: unprojectable
         let first = Self.src("First", added: 1), last = Self.src("Last", added: 9)
         let base = Self.doc([first, bad, last], Self.st(1))
         #expect(base.records[bad.id] == nil)
-        let fixed = Self.src("Fixed", id: bad.id, server: "http://h", kind: .xtream)
+        let fixed = Self.src("Fixed", id: bad.id, server: "http://h", kind: .xtream)  // renamed: now projectable
         let after = base.recording(from: [first, bad, last], to: [first, fixed, last], stamp: Self.st(5))
         #expect(Self.names(after) == ["First", "Fixed", "Last"])
         #expect(after.order.stamp == Self.st(5))
@@ -358,7 +358,7 @@ struct SourcesSyncTests {
     }
 
     @Test func recordingSkipsUnprojectableNewSources() {
-        let bad = Self.src("ok", server: "http://host/?password=x", kind: .xtream)
+        let bad = Self.src("https://evil/?x=1", server: "http://host", kind: .xtream)
         let after = Self.doc([], Self.st(1)).recording(from: [], to: [bad], stamp: Self.st(2))
         #expect(after.records.isEmpty)
     }

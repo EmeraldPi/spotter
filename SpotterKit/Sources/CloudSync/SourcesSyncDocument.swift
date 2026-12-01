@@ -53,9 +53,9 @@ public struct SourcesSyncDocument: Codable, Sendable, Equatable {
 
     /// The document after a local edit `from` → `to`: stamps only the fields that changed, tombstones removed
     /// sources, and restamps the order only when the relative order (or membership by addition) changed.
-    /// Unprojectable sources are skipped (an existing record is left untouched, never deleted by absence). They
-    /// stay local-only: the engine (Task 6) diffs the local sources against this document to find them, and
-    /// Task 7 carries their full server URL and username through CloudKit.
+    /// Unprojectable sources (URL-shaped name) are skipped: an existing record is left untouched, never deleted by
+    /// absence. The engine (Task 6) diffs the local sources against this document to find what the wire form
+    /// lost; Task 7 carries the full server URL and username through CloudKit.
     public func recording(from: [Source], to: [Source], stamp: SyncStamp) -> SourcesSyncDocument {
         var doc = self
         let oldByID = Dictionary(from.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -71,8 +71,15 @@ public struct SourcesSyncDocument: Codable, Sendable, Equatable {
             guard let old = oldByID[source.id] else { continue }
             if old.name != source.name { existing.name = projected.name }
             if old.kind != source.kind { existing.kind = projected.kind }
-            if old.xtreamServer != source.xtreamServer { existing.xtreamServer = projected.xtreamServer }
-            if old.xtreamUsername != source.xtreamUsername { existing.xtreamUsername = projected.xtreamUsername }
+            // A local edit that leaves the WIRE form unchanged (a path-only server edit, one email username for
+            // another) restamps nothing.
+            if old.xtreamServer != source.xtreamServer, projected.xtreamServer.value != existing.xtreamServer.value {
+                existing.xtreamServer = projected.xtreamServer
+            }
+            if old.xtreamUsername != source.xtreamUsername,
+               projected.xtreamUsername.value != existing.xtreamUsername.value {
+                existing.xtreamUsername = projected.xtreamUsername
+            }
             if old.hasGuideOverride != source.hasGuideOverride {
                 existing.hasGuideOverride = projected.hasGuideOverride
             }
