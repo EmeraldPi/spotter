@@ -19,6 +19,7 @@ public final class InMemoryKeyValueSyncStore: KeyValueSyncStoring {
     public let changes: AsyncStream<KeyValueSyncChange>
     /// How many times `synchronize()` was called.
     public private(set) var synchronizeCount = 0
+    public private(set) var rejectedKeys: Set<String> = []
 
     private let continuation: AsyncStream<KeyValueSyncChange>.Continuation
     private weak var cloud: InMemoryCloud?
@@ -34,6 +35,10 @@ public final class InMemoryKeyValueSyncStore: KeyValueSyncStoring {
     public func data(forKey key: String) -> Data? { local[key] }
 
     public func set(_ data: Data?, forKey key: String) {
+        guard SyncKeys.isAllowed(key) else {
+            rejectedKeys.insert(key)
+            return
+        }
         guard let cloud else { return }
         if data != nil, cloud.quotaExceeded {
             pending.quota.insert(key)
@@ -84,6 +89,8 @@ public final class InMemoryKeyValueSyncStore: KeyValueSyncStoring {
         pending.account = previousServerKeys.union(local.keys)
         pending.initial = []
         pending.server = []
+        // A quota failure belongs to the old account's store; it must not surface on the new one.
+        pending.quota = []
         local = [:]
     }
 

@@ -9,6 +9,7 @@ import Foundation
 @MainActor
 public final class UbiquitousKeyValueStore: KeyValueSyncStoring {
     public let changes: AsyncStream<KeyValueSyncChange>
+    public private(set) var rejectedKeys: Set<String> = []
 
     private let store: NSUbiquitousKeyValueStore
     private let continuation: AsyncStream<KeyValueSyncChange>.Continuation
@@ -27,7 +28,8 @@ public final class UbiquitousKeyValueStore: KeyValueSyncStoring {
             let info = notification.userInfo
             let code = (info?[NSUbiquitousKeyValueStoreChangeReasonKey] as? NSNumber)?.intValue
             let keys = info?[NSUbiquitousKeyValueStoreChangedKeysKey] as? [String] ?? []
-            guard let code, let change = KeyValueSyncChange(reasonCode: code, keys: keys) else { return }
+            // Keys outside the allowlist are never reported onward.
+            guard let code, let change = KeyValueSyncChange(reasonCode: code, keys: keys)?.allowlisted() else { return }
             continuation.yield(change)
         }
     }
@@ -37,9 +39,19 @@ public final class UbiquitousKeyValueStore: KeyValueSyncStoring {
         continuation.finish()
     }
 
-    public func data(forKey key: String) -> Data? { store.data(forKey: key) }
+    public func data(forKey key: String) -> Data? {
+        guard SyncKeys.isAllowed(key) else {
+            rejectedKeys.insert(key)
+            return nil
+        }
+        return store.data(forKey: key)
+    }
 
     public func set(_ data: Data?, forKey key: String) {
+        guard SyncKeys.isAllowed(key) else {
+            rejectedKeys.insert(key)
+            return
+        }
         if let data { store.set(data, forKey: key) } else { store.removeObject(forKey: key) }
     }
 

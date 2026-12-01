@@ -21,6 +21,14 @@ public struct KeyValueSyncChange: Sendable, Equatable {
         self.keys = keys
     }
 
+    /// Keeps only allowlisted keys. A change left with no keys is dropped, except an account change, which
+    /// matters even with no keys.
+    public func allowlisted() -> KeyValueSyncChange? {
+        let kept = keys.filter(SyncKeys.isAllowed)
+        if kept.isEmpty, reason != .accountChange { return nil }
+        return KeyValueSyncChange(reason: reason, keys: kept)
+    }
+
     /// Maps the system's change-reason codes (`NSUbiquitousKeyValueStore*Change`: 0 server, 1 initial sync,
     /// 2 quota violation, 3 account). Any other code is unknown and yields `nil`, never a guess.
     public init?(reasonCode: Int, keys: [String]) {

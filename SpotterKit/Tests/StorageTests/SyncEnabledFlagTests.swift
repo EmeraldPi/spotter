@@ -16,6 +16,14 @@ import Testing
         #expect(try await flag.read() == true)
     }
 
+    @Test func writeIfMissingNeverOverwritesAnExplicitValue() async throws {
+        let flag = SyncEnabledFlag(store: InMemorySecretStore())
+        #expect(try await flag.writeIfMissing(false) == false)
+        try await flag.write(true)
+        #expect(try await flag.writeIfMissing(false) == true)
+        #expect(try await flag.read() == true)
+    }
+
     @Test func aDamagedValueIsUnreadableNotOn() async throws {
         let store = InMemorySecretStore()
         try await store.setData(Data("maybe".utf8), for: SyncEnabledFlag.account)

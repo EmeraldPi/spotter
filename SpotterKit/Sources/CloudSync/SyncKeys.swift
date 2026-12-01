@@ -7,4 +7,7 @@ public enum SyncKeys {
     public static let overrides = "spotter.v1.overrides"
 
     public static let all = [preferences, sources, overrides]
+
+    /// The key-value store only ever sees these keys. Adapters reject every other key.
+    public static func isAllowed(_ key: String) -> Bool { all.contains(key) }
 }

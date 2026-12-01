@@ -233,6 +233,45 @@ struct SyncLocalStateTests {
         #expect(await store.load().consent == .disabled)
     }
 
+    // MARK: Consent-safe saves
+
+    @Test func aStaleSaveAfterANewerOffNeverFlipsConsentBack() async throws {
+        let flag = InMemorySyncEnabledFlag()
+        let (store, file) = Self.makeStore(flag: flag)
+        let stale = await store.load().state  // ON
+        _ = try await store.setEnabled(false, in: stale)
+        var bookkeeping = stale
+        bookkeeping.keychainMigrated = true
+        try await store.save(bookkeeping)
+        #expect(try Self.rawJSON(file)["isEnabled"] as? Bool == false)  // before any load can heal it
+        let loaded = await store.load()
+        #expect(loaded.consent == .disabled)
+        #expect(loaded.state.keychainMigrated)  // bookkeeping still saved
+        #expect(try Self.rawJSON(file)["isEnabled"] as? Bool == false)
+    }
+
+    @Test func aStaleSaveAfterANewerOnNeverFlipsConsentBack() async throws {
+        let flag = InMemorySyncEnabledFlag(value: false)
+        let (store, file) = Self.makeStore(flag: flag)
+        let stale = await store.load().state  // OFF
+        _ = try await store.setEnabled(true, in: stale)
+        try await store.save(stale)
+        #expect(try Self.rawJSON(file)["isEnabled"] as? Bool == true)  // before any load can heal it
+        #expect(await store.load().consent == .enabled)
+        #expect(try Self.rawJSON(file)["isEnabled"] as? Bool == true)
+    }
+
+    @Test func aMissingFlagRepairLosesToAnExplicitWriteThatLandsFirst() async throws {
+        let inner = InMemorySyncEnabledFlag(value: nil)
+        let (store, file) = Self.makeStore(
+            flag: RacingFlag(inner: inner, afterFirstRead: { try? await inner.write(true) }))
+        try Self.write(#"{"isEnabled":false}"#, to: file)  // explicit OFF mirror, flag missing
+        let loaded = await store.load()
+        #expect(loaded.consent == .enabled)
+        #expect(await inner.value == true)  // the repair did not overwrite the newer ON
+        #expect(try Self.rawJSON(file)["isEnabled"] as? Bool == true)
+    }
+
     // MARK: Wire safety
 
     @Test func encodedStateHasOnlyTheAllowlistedTopLevelKeys() async throws {
@@ -249,7 +288,90 @@ struct SyncLocalStateTests {
             #expect(!text.contains(forbidden), "sync.json must not mention \(forbidden)")
         }
     }
+
+    // MARK: Credential canary
+
+    @Test func credentialCanariesNeverReachTheEncodedStateOrAnyDecodedPayload() async throws {
+        let device = DeviceID.new()
+        let stamp = SyncStamp(millis: 1_700_000_000_000, counter: 0, device: device)
+        let canaries = ["CANARYPASS", "CANARYTOKEN", "CANARYFRAG", "canary@mail.example", "canaryuser", "/panel", "get.php"]
+        let xtream = Source(
+            id: SourceID.new(), name: "Panel", kind: .xtream,
+            xtreamServer: URL(string: "http://canaryuser:CANARYPASS@host.example:8080/panel/get.php?password=CANARYPASS&token=CANARYTOKEN#CANARYFRAG"),
+            xtreamUsername: "canary@mail.example", hasGuideOverride: true, addedAt: Date(timeIntervalSince1970: 1_700_000_000))
+        let urlNamed = Source(
+            id: SourceID.new(), name: "http://canaryuser:CANARYPASS@evil.example/x?token=CANARYTOKEN", kind: .m3u,
+            addedAt: Date(timeIntervalSince1970: 1_700_000_001))
+        let document = SourcesSyncDocument.seeded(from: [xtream, urlNamed], stamp: stamp)
+        let bytes = try SyncCoding.encode(SyncEnvelope(writer: device, body: document))
+
+        var state = SyncLocalState(device: device)
+        state.documents = [SyncKeys.sources: bytes]
+        state.bases = [SyncKeys.sources: bytes]
+        state.conflicts = [
+            SyncConflict(
+                sourceID: xtream.id, field: .xtreamServer, kept: SyncConflict.displayServer(xtream.xtreamServer),
+                other: SyncConflict.displayServer(URL(string: "http://canaryuser:CANARYPASS@other.example/panel?token=CANARYTOKEN")),
+                detectedAt: Date(timeIntervalSince1970: 1_700_000_002)),
+            SyncConflict(
+                sourceID: xtream.id, field: .xtreamUsername, kept: SyncConflict.displayText("canary@mail.example"),
+                other: SyncConflict.displayText(urlNamed.name), detectedAt: Date(timeIntervalSince1970: 1_700_000_003)),
+        ]
+        let (store, file) = Self.makeStore()
+        try await store.save(state)
+
+        // The persisted file as text, and every Base64-decoded document and base body.
+        var payloads = [String(decoding: try Data(contentsOf: file), as: UTF8.self)]
+        let root = try Self.rawJSON(file)
+        for field in ["documents", "bases"] {
+            let map = try #require(root[field] as? [String: String])
+            for value in map.values {
+                payloads.append(String(decoding: try #require(Data(base64Encoded: value)), as: UTF8.self))
+            }
+        }
+        // The decoded document, re-encoded through the normal serializer.
+        guard case .readable(let envelope) = SyncEnvelope<SourcesSyncDocument>.read(bytes) else {
+            Issue.record("document did not decode")
+            return
+        }
+        payloads.append(String(decoding: try SyncCoding.encode(envelope), as: UTF8.self))
+
+        #expect(payloads.count == 4)
+        for payload in payloads {
+            for canary in canaries {
+                #expect(!payload.contains(canary), "payload leaked \(canary)")
+            }
+        }
+        // Positive control: the allowed origin and the flag-only guide override do travel.
+        #expect(payloads[1].contains("host.example"))
+        #expect(payloads[1].contains("8080"))
+    }
 }
+
+/// Reads through to `inner`, running `afterFirstRead` once right after the first read (a concurrent writer).
+actor RacingFlag: SyncEnabledFlagStoring {
+    private let inner: InMemorySyncEnabledFlag
+    private let afterFirstRead: @Sendable () async -> Void
+    private var raced = false
+
+    init(inner: InMemorySyncEnabledFlag, afterFirstRead: @escaping @Sendable () async -> Void) {
+        self.inner = inner
+        self.afterFirstRead = afterFirstRead
+    }
+
+    func read() async throws -> Bool? {
+        let value = try await inner.read()
+        if !raced {
+            raced = true
+            await afterFirstRead()
+        }
+        return value
+    }
+
+    func write(_ enabled: Bool) async throws { try await inner.write(enabled) }
+    func writeIfMissing(_ enabled: Bool) async throws -> Bool { try await inner.writeIfMissing(enabled) }
+}
+
 
 /// Records what the `sync.json` mirror said at the moment the flag was written.
 actor FileProbingFlag: SyncEnabledFlagStoring {
@@ -260,6 +382,12 @@ actor FileProbingFlag: SyncEnabledFlagStoring {
     init(file: URL) { self.file = file }
 
     func read() async throws -> Bool? { value }
+
+    func writeIfMissing(_ enabled: Bool) async throws -> Bool {
+        if let value { return value }
+        try await write(enabled)
+        return enabled
+    }
 
     func write(_ enabled: Bool) async throws {
         let json = (try? Data(contentsOf: file)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }

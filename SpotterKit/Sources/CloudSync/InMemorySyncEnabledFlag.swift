@@ -23,6 +23,13 @@ public actor InMemorySyncEnabledFlag: SyncEnabledFlagStoring {
         return value
     }
 
+    public func writeIfMissing(_ enabled: Bool) async throws -> Bool {
+        if writeFails { throw Failure.unwritable }
+        if let value { return value }
+        value = enabled
+        return enabled
+    }
+
     public func write(_ enabled: Bool) async throws {
         if writeFails { throw Failure.unwritable }
         value = enabled

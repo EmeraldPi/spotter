@@ -25,6 +25,16 @@ public struct SyncEnabledFlag: Sendable {
         }
     }
 
+    /// Atomic per store (`storeIfAbsent`): an explicit write that lands first is never overwritten.
+    public func writeIfMissing(_ enabled: Bool) async throws -> Bool {
+        let stored = try await store.storeIfAbsent(Data((enabled ? "1" : "0").utf8), for: Self.account)
+        switch String(decoding: stored, as: UTF8.self) {
+        case "1": return true
+        case "0": return false
+        default: throw SyncEnabledFlagError.damaged
+        }
+    }
+
     public func write(_ enabled: Bool) async throws {
         try await store.setData(Data((enabled ? "1" : "0").utf8), for: Self.account)
     }
