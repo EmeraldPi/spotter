@@ -220,7 +220,7 @@ struct SyncEngineTwoDeviceTests {
         let row = try #require(h.engine.conflicts.first)
         let writes = h.kvs.writes
         let keep = await h.engine.resolve(row, useOther: false, local: { h.local })
-        #expect(keep.isEmpty)
+        #expect(keep?.isEmpty == true)
         #expect(h.engine.conflicts.isEmpty)
         #expect(h.kvs.writes == writes)
         // dismiss on an already-gone row is harmless; on a live row it drops it.

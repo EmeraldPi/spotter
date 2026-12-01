@@ -180,6 +180,9 @@ struct SyncEngineFixRoundTests {
         a.engine.beforePushForTesting = nil
         await a.engine.refresh(local: { a.local })
         #expect(a.kvs.writes == writes)
+        #expect(a.engine.isAwaitingInitialSync)  // the new account has not been read yet
+        await a.deliver(KeyValueSyncChange(reason: .initialSync, keys: []))
+        #expect(a.kvs.writes == writes)  // still pull-only
         clock.advance(10)
         await a.edit { $0.preferences.favoriteTeams.append(F.team("nba", "3")) }
         #expect(a.kvs.writes > writes)
@@ -199,6 +202,8 @@ struct SyncEngineFixRoundTests {
         a.apply(outcome)
         #expect(a.engine.isPushHeld)
         #expect(a.kvs.writes == writes)  // pull-only after re-enable
+        await a.deliver(KeyValueSyncChange(reason: .initialSync, keys: []))
+        #expect(a.kvs.writes == writes)
         clock.advance(10)
         await a.edit { $0.preferences.favoriteTeams.append(F.team("nba", "3")) }
         #expect(a.kvs.writes > writes)  // the next explicit edit lifts it
@@ -250,17 +255,21 @@ struct SyncEngineFixRoundTests {
         clock.advance(5)
         await b.edit { $0.sources.append(added) }
         cloud.deliverPending()
-        var providerRuns: [Bool] = []  // whether the pulled source was already applied when the provider ran
+        var log: [String] = []
+        a.engine.gateReleasedForTesting = { log.append("released") }
         let pull = Task { await a.drain() }
-        let queued = Task { () -> SyncEngineOutcome in
-            await a.engine.localChanged({
-                providerRuns.append(a.local.sources.contains { $0.id == added.id })
+        let queued = Task { () -> SyncEngineOutcome? in
+            log.append("second call made")  // runs while the pull still holds the gate (it is suspended in I/O)
+            return await a.engine.localChanged({
+                log.append(a.local.sources.contains { $0.id == added.id } ? "provider sees pulled source" : "provider stale")
                 return a.local
             })
         }
         _ = await pull.value
-        let outcome = await queued.value
-        #expect(providerRuns == [true])  // evaluated after the pull's outcome was applied, not before it
+        let outcome = try #require(await queued.value)
+        a.engine.gateReleasedForTesting = nil
+        // The second call was made first, WAITED for the pull to release the gate, and only then read the snapshot.
+        #expect(Array(log.prefix(3)) == ["second call made", "released", "provider sees pulled source"])
         #expect(outcome.sourceEffects.deleted.isEmpty)
         let doc = try #require(a.sourcesDoc)
         #expect(Set(doc.sources.map(\.id)) == [s1.id, added.id])

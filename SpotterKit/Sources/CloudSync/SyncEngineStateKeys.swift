@@ -7,5 +7,7 @@ enum SyncEngineStateKeys {
     static let pushHold = "engine.pushHold"
     /// Present when the account changed while sync was off; installs the push hold at re-enable.
     static let pendingSwitch = "engine.pendingSwitch"
+    /// Deletions made before the first join, so that join honors them.
+    static let pendingDeletes = "engine.pendingDeletes"
     static func conflictOther(_ conflictID: String) -> String { "engine.conflictOther.\(conflictID)" }
 }

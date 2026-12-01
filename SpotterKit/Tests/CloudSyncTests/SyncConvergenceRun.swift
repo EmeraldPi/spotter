@@ -120,7 +120,12 @@ struct SyncConvergenceRun {
                 Set(d.local.overrides.exclusions) == Set(devices[0].local.overrides.exclusions),
                 "seed \(seed): exclusions diverged")
         }
-        // Every replica holds the very same bytes under every key (not merely a key): the cloud copy converged.
+        // Every replica holds the very same value under every key: identical bytes AND identical decoded documents.
+        for d in devices.dropFirst() {
+            #expect(d.prefsDoc != nil && d.prefsDoc == devices[0].prefsDoc, "seed \(seed): preferences document diverged")
+            #expect(d.sourcesDoc != nil && d.sourcesDoc == devices[0].sourcesDoc, "seed \(seed): sources document diverged")
+            #expect(d.overridesDoc != nil && d.overridesDoc == devices[0].overridesDoc, "seed \(seed): overrides document diverged")
+        }
         for key in SyncKeys.all {
             let first = try #require(devices[0].kvs.peek(key), "seed \(seed): cloud empty for \(key)")
             for d in devices.dropFirst() {

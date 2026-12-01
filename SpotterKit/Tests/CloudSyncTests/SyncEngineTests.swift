@@ -327,6 +327,7 @@ struct SyncEngineTests {
         a.probe.state = .available(fingerprint: Data(repeating: 9, count: 32))
         let writes = a.kvs.writes
         await SyncTestDevice.settle(cloud, [a, other])
+        await a.deliver(KeyValueSyncChange(reason: .initialSync, keys: SyncKeys.all))  // the new account's first sync
         #expect(a.kvs.writes == writes)  // nothing pushed after the switch
         #expect(SyncKeys.all.map { other.kvs.peek($0) } == serverBytes)  // the new account's bytes are untouched
         #expect(Set(a.local.sources.map(\.name)) == ["Mine", "Theirs"])  // pull merged the cloud in
@@ -369,6 +370,7 @@ struct SyncEngineTests {
         clock.advance(5)
         await a.edit { $0.preferences.favoriteTeams.append(F.team("nba", "2")) }
         #expect(a.kvs.writes == writes)  // detected at this edit: pull-only
+        await a.deliver(KeyValueSyncChange(reason: .initialSync, keys: []))
         clock.advance(5)
         await a.edit { $0.preferences.favoriteTeams.append(F.team("nba", "3")) }
         #expect(a.kvs.writes > writes)
@@ -393,7 +395,7 @@ struct SyncEngineTests {
         let cloud = InMemoryCloud(), clock = ClockBox()
         let a = Self.kvsDevice(cloud, F.devA, clock, local: F.snapshot(favorites: [F.team("nba", "1")]))
         let outcome = await a.engine.localChanged({ a.local })
-        #expect(outcome.isEmpty)
+        #expect(outcome?.isEmpty == true)
         #expect(a.kvs.calls == 0)
     }
 

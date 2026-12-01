@@ -111,7 +111,7 @@ final class SyncTestDevice {
             // Only the seeded convergence run does this, to make UUID tie-breaks reproducible.
             try? await store.save(SyncLocalState(device: id))
         }
-        var outcome = await engine.start(local: { [unowned self] in self.local })
+        var outcome = await engine.start(local: { [unowned self] in self.local }) ?? SyncEngineOutcome()
         apply(outcome)
         if awaitInitialSync, engine.isAwaitingInitialSync {
             outcome = await deliver(KeyValueSyncChange(reason: .initialSync, keys: []))
@@ -121,14 +121,14 @@ final class SyncTestDevice {
 
     @discardableResult func edit(_ mutate: (inout SyncSnapshot) -> Void) async -> SyncEngineOutcome {
         mutate(&local)
-        let outcome = await engine.localChanged({ [unowned self] in self.local })
+        let outcome = await engine.localChanged({ [unowned self] in self.local }) ?? SyncEngineOutcome()
         local.deletedSources = []
         apply(outcome)
         return outcome
     }
 
     @discardableResult func deliver(_ change: KeyValueSyncChange) async -> SyncEngineOutcome {
-        let outcome = await engine.remoteChanged(change, local: { [unowned self] in self.local })
+        let outcome = await engine.remoteChanged(change, local: { [unowned self] in self.local }) ?? SyncEngineOutcome()
         apply(outcome)
         return outcome
     }
@@ -140,7 +140,8 @@ final class SyncTestDevice {
         return changes.count
     }
 
-    func apply(_ outcome: SyncEngineOutcome) {
+    func apply(_ outcome: SyncEngineOutcome?) {
+        guard let outcome else { return }
         lastOutcome = outcome
         if let preferences = outcome.preferences { local.preferences = preferences }
         if let sources = outcome.sources { local.sources = sources }
