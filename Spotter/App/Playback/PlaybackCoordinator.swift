@@ -200,6 +200,8 @@ final class PlaybackCoordinator {
             pauseAllIntent()
         case .airPlayReceiverChanged:
             singlePlayer?.receiverRouteLost()
+        case .airPlayRouteGained:
+            singlePlayer?.receiverRouteGained()
         }
         syncEngines()
     }

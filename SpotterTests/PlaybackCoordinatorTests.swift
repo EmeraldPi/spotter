@@ -321,6 +321,35 @@ import Testing
         #expect(engine.receiverVideoCalls == [true, false, true])
     }
 
+    @Test func routeGainArmsConfirmationOnTheSinglePlayer() async throws {
+        let env = PlaybackEnv(singlePolicy: .pictureInPicture)
+        env.ready()
+        await env.coordinator.play(F.request("s1"))
+        await settle()
+        env.coordinator.start()
+        let engine = try #require(env.hub.engines.last)
+        // A gain alone moves nothing: no intent is set and no engine is told.
+        env.runtime.send(.airPlayRouteGained)
+        engine.emit(.airPlay(PlaybackAirPlayState(pictureStaysLocal: true, pictureCanMoveToReceiver: true)))
+        #expect(engine.receiverVideoCalls.isEmpty)
+        // The next confirmation counts as consent.
+        engine.emit(.externalVideo(true))
+        #expect(engine.receiverVideoCalls == [true])
+    }
+
+    @Test func routeGainNeverMovesUnderTheStandardPolicy() async throws {
+        let env = PlaybackEnv()
+        env.ready()
+        await env.coordinator.play(F.request("s1"))
+        await settle()
+        env.coordinator.start()
+        let engine = try #require(env.hub.engines.last)
+        env.runtime.send(.airPlayRouteGained)
+        engine.emit(.airPlay(PlaybackAirPlayState(pictureStaysLocal: true, pictureCanMoveToReceiver: true)))
+        engine.emit(.externalVideo(true))
+        #expect(engine.receiverVideoCalls.isEmpty)
+    }
+
     @Test func demandIsNeverRaisedForIdleOrOffscreenMultiviewAndFinalZeroClearsOnce() async {
         let env = PlaybackEnv()
         env.ready()
