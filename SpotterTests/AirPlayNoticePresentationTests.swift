@@ -50,4 +50,25 @@ import Testing
             #expect(text.contains("AirPlay"))
         }
     }
+
+    @Test func onReceiverCopyIsReceiverNeutral() {
+        let notice = AirPlayNoticePresentation.make(.none, externalVideoActive: true)
+        let text = (notice?.message ?? "") + (notice?.actionTitle ?? "")
+        #expect(!text.contains("TV"))
+        #expect(text.contains("AirPlay"))
+    }
+
+    @Test func receiverShowingVideoNamesAirPlay() {
+        let notice = AirPlayNoticePresentation.make(.none, externalVideoActive: true)
+        #expect(notice?.message == "This video is playing on AirPlay.")
+        #expect(notice?.actionTitle == nil)
+        #expect(notice?.hint == nil)
+    }
+
+    @Test func externalVideoWinsOverMovableFlags() {
+        let movable = PlaybackAirPlayState(pictureStaysLocal: true, pictureCanMoveToReceiver: true)
+        let notice = AirPlayNoticePresentation.make(movable, externalVideoActive: true)
+        #expect(notice?.message == "This video is playing on AirPlay.")
+        #expect(notice?.actionTitle == nil)
+    }
 }
