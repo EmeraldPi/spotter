@@ -55,7 +55,13 @@ public actor SyncLocalStateStore {
         await acquire()
         defer { release() }
         var toSave = state
-        if let persisted = try? await file.load() { toSave.isEnabled = persisted.isEnabled }
+        // Consent is resolved at WRITE time, never trusted from the caller's snapshot: the current flag if
+        // readable, else the current mirror if readable, else the snapshot (default ON when it is fresh).
+        if let flagValue = try? await flag.read() {
+            toSave.isEnabled = flagValue
+        } else if let persisted = try? await file.load() {
+            toSave.isEnabled = persisted.isEnabled
+        }
         try await file.save(toSave)
     }
 

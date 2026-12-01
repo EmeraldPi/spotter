@@ -32,7 +32,13 @@ public final class InMemoryKeyValueSyncStore: KeyValueSyncStoring {
         (changes, continuation) = AsyncStream.makeStream(of: KeyValueSyncChange.self)
     }
 
-    public func data(forKey key: String) -> Data? { local[key] }
+    public func data(forKey key: String) -> Data? {
+        guard SyncKeys.isAllowed(key) else {
+            rejectedKeys.insert(key)
+            return nil
+        }
+        return local[key]
+    }
 
     public func set(_ data: Data?, forKey key: String) {
         guard SyncKeys.isAllowed(key) else {

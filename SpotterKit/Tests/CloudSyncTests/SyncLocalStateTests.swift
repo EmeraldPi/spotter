@@ -182,9 +182,7 @@ struct SyncLocalStateTests {
     @Test func unreadableFlagDoesNotCorrectTheMirror() async throws {
         let flag = InMemorySyncEnabledFlag(value: true)
         let (store, file) = Self.makeStore(flag: flag)
-        var state = Self.populated()
-        state.isEnabled = false
-        try await store.save(state)
+        try Self.write(#"{"isEnabled":false}"#, to: file)  // a disagreeing mirror (save can no longer create one)
         await flag.setReadFails(true)
         let loaded = await store.load()
         #expect(loaded.consent == .held)
@@ -259,6 +257,42 @@ struct SyncLocalStateTests {
         #expect(try Self.rawJSON(file)["isEnabled"] as? Bool == true)  // before any load can heal it
         #expect(await store.load().consent == .enabled)
         #expect(try Self.rawJSON(file)["isEnabled"] as? Bool == true)
+    }
+
+    @Test func aStaleOnSnapshotAfterAnOffToggleAndMirrorPurgeKeepsOff() async throws {
+        let flag = InMemorySyncEnabledFlag()
+        let (store, file) = Self.makeStore(flag: flag)
+        let stale = await store.load().state  // ON snapshot
+        _ = try await store.setEnabled(false, in: stale)
+        try FileManager.default.removeItem(at: file)  // tvOS Caches purge
+        var bookkeeping = stale
+        bookkeeping.keychainMigrated = true
+        try await store.save(bookkeeping)
+        #expect(try Self.rawJSON(file)["isEnabled"] as? Bool == false)
+        #expect(await flag.value == false)
+        #expect(await store.load().consent == .disabled)
+    }
+
+    @Test func aStaleOffSnapshotAfterAnOnToggleAndMirrorPurgeDoesNotDowngrade() async throws {
+        let flag = InMemorySyncEnabledFlag(value: false)
+        let (store, file) = Self.makeStore(flag: flag)
+        let stale = await store.load().state  // OFF snapshot
+        _ = try await store.setEnabled(true, in: stale)
+        try FileManager.default.removeItem(at: file)
+        try await store.save(stale)
+        #expect(try Self.rawJSON(file)["isEnabled"] as? Bool == true)
+        #expect(await flag.value == true)
+    }
+
+    @Test func withAnUnreadableFlagSaveKeepsTheReadableMirror() async throws {
+        let flag = InMemorySyncEnabledFlag(value: false)
+        let (store, file) = Self.makeStore(flag: flag)
+        let state = await store.load().state  // mirror OFF
+        await flag.setReadFails(true)
+        var stale = state
+        stale.isEnabled = true  // caller snapshot says ON
+        try await store.save(stale)
+        #expect(try Self.rawJSON(file)["isEnabled"] as? Bool == false)
     }
 
     @Test func aMissingFlagRepairLosesToAnExplicitWriteThatLandsFirst() async throws {

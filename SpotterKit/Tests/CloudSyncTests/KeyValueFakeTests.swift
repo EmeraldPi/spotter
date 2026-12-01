@@ -183,6 +183,13 @@ struct KeyValueFakeTests {
         #expect(Self.drain(a).isEmpty)
     }
 
+    @Test func readingADisallowedKeyIsRecorded() {
+        let cloud = InMemoryCloud()
+        let a = cloud.device()
+        #expect(a.data(forKey: "source.password") == nil)
+        #expect(a.rejectedKeys == ["source.password"])
+    }
+
     @Test func keysOutsideTheAllowlistAreIgnoredAndReported() {
         let cloud = InMemoryCloud()
         let a = cloud.device()
@@ -193,6 +200,7 @@ struct KeyValueFakeTests {
         #expect(b.data(forKey: "source.password") == nil)
         #expect(Self.drain(b).isEmpty)
         #expect(a.rejectedKeys == ["source.password"])
+        #expect(b.rejectedKeys == ["source.password"])  // reads are recorded too
         a.set(Data("ok".utf8), forKey: SyncKeys.overrides)
         #expect(a.data(forKey: SyncKeys.overrides) == Data("ok".utf8))
     }
@@ -205,5 +213,11 @@ struct KeyValueFakeTests {
                 == KeyValueSyncChange(reason: .accountChange, keys: []))
         #expect(SyncKeys.all.allSatisfy(SyncKeys.isAllowed))
         #expect(!SyncKeys.isAllowed("spotter.v1.other"))
+        // Quota notifications are store-wide: they survive with no keys and with foreign keys.
+        #expect(KeyValueSyncChange(reason: .quotaViolation, keys: []).allowlisted()
+                == KeyValueSyncChange(reason: .quotaViolation, keys: []))
+        #expect(KeyValueSyncChange(reason: .quotaViolation, keys: ["evil"]).allowlisted()
+                == KeyValueSyncChange(reason: .quotaViolation, keys: ["evil"]))
+        #expect(KeyValueSyncChange(reasonCode: 2, keys: [])?.allowlisted()?.reason == .quotaViolation)
     }
 }
