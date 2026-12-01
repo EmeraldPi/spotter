@@ -12,13 +12,14 @@ extension OverridesSyncDocument {
 }
 
 public enum OverridesSyncMerge {
-    /// The merge a device applies on a remote change: join, then drop exclusions older than the 7-day window
-    /// (`now - 7d`, cutoff exclusive). Pruning the MERGED result keeps each exclusion's earliest `createdAt`, so
-    /// an exclusion one replica already pruned cannot return with a later date from another.
+    /// The merge a device applies on a remote change: prune BOTH inputs at `now - 7d` (cutoff exclusive), then
+    /// join. Expired entries never enter the merge domain, so the earliest LIVE date wins and replaying or
+    /// regrouping the same inputs at the same `now` gives the same result (pruning after the join would let an
+    /// expired earliest date erase a live later one, order-dependently).
     public static func merge(local: OverridesSyncDocument, remote: OverridesSyncDocument, now: Date)
         -> OverridesSyncDocument
     {
-        local.merged(with: remote)
-            .pruningExclusions(before: now.addingTimeInterval(-OverridesSyncDocument.exclusionRetention))
+        let cutoff = now.addingTimeInterval(-OverridesSyncDocument.exclusionRetention)
+        return local.pruningExclusions(before: cutoff).merged(with: remote.pruningExclusions(before: cutoff))
     }
 }

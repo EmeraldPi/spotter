@@ -129,24 +129,17 @@ struct OverridesSyncTests {
         #expect(Set(doc.pruningExclusions(before: cutoff).exclusions.keys.map(\.gameID)) == ids)
     }
 
-    @Test func mergeThenPruneUsesTheEarliestCreatedAtOnBothSides() {
+    @Test func mergeKeepsALiveExclusionAnExpiredReplicaDoesNotHold() {
         let c = Self.ch(Self.s1, "1")
-        // One replica already pruned "g"; the other holds a slightly later createdAt for the same exclusion.
         let pruned = OverridesSyncDocument.seeded(from: Self.overrides(), stamp: Self.st(1, 0, Self.a))
         let holder = OverridesSyncDocument.seeded(
             from: Self.overrides(exclusions: [("g", c, 150)]), stamp: Self.st(1, 0, Self.b))
-        let other = OverridesSyncDocument.seeded(
+        let now = Self.date(100 + 7 * 86400)  // cutoff 100
+        #expect(OverridesSyncMerge.merge(local: pruned, remote: holder, now: now).exclusions.count == 1)
+        // An expired-only holder contributes nothing.
+        let expired = OverridesSyncDocument.seeded(
             from: Self.overrides(exclusions: [("g", c, 90)]), stamp: Self.st(1, 0, Self.a))
-        let now = Self.date(100 + 7 * 86400)
-        // 150 is within 7 days of `now`; 90 is older than the cutoff, and the earliest wins on both merge orders.
-        let kept = OverridesSyncMerge.merge(local: pruned, remote: holder, now: now)
-        #expect(kept.exclusions.count == 1)
-        for merged in [
-            OverridesSyncMerge.merge(local: holder, remote: other, now: now),
-            OverridesSyncMerge.merge(local: other, remote: holder, now: now),
-        ] {
-            #expect(merged.exclusions.isEmpty)
-        }
+        #expect(OverridesSyncMerge.merge(local: expired, remote: pruned, now: now).exclusions.isEmpty)
     }
 
     @Test func exclusionRetentionIsSevenDays() {
@@ -436,15 +429,97 @@ struct OverridesSyncTests {
         }
     }
 
-    @Test func pruningBeforeMergeDoesNotBreakConvergenceOfTheMergedState() {
+    @Test func mergeAtAFixedNowIsCommutativeAndEarliestLiveDateWins() {
+        let c = Self.ch(Self.s1, "1")
+        let x = OverridesSyncDocument.seeded(from: Self.overrides(exclusions: [("g", c, 90)]), stamp: Self.st(1))
+        let y = OverridesSyncDocument.seeded(from: Self.overrides(exclusions: [("g", c, 150)]), stamp: Self.st(1, 0, Self.b))
+        let now = Self.date(100 + 7 * 86400)  // cutoff 100
+        let one = OverridesSyncMerge.merge(local: x, remote: y, now: now)
+        let two = OverridesSyncMerge.merge(local: y, remote: x, now: now)
+        #expect(one == two)
+        #expect(Self.projected(one).exclusions.map(\.createdAt) == [Self.date(150)])  // 90 expired, 150 live
+    }
+
+    @Test func replayingAnInputDoesNotChangeTheMergedResult() {
         let c = Self.ch(Self.s1, "1")
         let x = OverridesSyncDocument.seeded(from: Self.overrides(exclusions: [("g", c, 90)]), stamp: Self.st(1))
         let y = OverridesSyncDocument.seeded(from: Self.overrides(exclusions: [("g", c, 150)]), stamp: Self.st(1, 0, Self.b))
         let now = Self.date(100 + 7 * 86400)
-        let one = OverridesSyncMerge.merge(local: x, remote: y, now: now)
-        let two = OverridesSyncMerge.merge(local: y, remote: x, now: now)
-        #expect(one == two)
-        #expect(one.exclusions.isEmpty)
+        let once = OverridesSyncMerge.merge(local: x, remote: y, now: now)
+        // Replaying either input (an at-least-once redelivery) must not add or remove anything.
+        #expect(OverridesSyncMerge.merge(local: once, remote: y, now: now) == once)
+        #expect(OverridesSyncMerge.merge(local: once, remote: x, now: now) == once)
+        #expect(OverridesSyncMerge.merge(local: once, remote: once, now: now) == once)
+        #expect(once.exclusions.count == 1)
+    }
+
+    @Test func groupingDoesNotChangeTheMergedResult() {
+        let c = Self.ch(Self.s1, "1")
+        func doc(_ t: TimeInterval, _ d: DeviceID) -> OverridesSyncDocument {
+            OverridesSyncDocument.seeded(from: Self.overrides(exclusions: [("g", c, t)]), stamp: Self.st(1, 0, d))
+        }
+        let x = doc(90, Self.a), y = doc(150, Self.b), z = doc(160, Self.a)
+        let now = Self.date(100 + 7 * 86400)
+        func m(_ l: OverridesSyncDocument, _ r: OverridesSyncDocument) -> OverridesSyncDocument {
+            OverridesSyncMerge.merge(local: l, remote: r, now: now)
+        }
+        let left = m(m(x, y), z)
+        let right = m(x, m(y, z))
+        let other = m(m(y, z), x)
+        #expect(left == right)
+        #expect(left == other)
+        #expect(Self.projected(left).exclusions.map(\.createdAt) == [Self.date(150)])
+    }
+
+    // MARK: millisecond boundary
+
+    @Test func exactCutoffBoundaryAtWholeAndFractionalMilliseconds() {
+        let c = Self.ch(Self.s1, "1")
+        for cutoff in [100.0, 100.0004, 100.0006, 99.9996, 100.123] {
+            let at = OverridesSyncDocument.seeded(
+                from: Self.overrides(exclusions: [("at", c, cutoff)]), stamp: Self.st(1))
+            let cut = Self.date(cutoff)
+            // createdAt == cutoff is KEPT (cutoff exclusive), in the projection and in the document.
+            #expect(at.overrides(liveSources: Self.live, pruneBefore: cut).exclusions.count == 1, "cutoff \(cutoff)")
+            #expect(at.pruningExclusions(before: cut).exclusions.count == 1, "cutoff \(cutoff)")
+            // One whole millisecond-plus below the cutoff is dropped, and one above is kept.
+            let below = OverridesSyncDocument.seeded(
+                from: Self.overrides(exclusions: [("b", c, cutoff - 0.002)]), stamp: Self.st(1))
+            #expect(below.overrides(liveSources: Self.live, pruneBefore: cut).exclusions.isEmpty, "cutoff \(cutoff)")
+            #expect(below.pruningExclusions(before: cut).exclusions.isEmpty, "cutoff \(cutoff)")
+            let above = OverridesSyncDocument.seeded(
+                from: Self.overrides(exclusions: [("a", c, cutoff + 0.002)]), stamp: Self.st(1))
+            #expect(above.overrides(liveSources: Self.live, pruneBefore: cut).exclusions.count == 1, "cutoff \(cutoff)")
+        }
+    }
+
+    @Test func fractionalCutoffMatchesLocalPruneAtWholeMillisecondPrecision() {
+        let c = Self.ch(Self.s1, "1")
+        for cutoff in [100.0, 100.0004, 100.123] {
+            let created = Self.date(cutoff)
+            let doc = OverridesSyncDocument.seeded(from: Self.overrides(exclusions: [("x", c, cutoff)]), stamp: Self.st(1))
+            var local = Self.overrides(exclusions: [("x", c, cutoff)])
+            local.pruneExclusions(before: created)  // local rule keeps createdAt == cutoff
+            #expect(local.exclusions.count == 1)
+            #expect(doc.overrides(liveSources: Self.live, pruneBefore: created).exclusions.count == local.exclusions.count)
+        }
+    }
+
+    // MARK: unpin always stamps
+
+    @Test func unpinOfAKeyNeverHeldLiveStillBeatsAnOlderPeerPin() {
+        let c = Self.ch(Self.s1, "1")
+        let pinned = Self.overrides(pins: [("espn", Self.s1, c)])
+        // This replica never saw the pin (empty document), but the local model had it, and the user unpins at 9.
+        let empty = OverridesSyncDocument()
+        let unpinned = empty.recording(from: pinned, to: Self.overrides(), stamp: Self.st(9))
+        #expect(unpinned.pins.tombstones.count == 1)
+        let peer = OverridesSyncDocument.seeded(from: pinned, stamp: Self.st(7, 0, Self.b))
+        #expect(Self.projected(unpinned.merged(with: peer)).pins.isEmpty)
+        #expect(Self.projected(peer.merged(with: unpinned)).pins.isEmpty)
+        // A newer re-pin still wins.
+        let newer = OverridesSyncDocument.seeded(from: pinned, stamp: Self.st(11, 0, Self.b))
+        #expect(Self.projected(unpinned.merged(with: newer)).pins == pinned.pins)
     }
 }
 

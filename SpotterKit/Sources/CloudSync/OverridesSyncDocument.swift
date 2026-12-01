@@ -53,7 +53,9 @@ public struct OverridesSyncDocument: Codable, Sendable, Equatable {
             if doc.pins.live[key] != channel { doc.pins.insert(channel, for: key, at: stamp) }
         }
         for key in oldPins.keys where newPins[key] == nil {
-            if doc.pins.live[key] != nil { doc.pins.remove(key, at: stamp) }
+            // Always recorded, whether or not this replica holds the pin live: the tombstone must beat an
+            // older peer pin this replica has not seen yet.
+            doc.pins.remove(key, at: stamp)
         }
         let oldExclusions = Self.exclusionMap(from.exclusions)
         for (key, date) in Self.exclusionMap(to.exclusions) where oldExclusions[key] == nil {
@@ -90,7 +92,7 @@ public struct OverridesSyncDocument: Codable, Sendable, Equatable {
             }
             .map { NetworkPin(networkKey: $0.key.networkKey, sourceID: $0.key.sourceID, channelID: $0.value) }
         let exclusionList = exclusions
-            .filter { $0.value >= cutoff }
+            .filter { Self.isRetained($0.value, cutoff: cutoff) }
             .sorted {
                 ($0.value, $0.key.gameID, $0.key.channelID.rawValue) < ($1.value, $1.key.gameID, $1.key.channelID.rawValue)
             }
@@ -101,8 +103,17 @@ public struct OverridesSyncDocument: Codable, Sendable, Equatable {
     /// The document without exclusions older than `cutoff` (cutoff exclusive).
     public func pruningExclusions(before cutoff: Date) -> OverridesSyncDocument {
         var doc = self
-        doc.exclusions = exclusions.filter { $0.value >= cutoff }
+        doc.exclusions = exclusions.filter { Self.isRetained($0.value, cutoff: cutoff) }
         return doc
+    }
+
+    /// The pruning rule, at WHOLE-MILLISECOND precision (the wire's precision): an exclusion is kept iff its
+    /// `createdAt` is not before the cutoff (cutoff exclusive, like `MatchOverrides.pruneExclusions`), with both
+    /// sides rounded to the millisecond. Rounding the cutoff too means an exclusion created exactly at a
+    /// fractional cutoff is kept, never dropped by the rounding of its own date. The only difference from the
+    /// local rule is sub-millisecond: a date within half a millisecond below the cutoff is kept.
+    static func isRetained(_ createdAt: Date, cutoff: Date) -> Bool {
+        canonical(createdAt) >= canonical(cutoff)
     }
 
     /// Drops pin tombstones older than `cutoff` (the shared 90-day retention tradeoff).
