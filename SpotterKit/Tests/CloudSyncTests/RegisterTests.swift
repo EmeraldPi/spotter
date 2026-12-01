@@ -49,4 +49,19 @@ struct RegisterTests {
         #expect(x.merged(with: y).merged(with: z) == x.merged(with: y.merged(with: z)))
         #expect(x.merged(with: x) == x)
     }
+
+    @Test func sameMillisecondDatesMergeCommutativelyWithEqualDecodedValues() throws {
+        let stamp = SyncStamp(millis: 9, counter: 0, device: Self.a)
+        let x = LWWRegister(value: Date(timeIntervalSince1970: 1.1231), stamp: stamp)
+        let y = LWWRegister(value: Date(timeIntervalSince1970: 1.1234), stamp: stamp)
+        #expect(try SyncCoding.encode(x) == SyncCoding.encode(y))
+        #expect(x.merged(with: y) == y.merged(with: x))
+        let decoded = try SyncCoding.decode(LWWRegister<Date>.self, from: SyncCoding.encode(x))
+        #expect(decoded.value == x.merged(with: y).value)
+        #expect(try SyncCoding.decode(LWWRegister<Date>.self, from: SyncCoding.encode(y)) == decoded)
+        // Set elements behave the same.
+        var s1 = LWWElementSet<String, Date>(); s1.insert(x.value, for: "k", at: stamp)
+        var s2 = LWWElementSet<String, Date>(); s2.insert(y.value, for: "k", at: stamp)
+        #expect(s1.merged(with: s2) == s2.merged(with: s1))
+    }
 }

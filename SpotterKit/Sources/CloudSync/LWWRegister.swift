@@ -13,6 +13,6 @@ public struct LWWRegister<Value: Codable & Sendable & Equatable>: Codable, Senda
 
     public func merged(with other: LWWRegister) -> LWWRegister {
         if other.stamp != stamp { return other.stamp > stamp ? other : self }
-        return SyncTieBreak.prefers(other.value, over: value) ? other : self
+        return LWWRegister(value: SyncTieBreak.resolve(value, other.value), stamp: stamp)
     }
 }

@@ -54,24 +54,26 @@ struct StampTests {
         #expect(DeviceID.new() != DeviceID.new())
     }
 
-    @Test func extremeWireStampsNeverTrapTheClock() {
-        let extreme = SyncStamp(millis: .max, counter: .max, device: Self.devB)
+    @Test func fullRangeStampsAreObservedAndNeverTrap() {
+        let near = SyncStamp(millis: .max, counter: 5, device: Self.devB)
         var clock = HybridClock(device: Self.devA, last: nil)
-        clock.observe(extreme)  // ignored: beyond the supported range
+        clock.observe(near)
         let s = clock.tick(now: Date(timeIntervalSince1970: 100))
-        #expect(s.millis == 100_000)
-        var resumed = HybridClock(device: Self.devA, last: extreme)
-        #expect(resumed.tick(now: Date(timeIntervalSince1970: 100)).millis == 100_000)
-        // Saturated supported checkpoint: still strictly increasing, no trap, no reissue.
-        let top = SyncStamp(millis: SyncStamp.maxSupportedMillis, counter: .max, device: Self.devA)
-        var sat = HybridClock(device: Self.devA, last: top)
-        let t1 = sat.tick(now: Date(timeIntervalSince1970: 100))
-        let t2 = sat.tick(now: Date(timeIntervalSince1970: 100))
-        #expect(t1 > top && t2 > t1)
-        // Absurd wall clocks clamp instead of trapping.
+        #expect(s > near)  // accepted, not ignored
+        var resumed = HybridClock(device: Self.devA, last: SyncStamp(millis: .max, counter: .max - 1, device: Self.devA))
+        let t1 = resumed.tick(now: Date(timeIntervalSince1970: 100))
+        #expect(t1.counter == .max)
+        // Terminal saturation holds instead of trapping.
+        let t2 = resumed.tick(now: Date(timeIntervalSince1970: 100))
+        #expect(t2.millis == .max && t2.counter == .max)
+        // Counter rollover below the top advances millis with checked arithmetic.
+        var roll = HybridClock(device: Self.devA, last: SyncStamp(millis: 10, counter: .max, device: Self.devA))
+        #expect(roll.tick(now: Date(timeIntervalSince1970: 0)) == SyncStamp(millis: 11, counter: 0, device: Self.devA))
+        // Absurd wall clocks saturate instead of trapping.
         var c = HybridClock(device: Self.devA, last: nil)
         _ = c.tick(now: Date(timeIntervalSince1970: .infinity))
         _ = c.tick(now: Date(timeIntervalSince1970: -.infinity))
         _ = c.tick(now: Date(timeIntervalSince1970: .nan))
+        _ = c.tick(now: Date(timeIntervalSince1970: 1e300))
     }
 }

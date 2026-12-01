@@ -38,9 +38,10 @@ public struct LWWElementSet<Key: Codable & Hashable & Sendable, Element: Codable
     }
 
     public mutating func insert(_ element: Element, for key: Key, at stamp: SyncStamp) {
+        var element = element
         if let current = entries[key] {
             if current.stamp > stamp { return }
-            if current.stamp == stamp && !SyncTieBreak.prefers(element, over: current.element) { return }
+            if current.stamp == stamp { element = SyncTieBreak.resolve(current.element, element) }
         }
         entries[key] = Entry(key: key, element: element, stamp: stamp)
         normalize(key)

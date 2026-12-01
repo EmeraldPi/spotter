@@ -30,8 +30,12 @@ public enum SyncCoding {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom { decoder in
             let string = try decoder.singleValueContainer().decode(String.self)
-            if let date = try? dateFormat.parse(string) { return date }
-            if let date = try? plainDateFormat.parse(string) { return date }
+            // Canonicalize to whole milliseconds so identical encodings always decode to identical Dates.
+            func canonical(_ date: Date) -> Date {
+                Date(timeIntervalSince1970: (date.timeIntervalSince1970 * 1000).rounded() / 1000)
+            }
+            if let date = try? dateFormat.parse(string) { return canonical(date) }
+            if let date = try? plainDateFormat.parse(string) { return canonical(date) }
             throw DecodingError.dataCorrupted(
                 .init(codingPath: decoder.codingPath, debugDescription: "Bad date"))
         }
