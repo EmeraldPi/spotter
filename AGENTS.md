@@ -34,6 +34,7 @@ Update this table (and the plan checkboxes) as tasks land. Record notable decisi
 5. **No new third-party dependencies** without asking the project owner.
 6. **Out of scope forever:** Xtream VOD/series, DVR/recording/catch-up, full EPG grid guide. Don't add hooks for them.
 7. **Shared code stays platform-neutral.** Nothing in `SpotterKit` imports UIKit (tvOS reuses it).
+8. **Never push `main` (or merge into it) without the project owner's explicit say-so.** Every push ships a TestFlight build via Xcode Cloud. Stage work on branches and wait for the order.
 
 ## Layout
 
