@@ -53,7 +53,9 @@ public struct SourcesSyncDocument: Codable, Sendable, Equatable {
 
     /// The document after a local edit `from` → `to`: stamps only the fields that changed, tombstones removed
     /// sources, and restamps the order only when the relative order (or membership by addition) changed.
-    /// Unprojectable sources are skipped (an existing record is left untouched, never deleted by absence).
+    /// Unprojectable sources are skipped (an existing record is left untouched, never deleted by absence). They
+    /// stay local-only: the engine (Task 6) diffs the local sources against this document to find them, and
+    /// Task 7 carries their full server URL and username through CloudKit.
     public func recording(from: [Source], to: [Source], stamp: SyncStamp) -> SourcesSyncDocument {
         var doc = self
         let oldByID = Dictionary(from.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -133,16 +135,29 @@ public struct SourcesSyncDocument: Codable, Sendable, Equatable {
 
     // MARK: Canonical coding (arrays sorted by ID; duplicates merge instead of failing)
 
-    private struct Wire: Codable {
+    private struct WireOut: Encodable {
         var records: [SourceSyncRecord]
         var tombstones: [Tombstone<SourceID>]
         var order: LWWRegister<[SourceID]>
     }
 
+    /// Tolerant element: a record that cannot be decoded is skipped, not fatal.
+    private struct LossyRecord: Decodable {
+        var record: SourceSyncRecord?
+        init(from decoder: any Decoder) throws { record = try? SourceSyncRecord(from: decoder) }
+    }
+
+    private struct WireIn: Decodable {
+        var records: [LossyRecord]
+        var tombstones: [Tombstone<SourceID>]
+        var order: LWWRegister<[SourceID]>
+    }
+
+    /// Inbound records that fail the projection rules are dropped whole (never rewritten).
     public init(from decoder: any Decoder) throws {
-        let wire = try Wire(from: decoder)
+        let wire = try WireIn(from: decoder)
         self.init(order: wire.order)
-        for record in wire.records {
+        for record in wire.records.compactMap(\.record) where SourceSyncProjection.isWireSafe(record) {
             records[record.id] = records[record.id].map { $0.merged(with: record) } ?? record
         }
         for tomb in wire.tombstones {
@@ -152,7 +167,7 @@ public struct SourcesSyncDocument: Codable, Sendable, Equatable {
 
     public func encode(to encoder: any Encoder) throws {
         let key: (SourceID) -> String = { $0.rawValue.uuidString }
-        try Wire(
+        try WireOut(
             records: records.values.sorted { key($0.id) < key($1.id) },
             tombstones: tombstones.map { Tombstone(id: $0.key, stamp: $0.value) }.sorted { key($0.id) < key($1.id) },
             order: order

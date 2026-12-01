@@ -7,7 +7,8 @@ import SpotterModels
 ///
 /// Refused: a server URL with userinfo, a query, a fragment or a non-http(s) scheme, or whose path is not a
 /// credential-free base (more than two segments, any segment containing `.`, or any segment equal to the
-/// username, case-insensitively and after percent-decoding); a name or username that is URL-shaped (contains
+/// username, case-insensitively and after percent-decoding, or any segment that looks like a credential word);
+/// a name or username that is URL-shaped (contains
 /// `://`); an email-shaped username (contains `@`).
 public enum SourceSyncProjection {
     /// The per-record JSON keys. Document/register/stamp structure keys are pinned by tests separately.
@@ -41,35 +42,29 @@ public enum SourceSyncProjection {
         return isCredentialFreePath(c.path, username: username)
     }
 
+    /// Projection is ALL-OR-NOTHING per source: a failing source is absent from the document and stays local-only
+    /// (Task 7 carries its full server URL and username through CloudKit). Nothing is ever stripped or rewritten,
+    /// because a stripped URL is a wrong endpoint.
+    private static let credentialWords = ["pass", "pwd", "token", "secret", "key", "auth", "cred", "login"]
+
     /// A base path is at most two segments, none with a `.` (file names, versions, tokens like `42.ts`) and none
     /// equal to the username (Xtream stream URLs embed `/user/pass/id`).
     static func isCredentialFreePath(_ path: String, username: String?) -> Bool {
         let segments = path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
         guard segments.count <= 2, !segments.contains(where: { $0.contains(".") }) else { return false }
+        let lowered = segments.map { ($0.removingPercentEncoding ?? $0).lowercased() }
+        guard !lowered.contains(where: { segment in credentialWords.contains { segment.contains($0) } }) else {
+            return false
+        }
         guard let username, !username.isEmpty else { return true }
         return !segments.contains { $0.caseInsensitiveCompare(username) == .orderedSame }
     }
 
-    /// Reduces any URL to scheme, host, port and base path (drops userinfo, query, fragment); a path that is not
-    /// a credential-free base is dropped too. A URL that is not http(s) with a host becomes `nil`.
-    static func sanitizedServer(_ url: URL?, username: String?) -> URL? {
-        guard let url, let c = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              let scheme = c.scheme?.lowercased(), scheme == "http" || scheme == "https",
-              let host = c.host, !host.isEmpty else { return nil }
-        var out = URLComponents()
-        out.scheme = c.scheme
-        out.host = host
-        out.port = c.port
-        out.path = isCredentialFreePath(c.path, username: username) ? c.path : ""
-        return out.url
-    }
-
-    static func sanitizedName(_ name: String) -> String {
-        isSafeText(name) ? name : "Untitled Source"
-    }
-
-    static func sanitizedUsername(_ name: String?) -> String? {
-        guard let name else { return nil }
-        return isSafeUsername(name) ? name : nil
+    /// The wire check for an already-built record (used when decoding inbound data): the same rules as
+    /// `record(from:stamp:)`, judged on the record's current values. A failing record is unprojectable as a whole.
+    static func isWireSafe(_ record: SourceSyncRecord) -> Bool {
+        isSafeText(record.name.value)
+            && isSafeServer(record.xtreamServer.value, username: record.xtreamUsername.value)
+            && (record.xtreamUsername.value.map(isSafeUsername) ?? true)
     }
 }

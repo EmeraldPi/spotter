@@ -71,7 +71,17 @@ struct SourceSyncProjectionTests {
             .recording(from: [one, two, gone], to: [one, two], stamp: later)
         #expect(doc.tombstones[gone.id] == later)  // a REAL tombstone is on the wire
         let data = try SyncCoding.encode(doc)
-        #expect(String(decoding: data, as: UTF8.self).contains(gone.id.rawValue.uuidString))
+        let root = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let tombs = try #require(root["tombstones"] as? [[String: Any]])
+        #expect(tombs.count == 1)
+        let tomb = try #require(tombs.first)
+        #expect(tomb["id"] as? String == gone.id.rawValue.uuidString)
+        let stamp = try #require(tomb["stamp"] as? [String: Any])
+        #expect(stamp["millis"] as? Int == 20 && stamp["counter"] as? Int == 0)
+        #expect(stamp["device"] as? String == StampTests.devA.rawValue.uuidString)
+        // The deleted source's content is gone from the records; only the ordered list and the tombstone name it.
+        let records = try #require(root["records"] as? [[String: Any]])
+        #expect(!records.contains { $0["id"] as? String == gone.id.rawValue.uuidString })
         let found = Self.keys(in: try JSONSerialization.jsonObject(with: data))
         let structural: Set<String> = ["records", "tombstones", "order", "value", "stamp", "millis", "counter", "device"]
         #expect(found.subtracting(SourceSyncProjection.allowedKeys).subtracting(structural).isEmpty)
@@ -96,24 +106,28 @@ struct SourceSyncProjectionTests {
         }
     }
 
-    @Test func hostileInboundWireIsSanitizedOnDecode() throws {
+    @Test func hostileInboundRecordIsDroppedOnDecodeNotRewritten() throws {
         let id = SourceID.new().rawValue.uuidString
+        let clean = SourceID.new().rawValue.uuidString
         let st = #"{"millis":1,"counter":0,"device":"\#(StampTests.devA.rawValue.uuidString)"}"#
         func reg(_ v: String) -> String { #"{"value":\#(v),"stamp":\#(st)}"# }
+        func record(_ id: String, name: String, server: String, user: String) -> String {
+            """
+            {"id":"\(id)","addedAt":"2023-11-14T22:13:20.000Z","name":\(reg(name)),"kind":\(reg(#""xtream""#)),
+            "xtreamServer":\(reg(server)),"xtreamUsername":\(reg(user)),"hasGuideOverride":\(reg("false")),
+            "isEnabled":\(reg("true"))}
+            """
+        }
         let json = """
-        {"records":[{"id":"\(id)","addedAt":"2023-11-14T22:13:20.000Z",
-        "name":\(reg(#""http://u:p@h/?x=1""#)),"kind":\(reg(#""xtream""#)),
-        "xtreamServer":\(reg(#""http://u:p@host:8080/get.php?password=x#f""#)),
-        "xtreamUsername":\(reg(#""a@b.com""#)),"hasGuideOverride":\(reg("false")),"isEnabled":\(reg("true"))}],
-        "tombstones":[],"order":{"value":["\(id)"],"stamp":\(st)}}
+        {"records":[\(record(id, name: #""http://u:p@h/?x=1""#, server: #""http://u:p@host:8080/get.php?password=x#f""#, user: #""a@b.com""#)),
+        \(record(clean, name: #""Clean""#, server: #""https://ok.example:8080/base""#, user: #""alice""#))],
+        "tombstones":[],"order":{"value":["\(id)","\(clean)"],"stamp":\(st)}}
         """
         let doc = try SyncCoding.decode(SourcesSyncDocument.self, from: Data(json.utf8))
-        let source = try #require(doc.sources.first)
-        #expect(source.xtreamServer?.absoluteString == "http://host:8080")  // dot-segment path dropped
-        #expect(source.xtreamUsername == nil)
-        #expect(!source.name.contains("://"))
+        #expect(doc.sources.map(\.name) == ["Clean"])  // whole hostile record skipped, never rewritten
+        #expect(doc.records.count == 1)
         let text = String(decoding: try SyncCoding.encode(doc), as: UTF8.self)
-        #expect(!text.contains("u:p") && !text.contains("password") && !text.contains("a@b.com"))
+        for needle in ["u:p", "password", "a@b.com", "get.php"] { #expect(!text.contains(needle)) }
     }
 
     @Test func conflictDisplayServerIsHostOnly() {
@@ -136,6 +150,7 @@ struct SourceSyncProjectionTests {
         "https://host/x/alice",
         "https://host/ALICE",
         "https://host/ali%63e",  // percent-encoded username
+        "https://host/token/example-password",  // two segments with the password-looking one
     ]
 
     @Test func rejectsCredentialBearingPaths() {
@@ -144,24 +159,14 @@ struct SourceSyncProjectionTests {
                 SourceSyncProjection.record(from: Self.source(server: hostile, username: "alice"), stamp: Self.stamp) == nil,
                 "\(hostile)")
         }
+        // Whole source unprojected, never stripped to a wrong endpoint.
+        #expect(SourceSyncProjection.record(from: Self.source(server: "https://host/token/example-password", username: "alice"), stamp: Self.stamp) == nil)
+        #expect(SourceSyncProjection.record(from: Self.source(server: "https://host/bob", username: "bob"), stamp: Self.stamp) == nil)
         for clean in ["https://host", "https://host/", "https://host:8080/base", "https://host/a/b", "http://h/xtream"] {
             #expect(
                 SourceSyncProjection.record(from: Self.source(server: clean, username: "alice"), stamp: Self.stamp) != nil,
                 "\(clean)")
         }
-    }
-
-    @Test func mutatedRegistersCannotBypassTheWireInvariant() throws {
-        var record = try #require(SourceSyncProjection.record(from: Self.source(), stamp: Self.stamp))
-        record.xtreamServer = LWWRegister(
-            value: URL(string: "https://host/live/user/example-password/42.ts?password=zz#f"), stamp: Self.stamp)
-        record.xtreamUsername = LWWRegister(value: "me@example.com", stamp: Self.stamp)
-        record.name = LWWRegister(value: "https://evil/?tvg-id=secret", stamp: Self.stamp)
-        let text = String(decoding: try SyncCoding.encode(record), as: UTF8.self)
-        for needle in ["example-password", "42.ts", "password", "me@", "evil", "secret", "live/user"] {
-            #expect(!text.contains(needle), "\(needle)")
-        }
-        #expect(record.source.xtreamServer?.absoluteString == "https://host")
     }
 
     @Test func hostilePathsNeverAppearInEncodedDocumentFromWire() throws {
@@ -180,24 +185,30 @@ struct SourceSyncProjectionTests {
             for needle in ["example-password", "42.ts", "player_api", "/a/b/c", "v1.2", "/next", "/x/", "ali%63e"] {
                 #expect(!text.contains(needle), "\(hostile) leaked \(needle)")
             }
-            #expect(doc.sources.first?.xtreamServer?.absoluteString == "https://host")
+            #expect(doc.sources.isEmpty && doc.records.isEmpty)  // whole record dropped, never rewritten
         }
     }
 
-    @Test func mergedUsernameThatMatchesAPathSegmentDropsThePath() throws {
-        // Each concurrent edit is projectable alone; only their merge puts the username in the path.
+    @Test func pathVersusUsernameGroupingConvergesInEveryMergeOrder() {
+        // Reviewer's grouping case: `/bob` server vs `bob` username vs `dave` username. Merge must be a pure
+        // join of validated records, so every grouping and order yields the identical document.
         let base = Self.source(server: "https://host/api", username: "carol")
         let seed = SourcesSyncDocument.seeded(from: [base], stamp: Self.stamp)
-        var renamed = base
-        renamed.xtreamUsername = "bob"
-        var moved = base
-        moved.xtreamServer = URL(string: "https://host/bob")
-        let x = seed.recording(from: [base], to: [renamed], stamp: SyncStamp(millis: 30, counter: 0, device: StampTests.devA))
-        let y = seed.recording(from: [base], to: [moved], stamp: SyncStamp(millis: 31, counter: 0, device: StampTests.devB))
-        for merged in [x.merged(with: y), y.merged(with: x)] {
-            let text = String(decoding: try SyncCoding.encode(merged), as: UTF8.self)
-            #expect(!text.contains("host/bob"))
-            #expect(merged.sources.first?.xtreamServer?.absoluteString == "https://host")
+        func edit(_ change: (inout Source) -> Void, _ stamp: SyncStamp) -> SourcesSyncDocument {
+            var edited = base
+            change(&edited)
+            return seed.recording(from: [base], to: [edited], stamp: stamp)
         }
+        let x = edit({ $0.xtreamServer = URL(string: "https://host/bob") }, SyncStamp(millis: 30, counter: 0, device: StampTests.devA))
+        let y = edit({ $0.xtreamUsername = "bob" }, SyncStamp(millis: 31, counter: 0, device: StampTests.devB))
+        let z = edit({ $0.xtreamUsername = "dave" }, SyncStamp(millis: 32, counter: 0, device: StampTests.devA))
+        let orders = [[x, y, z], [x, z, y], [y, x, z], [y, z, x], [z, x, y], [z, y, x]]
+        let left = orders.map { $0[0].merged(with: $0[1]).merged(with: $0[2]) }
+        let right = orders.map { $0[0].merged(with: $0[1].merged(with: $0[2])) }
+        #expect(Set(left.map { try? SyncCoding.encode($0) }).count == 1)
+        #expect(Set(right.map { try? SyncCoding.encode($0) }).count == 1)
+        #expect(left[0] == right[0])
+        let source = left[0].sources.first
+        #expect(source?.xtreamServer?.absoluteString == "https://host/bob" && source?.xtreamUsername == "dave")
     }
 }
