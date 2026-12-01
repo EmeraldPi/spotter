@@ -1,0 +1,155 @@
+import Foundation
+import SpotterModels
+
+/// The `spotter.v1.sources` body: per-source records, explicit tombstones and one order register.
+///
+/// - Absence is never deletion. A record is hidden only by a tombstone strictly newer than its newest field.
+/// - Merge never drops anything (it is a pure join), so it stays associative; local deletes drop the record's
+///   content immediately, and `pruneTombstones` drops a tombstone together with the content it beat.
+/// - Order is one register; live sources it doesn't name follow, by `addedAt` then ID.
+public struct SourcesSyncDocument: Codable, Sendable, Equatable {
+    public var records: [SourceID: SourceSyncRecord]
+    public var tombstones: [SourceID: SyncStamp]
+    public var order: LWWRegister<[SourceID]>
+
+    public init(
+        records: [SourceID: SourceSyncRecord] = [:], tombstones: [SourceID: SyncStamp] = [:],
+        order: LWWRegister<[SourceID]>
+    ) {
+        self.records = records
+        self.tombstones = tombstones
+        self.order = order
+    }
+
+    /// Every projectable source written at `stamp`. Unprojectable sources stay local-only.
+    public static func seeded(from sources: [Source], stamp: SyncStamp) -> SourcesSyncDocument {
+        var records: [SourceID: SourceSyncRecord] = [:]
+        var ids: [SourceID] = []
+        for source in sources where records[source.id] == nil {
+            guard let record = SourceSyncProjection.record(from: source, stamp: stamp) else { continue }
+            records[source.id] = record
+            ids.append(source.id)
+        }
+        return SourcesSyncDocument(records: records, order: LWWRegister(value: ids, stamp: stamp))
+    }
+
+    func isLive(_ record: SourceSyncRecord) -> Bool {
+        guard let tomb = tombstones[record.id] else { return true }
+        return !(tomb > record.latestStamp)
+    }
+
+    /// The local sources this document projects to: order ∩ live, then unordered live by `addedAt`, `id`.
+    public var sources: [Source] {
+        var result: [Source] = []
+        var seen = Set<SourceID>()
+        for id in order.value {
+            if let record = records[id], isLive(record), seen.insert(id).inserted { result.append(record.source) }
+        }
+        let rest = records.values.filter { isLive($0) && !seen.contains($0.id) }.sorted {
+            $0.addedAt != $1.addedAt ? $0.addedAt < $1.addedAt : $0.id.rawValue.uuidString < $1.id.rawValue.uuidString
+        }
+        return result + rest.map(\.source)
+    }
+
+    /// The document after a local edit `from` → `to`: stamps only the fields that changed, tombstones removed
+    /// sources, and restamps the order only when the relative order (or membership by addition) changed.
+    /// Unprojectable sources are skipped (an existing record is left untouched, never deleted by absence).
+    public func recording(from: [Source], to: [Source], stamp: SyncStamp) -> SourcesSyncDocument {
+        var doc = self
+        let oldByID = Dictionary(from.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let newIDs = Set(to.map(\.id))
+
+        for source in to {
+            guard let projected = SourceSyncProjection.record(from: source, stamp: stamp) else { continue }
+            guard var existing = doc.records[source.id] else {
+                doc.records[source.id] = projected
+                continue
+            }
+            // A source the cloud already knows that this device only just got: nothing to restamp.
+            guard let old = oldByID[source.id] else { continue }
+            if old.name != source.name { existing.name = projected.name }
+            if old.kind != source.kind { existing.kind = projected.kind }
+            if old.xtreamServer != source.xtreamServer { existing.xtreamServer = projected.xtreamServer }
+            if old.xtreamUsername != source.xtreamUsername { existing.xtreamUsername = projected.xtreamUsername }
+            if old.hasGuideOverride != source.hasGuideOverride {
+                existing.hasGuideOverride = projected.hasGuideOverride
+            }
+            if old.isEnabled != source.isEnabled { existing.isEnabled = projected.isEnabled }
+            doc.records[source.id] = existing
+        }
+        for old in from where !newIDs.contains(old.id) {
+            guard doc.records[old.id] != nil else { continue }
+            doc.records[old.id] = nil
+            doc.tombstones[old.id] = max(doc.tombstones[old.id] ?? stamp, stamp)
+        }
+
+        func liveIDs(_ sources: [Source]) -> [SourceID] {
+            var seen = Set<SourceID>()
+            return sources.map(\.id).filter { id in
+                guard let record = doc.records[id], doc.isLive(record) else { return false }
+                return seen.insert(id).inserted
+            }
+        }
+        let newOrder = liveIDs(to)
+        if newOrder != liveIDs(from).filter({ newIDs.contains($0) }) {
+            doc.order = LWWRegister(value: newOrder, stamp: stamp)
+        }
+        return doc
+    }
+
+    /// First join of a device that already has sources to an existing cloud document (`self`). Local sources the
+    /// cloud lacks are ADDED (absence is never deletion), except an ID the cloud holds a tombstone for: it was
+    /// deleted elsewhere, so it is not re-added here (the next merge reports it as deleted). Cloud records and
+    /// the established order are untouched; the order is restamped only when something live was added.
+    public func joining(_ local: [Source], stamp: SyncStamp) -> SourcesSyncDocument {
+        var doc = self
+        var added: [SourceID] = []
+        for source in local where doc.records[source.id] == nil && doc.tombstones[source.id] == nil {
+            guard let record = SourceSyncProjection.record(from: source, stamp: stamp) else { continue }
+            doc.records[source.id] = record
+            added.append(source.id)
+        }
+        if !added.isEmpty {
+            doc.order = LWWRegister(value: sources.map(\.id) + added, stamp: stamp)
+        }
+        return doc
+    }
+
+    /// Drops tombstones older than `cutoff` together with any record content they beat. A replica older than
+    /// the cutoff that still holds the source may resurrect it: the documented retention tradeoff.
+    public mutating func pruneTombstones(olderThan cutoff: Date) {
+        let limit = Int64((cutoff.timeIntervalSince1970 * 1000).rounded(.down))
+        for (id, stamp) in tombstones where stamp.millis < limit {
+            tombstones[id] = nil
+            if let record = records[id], stamp > record.latestStamp { records[id] = nil }
+        }
+    }
+
+    // MARK: Canonical coding (arrays sorted by ID; duplicates merge instead of failing)
+
+    private struct Wire: Codable {
+        var records: [SourceSyncRecord]
+        var tombstones: [Tombstone<SourceID>]
+        var order: LWWRegister<[SourceID]>
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let wire = try Wire(from: decoder)
+        self.init(order: wire.order)
+        for record in wire.records {
+            records[record.id] = records[record.id].map { $0.merged(with: record) } ?? record
+        }
+        for tomb in wire.tombstones {
+            tombstones[tomb.id] = max(tombstones[tomb.id] ?? tomb.stamp, tomb.stamp)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        let key: (SourceID) -> String = { $0.rawValue.uuidString }
+        try Wire(
+            records: records.values.sorted { key($0.id) < key($1.id) },
+            tombstones: tombstones.map { Tombstone(id: $0.key, stamp: $0.value) }.sorted { key($0.id) < key($1.id) },
+            order: order
+        ).encode(to: encoder)
+    }
+}
