@@ -4,12 +4,14 @@ import SpotterModels
 /// Well-known file locations. Directories are created by `JSONFileStore.save`, not here.
 public enum StorageLocation {
     #if os(tvOS)
-    /// tvOS refuses to create anything directly under Library on device (mkdir fails 513 for both
-    /// Library/Application Support and Library/Spotter), while creating under the pre-existing Caches directory
-    /// works. The JSON stores live under the pre-existing Documents directory instead: persistent (unlike
-    /// Caches, which the OS may purge) and the same create-under-pre-existing shape that works. iOS is unaffected.
+    /// Only creating under the pre-existing Caches directory works on the owner's Apple TV (mkdir fails 513
+    /// for Application Support, direct Library children and Documents children alike). The JSON stores live in
+    /// Caches/Spotter/ alongside the channel caches. Tradeoff, accepted: Caches is purgeable, so an OS storage
+    /// purge drops these files and the app degrades to its empty-with-warning state (best-effort contract);
+    /// Keychain secrets survive and channels re-download, but a purged source list means re-adding sources.
+    /// iOS is unaffected.
     private static var persistentBase: URL {
-        URL.documentsDirectory.appending(path: "Spotter/", directoryHint: .isDirectory)
+        URL.cachesDirectory.appending(path: "Spotter/", directoryHint: .isDirectory)
     }
     #else
     private static var persistentBase: URL {
@@ -17,12 +19,12 @@ public enum StorageLocation {
     }
     #endif
 
-    /// Documents/Spotter/preferences.json on tvOS (Application Support on iOS)
+    /// Caches/Spotter/preferences.json on tvOS (Application Support on iOS)
     public static var preferencesFile: URL {
         persistentBase.appending(path: "preferences.json")
     }
 
-    /// Documents/Spotter/sources.json on tvOS (Application Support on iOS; [Source] + statuses; never secrets)
+    /// Caches/Spotter/sources.json on tvOS (Application Support on iOS; [Source] + statuses; never secrets)
     public static var sourcesFile: URL {
         persistentBase.appending(path: "sources.json")
     }
@@ -32,7 +34,7 @@ public enum StorageLocation {
         URL.cachesDirectory.appending(path: "Spotter/sources/\(id.rawValue.uuidString)")
     }
 
-    /// Documents/Spotter/overrides.json on tvOS (Application Support on iOS; stream pins and wrong-game exclusions; no secrets)
+    /// Caches/Spotter/overrides.json on tvOS (Application Support on iOS; stream pins and wrong-game exclusions; no secrets)
     public static var matchOverridesFile: URL {
         persistentBase.appending(path: "overrides.json")
     }
