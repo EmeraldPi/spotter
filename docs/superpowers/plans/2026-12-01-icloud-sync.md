@@ -1,0 +1,265 @@
+# iCloud Sync Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Sync Spotter's non-secret state (preferences, source-list metadata, match overrides) across iPhone, iPad and Apple TV via `NSUbiquitousKeyValueStore`, sync source secrets via iCloud Keychain where the platform delivers them (iPhone↔iPad), and use the cloud copy as the safety net for the tvOS Caches purge — without ever putting secrets in KVS or caches/statuses in the cloud.
+
+**Architecture:** A new Foundation-only package target `CloudSync` (no UIKit, no `#if os(` branches) holds stamped sync documents, pure merge functions, a fakeable `KeyValueSyncStoring` seam (in-memory shared cloud for tests) plus the single real `NSUbiquitousKeyValueStore` adapter, a fakeable CloudKit secrets transport (`SecretsTransport` seam: in-memory fake + real `CKDatabase` adapter, one record per source in the private DB), and a `SyncEngine` that pulls, merges, computes store effects and pushes. `Storage` gains an allowlisted KVS wire projection, a Keychain sync policy with a one-time restart-safe migration (iPhone↔iPad convenience path), and a config↔credential binding revision. The app layer adds one `@MainActor @Observable SyncCoordinator` wired identically in `SpotterApp` and `SpotterTVApp`, connecting the engine to `PreferencesStore` / `SourcesStore` / `MatchStore` through narrow `applySynced…` / `onLocalChange` hooks. Per-device sync state lives in `sync.json` under `StorageLocation`'s persistent base with purge-safe consent semantics. TV receives secrets from CloudKit private DB into its local Keychain (D1); manual TV entry is last-resort fallback only.
+
+**Tech Stack:** Swift 6.4 (Swift 6 mode, strict concurrency), Foundation `NSUbiquitousKeyValueStore` (non-secret metadata), CloudKit private database (secrets transport — the only Apple transport that delivers third-party credentials to tvOS; cf. UHF precedent), Security framework (local Keychain store on each device), SwiftUI, Swift Testing, XCUITest for tvOS settings flows only.
+
+**Spec:** `docs/superpowers/specs/2026-12-01-icloud-sync-design.md` (Task 0 writes it from this plan + the decisions below; executors read both). Prior art: `docs/superpowers/specs/2026-11-23-spotter-tvos-design.md` §2 (iCloud on the later list), `AGENTS.md` Hard rules + tvOS storage-base decision (2026-12-01).
+
+## Global Constraints
+
+1. **What may sync.** Preferences (favorites, hidden leagues, league order, appearance, both refresh intervals); source metadata ONLY as the allowlisted projection (`id`, `name`, `kind`, `xtreamServer` host + scheme + port + base-path, `xtreamUsername` unless it is an email, `hasGuideOverride` flag only, `isEnabled`, `addedAt`, order); `MatchOverrides` (pins as `(networkKey, sourceID) → channelID`, exclusions as keys with `createdAt`). Source secrets travel ONLY through iCloud Keychain, never KVS. These NEVER sync: `SourceStatus` and all refresh timestamps/problems/counts, `pendingDeletions`, channel/guide caches, schedule cache, the `cache-key` Keychain item (per-install by design), sync toggle, device ID, merge bases, `sync.json` itself.
+2. **Wire safety.** KVS payloads are built by a projection function with a key allowlist, asserted by test on the actual encoded bytes. Credential-bearing shapes are rejected at the projection boundary: any URL with userinfo, any password/token/query item, any email-shaped username, any URL-shaped `tvg-id`/override identifier goes to Keychain-or-dropped, never KVS — including inside conflict display strings (host only), `sync.json`, logs and diagnostics.
+3. **Deletion needs a tombstone.** Absence is never deletion (fresh install, purge, unreadable file, schema-skipped key). Only an explicit tombstone deletes. First join unions by ID.
+4. **Config↔credential binding.** No provider request is issued while a source's synced metadata revision and its local credential revision disagree (metadata-first, secret-first, concurrent edit, delete/re-add, account change, late arrival). Awaiting-credentials sources show `.credentialsMissing`-style "needs login" state, never an error, and are retried on `.active` and on every remote change.
+5. **Best-effort KVS, stated.** KVS is last-writer-wins per key with no server commit ack; two offline writers can lose an intermediate value for a third device. The plan's guarantee is: nothing is ever deleted without a tombstone, nothing secret ever leaves via KVS, and replicas converge when every write is eventually delivered. Budget: 1 MB total, 1 MB per value, 1024 keys, 128 UTF-16 units per key (tombstones + conflicts included).
+6. **No new third-party dependencies.** `CloudSync` is first-party. KVS + CloudKit private DB + iCloud Keychain are Apple system traffic. CloudKit is used for secrets transport ONLY (one record per source, Data field, private DB — never public/shared DB); non-secret metadata stays in KVS.
+7. **`SpotterKit` imports no UIKit. No `UserDefaults`** (would add a CA92.1 manifest reason). Local sync state is a JSON file via `JSONFileStore`.
+8. **Conflicts are never alerts.** Quiet Settings rows only (iOS + tvOS), with accessibility actions mirroring the buttons.
+9. **Demo / unit-test host never touches iCloud or the real Keychain.** `-SpotterDemoContent` / `-SpotterUnitTestHost` get the in-memory cloud + fake Keychain backend; `NSUbiquitousKeyValueStore.default` is never instantiated there. DEBUG `-SpotterSyncDemo` is compiled out of Release and checked by `release-check.sh`.
+10. **Unit tests use no live iCloud, Keychain or network.** Package tests use the in-memory cloud + fake backend; hosted tests use temp files + `InMemorySecretStore`.
+11. **One type per file, folders by feature. Commit after each task** with a conventional message; update AGENTS.md Status/Decision log/Gotchas in the same commit as the behavior.
+12. **Never merge into or push `main`** without the owner's explicit order (every push ships TestFlight via Xcode Cloud). Work on branch `icloud-sync` in its own worktree off `main`.
+
+## Owner decisions required before Task 7 (blocking per plan review)
+
+- **D1 — TV credentials (reviewer B1, revised per owner 2026-12-01: no retyping on TV; UHF precedent).** tvOS never syncs third-party `kSecAttrSynchronizable` items (verified against Apple docs 2026-12-01), so iCloud Keychain CANNOT deliver to the TV. Decision: secrets travel via **CloudKit private database** (one record per source, `SourceSecrets` encoded as Data, private DB of the same `com.emeraldpi.spotter` container on all three platforms). KVS carries metadata only and stays secret-free. Each device keeps its Keychain as the local store: iOS writes Keychain → mirrors to CloudKit; TV reads CloudKit → writes its local Keychain, then behaves identically (auto re-download, no duplicate source, no request before credentials exist). iCloud Keychain sync for `source.*` items stays ON for iPhone↔iPad convenience but is NOT the TV path. Manual credential entry on TV is kept ONLY as a last-resort fallback. New requirements from this: CloudKit capability + container on all three targets (Task 10), CloudKit transport + conflict/loss semantics for secrets records (Task 7), privacy text covering credentials in the user's own iCloud (D2).
+- **D2 — Privacy + default (reviewer B2; DECIDED 2026-12-01: default ON).** Current `PRIVACY.md` says preferences/source lists/secrets stay on-device; sync (even to the user's own iCloud) contradicts that until the policy is updated. Owner decision: sync ships ON when iCloud is reachable. `PRIVACY.md` + App Store disclosure update ships in the SAME release (Task 0/10), before any synced byte leaves the device. Turning sync OFF keeps local data, stops KVS reads/writes, and leaves already-synced cloud copies in place (stated in UI).
+- **D3 — Toggle-off deletes (reviewer B3/R3; DECIDED 2026-12-01: local only).** With sync OFF, deleting a source deletes the local metadata AND the local Keychain item only; nothing is uploaded or queued, so other devices keep working. With sync ON, delete propagates globally (metadata tombstone via KVS + secret record tombstone via CloudKit).
+- **D4 — Account switch (reviewer B4/R4; DECIDED 2026-12-01: pull-only, hold push).** On `AccountChange`/changed `ubiquityIdentityToken`, drop merge bases, fence all queued pushes to the old account, pull-only from the new account, and do NOT push local state until the next explicit local edit (prevents copying account A's library into account B's iCloud).
+- **D5 — Conflict-row scope (reviewer R2; DECIDED 2026-12-01: connection fields only).** Conflict rows only for connection-defining fields of one source (`name`, `kind`, `xtreamServer`, `xtreamUsername`) when both sides changed them since the shared base. Everything else (enabled, order, appearance, intervals, favorites/hidden/order lists, pins) resolves by quiet LWW/union with no row.
+- **D6 — Clock (reviewer R1; DECIDED 2026-12-01: accept skew).** Hybrid stamp `(physical ms, counter, deviceID)`, monotonic per device, lexicographic order; wall-clock skew can still pick the "older" edit — accepted best-effort risk, no NTP/custom clock.
+
+Assumptions if an answer is missing at task start: D1/D2/D3/D4/D5/D6 as proposed above; R6 tombstone retention 90 days with 30-day compaction under quota pressure; R5 no content-based dedupe of independently added duplicate providers.
+
+## Review Focus
+
+- KVS-delivered metadata referencing a source whose credentials have not arrived (or were deleted elsewhere): the row shows "needs login", issues no request, retries on `.active`/remote-change. Test pins metadata-first, secret-first and never-arrives.
+- A renamed M3U URL / Xtream server edit racing its password: no request carries the old password to the new server. Test pins the binding gate.
+- Two offline devices replacing the same KVS key, third device sees only the winner, loser never returns: no resurrection, no secret write, bases stay consistent. Test pins the best-effort boundary.
+- Purge/total-loss shapes on TV (index-only, cache-only, ledger-only, total): restore is union, never deletion; consent OFF survives a purge (see Task 5). Test pins each shape.
+- Quota rejection and newer-schema keys: payloads stay byte-identical, availability shows paused/needs-update, no partial write. Test pins idempotence.
+
+---
+
+### Task 0: Design record, branch, entitlements preflight (docs only)
+
+**Files:**
+- Create: `docs/superpowers/specs/2026-12-01-icloud-sync-design.md`, `docs/superpowers/plans/2026-12-01-icloud-sync.md` (this file).
+- Modify: `AGENTS.md` (Status row "iCloud sync — planned", no Decision-log behavior entries yet).
+
+**Interfaces:** Produces the spec all later tasks cite: confirmed decisions + D1–D6 resolutions, KVS key/quota table (Task 1), per-domain merge rules (Tasks 2–4), wire allowlist (Task 1/3), privacy text (D2), owner device checklist (Task 10).
+
+- [ ] **Step 1: Create worktree + branch.** `git worktree add .worktrees/icloud-sync -b icloud-sync main`.
+- [ ] **Step 2: Write the design record** with decisions word-for-word, D1–D6 with owner resolutions, key table, merge rules, wire allowlist.
+- [ ] **Step 3: Record owner preflight actions** (agents cannot do these): (a) enable iCloud Key-value storage + CloudKit container `iCloud.com.emeraldpi.spotter` (private DB only) on App ID `com.emeraldpi.spotter` — Xcode Cloud managed profiles fail to sign until this is done; (b) answer D1–D6 (D1 resolved 2026-12-01: CloudKit private-DB secrets transport, no TV retyping); (c) same-account device checks incl. TV secrets arrival (Task 10).
+- [ ] **Step 4: Commit.** `git add docs/superpowers/specs/2026-12-01-icloud-sync-design.md docs/superpowers/plans/2026-12-01-icloud-sync.md AGENTS.md && git commit -m "docs: iCloud sync design record and plan"`
+
+### Task 1: CloudSync target, stamps, CRDT primitives, wire envelope + budget
+
+**Files:**
+- Modify: `SpotterKit/Package.swift` (product `CloudSync`; target `CloudSync` deps `["SpotterModels"]`; test target `CloudSyncTests`).
+- Create in `SpotterKit/Sources/CloudSync/`: `SyncStamp.swift`, `HybridClock.swift`, `DeviceID.swift`, `LWWRegister.swift`, `LWWElementSet.swift`, `Tombstone.swift`, `SyncEnvelope.swift`, `SyncSchema.swift`, `SyncKeys.swift`, `SyncBudget.swift`, `SyncCoding.swift`.
+- Test: `SpotterKit/Tests/CloudSyncTests/StampTests.swift`, `RegisterTests.swift`, `ElementSetTests.swift`, `EnvelopeTests.swift`.
+
+**Interfaces:**
+- Consumes: nothing (Foundation only + `SpotterModels` types as generic params).
+- Produces:
+```swift
+public struct DeviceID: RawRepresentable, Codable, Hashable, Sendable // rawValue: UUID; static func new() -> DeviceID
+public struct SyncStamp: Codable, Hashable, Sendable, Comparable // millis: Int64, counter: UInt32, device: DeviceID; lexicographic order
+public struct HybridClock: Sendable // init(device:last:); mutating func tick(now: Date) -> SyncStamp; mutating func observe(_:) — never issues below seen
+public struct LWWRegister<Value: Codable & Sendable & Equatable>: Codable, Sendable, Equatable // value, stamp; merged(with:)
+public struct LWWElementSet<Key: Codable & Hashable & Sendable, Element: Codable & Sendable & Equatable> // insert(_:for:at:), remove(_:at:), live, merged(with:), pruneTombstones(olderThan:)
+public struct Tombstone<ID: Codable & Hashable & Sendable>: Codable, Hashable, Sendable // id, stamp
+public struct SyncEnvelope<Body: Codable & Sendable>: Codable, Sendable // schema, writer, body
+public enum SyncSchema // current = 1
+public enum SyncKeys // preferences/sources/overrides = "spotter.v1.…"
+public enum SyncBudget // perKeyBytes 256KB (well under 1MB), totalBytes 900KB, tombstoneRetention 90d
+public enum SyncCoding // encode (sortedKeys, ISO8601 ms) / decode — shared by all documents
+```
+
+- [ ] **Step 1: Write failing tests** — clock monotonic across future-stamp observe + backward wall clock; register tie-break by device UUID string; set add/remove/re-add ordering; merge laws on a fixed 3-state table (`a∪b==b∪a`, associativity, idempotence); tombstone prune; canonical encoding byte-stability.
+- [ ] **Step 2: Run to fail.** `swift test --package-path SpotterKit --filter CloudSyncTests` — expect fail (no such module).
+- [ ] **Step 3: Implement** per signatures; remove-wins only on strictly-greater stamp; `schema > current` keys are read-only (never overwritten, reported).
+- [ ] **Step 4: Run to pass.** `swift test --package-path SpotterKit` — record count. `scripts/rules-check.sh` — expect 18 PASS + 1 INFO (unchanged).
+- [ ] **Step 5: Commit.** `feat(sync): CloudSync stamps, LWW primitives and envelope`
+
+### Task 2: Preferences document and merge
+
+**Files:**
+- Create: `PreferencesSyncDocument.swift`, `PreferencesSyncMerge.swift`.
+- Test: `SpotterKit/Tests/CloudSyncTests/PreferencesSyncTests.swift`.
+
+**Interfaces:**
+- Consumes: `Preferences`, `FavoriteTeam`, `TeamKey`, `AppearancePreference`, `SourceRefreshIntervals`, Task 1 primitives.
+- Produces:
+```swift
+public struct PreferencesSyncDocument: Codable, Sendable, Equatable // favorites: LWWElementSet<TeamKey,FavoriteTeam>; favoriteOrder: LWWRegister<[TeamKey]>; hiddenLeagues: LWWElementSet<String,Bool>; leagueOrder: LWWRegister<[String]>; appearance: LWWRegister<AppearancePreference>; channelsHours/guideHours: LWWRegister<Int>
+  // static func seeded(from:stamp:); func recording(from:to:stamp:) — stamps only changed fields; func merged(with:) -> Self; var preferences: Preferences (projection)
+```
+
+- [ ] **Step 1: Write failing tests** — first join unions favorites + hidden; removal beats older add, re-add after removal wins; concurrent reorders: winner order + loser's extra IDs appended; appearance/intervals independent LWW; `recording` leaves unchanged fields' stamps intact; projection round-trips the Task-5-tolerant `Preferences` fixture; encoded bytes contain no key outside the allowlist.
+- [ ] **Step 2–4: Fail → implement → pass** (`swift test --package-path SpotterKit`).
+- [ ] **Step 5: Commit.** `feat(sync): preferences sync document and merge`
+
+### Task 3: Sources wire projection, document, tombstones, conflicts, effects
+
+**Files:**
+- Create: `SourceSyncProjection.swift` (allowlist), `SourceSyncRecord.swift`, `SourcesSyncDocument.swift`, `SourcesSyncMerge.swift`, `SourceSyncEffects.swift`, `SyncConflict.swift`, `SyncConflictField.swift`.
+- Test: `SpotterKit/Tests/CloudSyncTests/SourcesSyncTests.swift`, `SourceSyncProjectionTests.swift`.
+
+**Interfaces:**
+- Consumes: `Source`, `SourceKind`, Task 1 primitives.
+- Produces:
+```swift
+public enum SourceSyncProjection // static func record(from:stamp:) -> SourceSyncRecord? (nil = unprojectable, never throws); static let allowedKeys: Set<String>
+public struct SourceSyncRecord: Codable, Sendable, Equatable // id, addedAt + per-field LWW registers; NO status/secret fields; var source: Source
+public struct SourcesSyncDocument: Codable, Sendable, Equatable // records: [SourceID:SourceSyncRecord]; tombstones: [SourceID:SyncStamp]; order: LWWRegister<[SourceID]>; seeded/recordings; var sources: [Source] (order ∩ live, then unordered live by addedAt,id); pruneTombstones(olderThan:)
+public enum SyncConflictField: String, Codable, Sendable // name, kind, xtreamServer, xtreamUsername
+public struct SyncConflict: Codable, Sendable, Hashable, Identifiable // id, sourceID, field, kept, other (display strings; server = host only), detectedAt
+public struct SourceSyncEffects: Sendable, Equatable // added, deleted, connectionChanged, renamed, enabledChanged, reordered
+public enum SourcesSyncMerge // static func merge(local:remote:base:now:) -> (merged, effects, conflicts)
+```
+
+- [ ] **Step 1: Write failing tests** — projection rejects userinfo URLs, password/query URLs, email usernames, URL-shaped identifiers (each pinned with a hostile fixture); first join `A{s1}+B{s2}` → both, no conflicts; empty-local (purge) + remote → all added, nothing deleted; tombstoned delete beats stale remote; rename-both-sides from shared base → exactly one conflict, same winner both merge orders; one-sided rename → `renamed`, no conflict; server/username change → `connectionChanged`; enabled-only → `enabledChanged`, no conflict; concurrent reorder keeps all IDs; no base → no conflicts; conflict strings for `http://u:p@host:8080/get.php?password=x` contain only `host`; tombstones prune at 90d.
+- [ ] **Step 2–4: Fail → implement → pass.**
+- [ ] **Step 5: Commit.** `feat(sync): source list sync with wire projection, tombstones and conflicts`
+
+### Task 4: Overrides document and merge
+
+**Files:**
+- Create: `OverridesSyncDocument.swift`, `OverridesSyncMerge.swift`.
+- Test: `SpotterKit/Tests/CloudSyncTests/OverridesSyncTests.swift`.
+
+**Interfaces:**
+- Consumes: `MatchOverrides`, `NetworkPin`, `GameExclusion`, Task 1 primitives.
+- Produces:
+```swift
+public struct PinKey: Codable, Hashable, Sendable // networkKey, sourceID
+public struct ExclusionKey: Codable, Hashable, Sendable // gameID, channelID
+public struct OverridesSyncDocument: Codable, Sendable, Equatable // pins: LWWElementSet<PinKey,ChannelID>; exclusions: [ExclusionKey: Date] (union, earliest createdAt kept); seeded/recording/merged; overrides(liveSources:pruneBefore:) -> MatchOverrides
+```
+
+- [ ] **Step 1: Write failing tests** — pins on different networks union; same `PinKey` newer channel wins; newer unpin removes; exclusions union + prune at 7d (cutoff exclusive, matching `pruneExclusions`); pins for tombstoned/unknown sources dropped from projection but retained in document; merge laws.
+- [ ] **Step 2–4: Fail → implement → pass.**
+- [ ] **Step 5: Commit.** `feat(sync): match overrides sync merge`
+
+### Task 5: KVS seam, in-memory cloud, real adapter, account probe, purge-safe local state
+
+**Files:**
+- Create in `CloudSync/`: `KeyValueSyncStoring.swift`, `KeyValueSyncChange.swift`, `InMemoryCloud.swift`, `InMemoryKeyValueSyncStore.swift`, `UbiquitousKeyValueStore.swift`, `CloudAccountProbing.swift`, `UbiquityAccountProbe.swift`, `SyncLocalState.swift`.
+- Modify: `SpotterKit/Sources/Storage/StorageLocation.swift` (+ `syncStateFile` in the persistent base).
+- Test: `KeyValueFakeTests.swift`, `SyncLocalStateTests.swift`.
+
+**Interfaces:**
+- Produces:
+```swift
+public struct KeyValueSyncChange: Sendable, Equatable // reason: serverChange/initialSync/quotaViolation/accountChange; keys: [String]
+@MainActor public protocol KeyValueSyncStoring: AnyObject // data(forKey:), set(_:forKey:), synchronize() -> Bool, changes: AsyncStream<KeyValueSyncChange>
+@MainActor public final class InMemoryCloud // device() -> InMemoryKeyValueSyncStore; deliverPending(); quotaExceeded flag; switchAccount() — delivers to OTHER devices only, only on deliverPending
+@MainActor public final class UbiquitousKeyValueStore: KeyValueSyncStoring // ONLY file naming NSUbiquitousKeyValueStore; observer registered before first synchronize; reason map 0–3; Sendable values extracted before MainActor hop
+public enum CloudAccountState: Sendable, Equatable // available(fingerprint: Data — SHA-256 of archived ubiquityIdentityToken), unavailable
+@MainActor public protocol CloudAccountProbing // current() -> CloudAccountState
+public struct SyncLocalState: Codable, Sendable, Equatable // device, isEnabled (default ON per D2), lastStamp, accountFingerprint, documents, bases, conflicts, keychainMigrated, lastSyncedAt, problem (quotaExceeded/newerSchema)
+```
+
+- [ ] **Step 1: Write failing tests** — A→B delivery after `deliverPending` with keys, no echo on A; `switchAccount` → `.accountChange` + empty store; quota rejects writes + `.quotaViolation`; `SyncLocalState` round-trips, missing file → fresh `DeviceID` + `isEnabled=true` (default ON per D2); damaged fields fall back per-field. The toggle itself is ALSO persisted as a device-only `sync-enabled` flag in the local Keychain (never synced): tvOS `sync.json` lives in purgeable Caches, so without this a purge after an explicit OFF would silently flip the device back ON (reviewer B9).
+- [ ] **Step 2–4: Fail → implement → pass.** No test instantiates the real adapter/probe (owner device check covers them).
+- [ ] **Step 5: Commit.** `feat(sync): KVS seam, in-memory cloud and purge-safe local state`
+
+### Task 6: SyncEngine (pull, merge, effects, push, quota, schema, account fencing)
+
+**Files:**
+- Create: `SyncEngine.swift`, `SyncEngineOutcome.swift`, `SyncAvailability.swift`.
+- Test: `SyncEngineTests.swift`, `SyncEngineTwoDeviceTests.swift` (+ seeded 3-device convergence run).
+
+**Interfaces:**
+- Consumes: Tasks 1–5 documents + seam + local state.
+- Produces:
+```swift
+public enum SyncAvailability: Sendable, Equatable // disabled, unavailable, syncing, upToDate(Date), problem(SyncProblem)
+public struct SyncSnapshot: Sendable, Equatable // preferences, sources, deletedSources, overrides
+public struct SyncEngineOutcome: Sendable, Equatable // preferences?, sources?, sourceEffects, overrides?, newConflicts
+@MainActor public final class SyncEngine // init(store:account:state:now:); start(local:), localChanged(_:), remoteChanged(_:local:), setEnabled(_:local:), resolve(_:useOther:local:), dismiss(_:)
+```
+
+- [ ] **Step 1: Write failing tests** — first join unions both sides; rename-both-sides → one conflict, both replicas converge; delete → `deleted` effect; purge shape (fresh state + empty snapshot + populated cloud → all added, nothing deleted); disabled reads/writes nothing, re-enable unions; quota/newer-schema leave KVS bytes identical; no-op remote → nil/empty outcome; no push when canonical bytes unchanged (write count 0); account switch = pull-only, no push until next local edit (D4); 1000-seed deterministic 3-device interleavings converge to identical documents.
+- [ ] **Step 2–4: Fail → implement → pass.**
+- [ ] **Step 5: Commit.** `feat(sync): sync engine with first join, quota, schema and account fencing`
+
+### Task 7: Secrets transport (CloudKit private DB), Keychain policy + migration, binding gate
+
+**Files:**
+- Modify: `SpotterKit/Sources/Storage/KeychainSecretStore.swift` (policy + backend injection; default `.never` so current callers/tests are unchanged).
+- Create in `CloudSync/`: `SecretsTransport.swift` (seam), `InMemorySecretsTransport.swift` (fake), `CloudKitSecretsTransport.swift` (ONLY file naming `CKDatabase`/`CKRecord`), `SecretRecord.swift` (record schema: `sourceID` + encrypted Data + stamp).
+- Create in `Storage/`: `KeychainQuery.swift`, `KeychainItemBackend.swift`, `SecurityKeychainBackend.swift`, `KeychainSyncMigration.swift`, `KeychainMigrationReport.swift`, `CredentialBinding.swift` (config↔credential revision gate used by SourcesStore).
+- Test: `SpotterKit/Tests/CloudSyncTests/SecretsTransportTests.swift`, `SpotterKit/Tests/StorageTests/KeychainQueryTests.swift`, `KeychainSyncMigrationTests.swift` (+ `FakeKeychainBackend.swift`).
+
+**Interfaces:**
+- Produces:
+```swift
+public enum KeychainSyncPolicy: Sendable // never, sourcesOnly (account hasPrefix "source."; "cache-key" ALWAYS device-only)
+public enum KeychainQuery // pure dictionaries: read/delete (kSecAttrSynchronizableAny), add(service:account:data:synchronizable:) (AfterFirstUnlock + sync=true | AfterFirstUnlockThisDeviceOnly)
+public protocol KeychainItemBackend: Sendable // copy/add/update/delete with [String:Any]; Sendable-safe bridging
+public struct KeychainMigrationReport: Sendable, Equatable // migrated, alreadySynced, failed
+// KeychainSecretStore: init(service:policy:backend:); func migrateToSynchronizable() throws -> KeychainMigrationReport
+public struct CredentialBinding: Sendable, Equatable // configRevision per sourceID persisted alongside sync state; func mayRequest(sourceID:) -> Bool
+```
+
+- [ ] **Step 1: Write failing tests** — secret-record schema round-trips `SourceSecrets` for M3U + Xtream fixtures; transport fake: write on iPhone-device, read on TV-device after delivery; delete propagates as record tombstone; stale write (older stamp) never overwrites newer; offline queue flushes on reconnect; quota/unavailable account surfaces `.unavailable`, never a crash; query dicts for every Keychain op × policy (accessibility constant, sync attribute, `kSecUseDataProtectionKeychain` on iOS/tvOS); `cache-key` never synchronizable and never uploaded; migration on fake: 3 source items + cache-key → 3 migrated, cache-key untouched, second run → 0; duplicate (cloud copy exists) → `alreadySynced`, local copy removed; injected failure on item 2 → 1+3 migrated, `failed==1`; nil-write deletes both local variants AND tombstones the cloud record (sync ON) or local-only (sync OFF, D3); binding gate blocks requests on metadata-ahead and secret-ahead fixtures.
+- [ ] **Step 2–4: Fail → implement → pass.** CloudKit record type `SpotterSourceSecret` (fields: `sourceID: String`, `payload: Data`, `stamp: Data`, `deleted: Int64`); zone: default private zone (no custom zone — no sharing, no zone-sharing UI); per-record LWW by stamp; fetch via `CKQueryOperation` predicate on `sourceID`, subscribe via `CKQuerySubscription` (silent push) + poll on `.active` as fallback (push is best-effort). No test touches real `CKContainer` (owner device check covers it).
+- [ ] **Step 5: Commit.** `feat(sync): CloudKit secrets transport, keychain policy and binding gate`
+
+### Task 8: Store hooks (Preferences / Match / Sources + load origin)
+
+**Files:**
+- Modify: `Spotter/Stores/PreferencesStore.swift`, `MatchStore.swift`, `SourcesStore.swift`, `SpotterKit/Sources/Storage/SourceLibrary.swift` (+ `SourcesLoadOrigin`: `.file` / `.missing`; unreadable still throws).
+- Test: `SpotterTests/PreferencesSyncHookTests.swift`, `MatchSyncHookTests.swift`, `SourcesSyncHookTests.swift`, `SpotterKit/Tests/StorageTests/SourceLibraryLoadOriginTests.swift`.
+
+**Interfaces:**
+- `PreferencesStore.onLocalChange: (@MainActor (Preferences) -> Void)?`; `applySynced(_:)` — guarded no-op on equal, saves, never calls `onLocalChange`.
+- `MatchStore.onLocalChange`, `applySynced(_:)` — guarded, `overridesRevision += 1` → rematch, saves.
+- `SourcesStore.loadOrigin`; `onLocalChange: (@MainActor ([Source], Set<SourceID>) -> Void)?` fired once per accepted user commit (add/update/setEnabled/delete/move), never on rollback; `applySynced(_:effects:) async` — queues while a check/commit is in flight, adds with `.empty` status, updates in place, deletes via `pendingDeletions → finishDeletion`, reorders, bumps `contentRevision` once, `startRefresh(force:true)` for added/connection-changed (enabled only, gated by `CredentialBinding`), `cancelRefresh` for deleted/disabled. Under `isReadOnly` nothing applies.
+
+- [ ] **Step 1: Write failing tests** — each user edit fires `onLocalChange` once; equal `applySynced` publishes/saves nothing (Observation tracker); synced rename persists + bumps revision iff enabled; synced add triggers one forced stub load after secret present, none before; synced delete removes secrets/cache and survives relaunch; `applySynced` during in-flight `add` applies after commit keeping both; rolled-back add fires nothing; missing file → `.missing`; `MatchStore.applySynced` bumps revision + saves; failed-save interleavings and termination-at-boundary cases per reviewer B7.
+- [ ] **Step 2–4: Fail → implement → pass** (`swift test --package-path SpotterKit` + `scripts/test.sh`; compare hosted counts, noting the Shutdown-sim exit-149 gotcha).
+- [ ] **Step 5: Commit.** `feat(sync): store hooks for synced preferences, sources and overrides`
+
+### Task 9: SyncCoordinator, app wiring, purge restore, credential retry
+
+**Files:**
+- Create: `Spotter/Stores/SyncCoordinator.swift` (shared with TV via the `…0104` exception set).
+- Modify: `Spotter/App/SpotterApp.swift`, `SpotterTV/App/SpotterTVApp.swift`, `Spotter.xcodeproj/project.pbxproj` (link `CloudSync` to both app targets; exception-set entries).
+- Test: `SpotterTests/SyncCoordinatorTests.swift`, `SpotterTVTests/TVSyncPurgeRestoreTests.swift`.
+
+**Interfaces:**
+```swift
+@MainActor @Observable final class SyncCoordinator // init(engine:stateStore:preferences:sources:matches:migrateKeychain:); availability, conflicts, isEnabled; start() (after the three stores load; migration if enabled → engine.start → apply → listen); handleScenePhase(_:) (.active: synchronize + probe); setEnabled/resolve/dismiss; static func disabled(...) — demo/unit-test host, in-memory cloud, never the real adapter
+```
+
+- [ ] **Step 1: Write failing tests** — two coordinators on one `InMemoryCloud` + shared `InMemorySecretsTransport`: favorite/add/delete/conflict converge; sync-off device is silent then unions on re-enable; secrets written on the iPhone-coordinator arrive at the TV-coordinator and land in its Keychain (no manual entry in the happy path); debounce coalesces 5 edits into 1 KVS write (1 s, `Task.sleep(for:)`, flushed on `.background`); TV purge (delete `sources.json` + `sync.json`, relaunch stores → list + secrets restored, forced loads requested, no deletion effect); credentials-missing (transport unavailable) retried on `.active` + remote change, never an error state; manual TV entry writes Keychain + uploads via transport with no duplicate source; demo-launch coordinator never constructs the real adapter or real transport.
+- [ ] **Step 2–4: Fail → implement → pass** (`swift test --package-path SpotterKit`, `scripts/test.sh`, `SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test-tv.sh` with updated counts, `scripts/rules-check.sh`).
+- [ ] **Step 5: Commit.** `feat(sync): coordinator wiring, purge restore and credential retry`
+
+### Task 10: Entitlements, privacy, gates, verification record, owner device checklist
+
+**Files:**
+- Create: `Spotter/Spotter.entitlements`, `SpotterTV/SpotterTV.entitlements`, `docs/superpowers/verification/2026-12-01-icloud-sync.md`.
+- Modify: `project.pbxproj` (`CODE_SIGN_ENTITLEMENTS` all targets Debug+Release; synchronized-group exceptions), `scripts/rules-check.sh` (18→22 PASS: `kvs-single-adapter`, `ck-single-adapter` (`CKDatabase`/`CKRecord` only in `CloudKitSecretsTransport.swift`), `keychain-sync-scope`, `no-userdefaults`), `scripts/release-check.sh` (demo-strings + entitlements PASS lines), `PRIVACY.md` (D2 text incl. credentials in the user's own iCloud + Effective date), `SpotterTests/PrivacyManifestTests.swift`, `AGENTS.md` (Status/Decision log/Gotchas).
+
+**Content:** all three targets `com.apple.developer.ubiquity-kvstore-identifier = $(TeamIdentifierPrefix)com.emeraldpi.spotter` (explicit, not `$(CFBundleIdentifier)`, so iOS + tvOS share one store); `com.apple.developer.icloud-container-identifiers = [iCloud.com.emeraldpi.spotter]` + `com.apple.developer.icloud-services = [CloudKit]` (private DB only — no Drive/Documents); `keychain-access-groups = [$(AppIdentifierPrefix)com.emeraldpi.spotter]` (today's default group — existing items stay readable). `PrivacyInfo.xcprivacy` unchanged (KVS is not a required-reason API; no `UserDefaults`). `release-check.sh` gains a signed-archive entitlement check (effective identifier + container on all targets + matching profiles); simulator green alone is insufficient (reviewer B10).
+
+- [ ] **Step 1: Write failing gate tests** — manifest unchanged; entitlements files pin exactly the two keys; negative controls on a disposable tree copy (stray `NSUbiquitousKeyValueStore` / `UserDefaults` each fails exactly its rule).
+- [ ] **Step 2: Full gate on final SHA** — `swift test --package-path SpotterKit`, `scripts/test.sh`, `SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test-tv.sh`, `scripts/release-check.sh "$(mktemp -d)"`, `scripts/rules-check.sh` (22 PASS + 1 INFO). Record counts + exit codes in the verification record with automated/owner/gap columns per claim.
+- [ ] **Step 3: Owner device checklist (non-gating, same Apple ID)** — (1) iPhone adds source → iPad AND TV show it playable with NO manual entry (CloudKit secrets arrival; TV writes its local Keychain); manual TV entry kept as fallback and must not duplicate the row; (2) offline rename both sides → one conflict row, resolution converges; (3) delete with sync ON removes everywhere incl. secrets; with sync OFF removes locally only; (4) sign-out works locally, sign-in resumes pull-only-then-edit (D4); (5) upgrade keeps every source playable (migration report); (6) TV purge/reinstall restores list + secrets + re-downloads; (7) Xcode Cloud TestFlight build signs with KVS + CloudKit entitlements (re-check on signed archive).
+- [ ] **Step 4: Cleanup + commit** — delete all temp derived-data folders, scratchpads, throwaway worktrees (subagent cleanup rule). `docs: iCloud sync verification record and AGENTS update`. **Stop — no merge to `main` without owner order.**
+
+## Execution
+
+- Method: subagent-driven-development. Planner `claude-agent/opus` (done), plan reviewer `openai/gpt-6.2-astra` (done — REJECT as drafted, addressed above: D1–D6 + B1–B10 folded into Tasks 0–10). Coding subagents `claude-agent/sonnet`, implementation reviewers `openai/gpt-6.2-sol#max`, research `opencode-go/muse-spark-1.3-contributor` per AGENTS.md. Each task: coder → reviewer → next; whole-branch review at the end.
+- All owner decisions recorded 2026-12-01: D1 CloudKit private-DB secrets transport (manual TV entry fallback only); D2 default ON with same-release privacy/disclosure update; D3 local-only deletes while off; D4 pull-only account switch; D5 connection-fields-only conflict rows; D6 accept clock skew. Remaining assumptions: 90-day tombstones / 30-day quota compaction; no content dedupe of duplicate providers; KVS guarantee is best-effort convergence; CloudKit secrets records LWW with tombstones, same best-effort bar.
