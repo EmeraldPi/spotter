@@ -40,8 +40,7 @@ struct SourceSyncProjectionTests {
             ("ftp://host/", nil), ("http:///nohost", nil),
         ]
         for (input, expected) in cases {
-            let record = try #require(
-                SourceSyncProjection.record(from: Self.source(server: input, username: "alice"), stamp: Self.stamp), "\(input)")
+            let record = SourceSyncProjection.record(from: Self.source(server: input, username: "alice"), stamp: Self.stamp)
             #expect(record.xtreamServer.value?.absoluteString == expected, "\(input)")
             let text = try Self.encoded(record)
             for needle in ["password", "token", "example-password", "AbC123xYz", "get.php", "42.ts", "u:p", "frag", "/live", "/users", "/bob", "/a/b"] {
@@ -63,28 +62,104 @@ struct SourceSyncProjectionTests {
     }
 
     @Test func emailUsernameRecordPersistsWithoutUsername() throws {
-        let record = try #require(
-            SourceSyncProjection.record(from: Self.source(username: "person@example.com"), stamp: Self.stamp))
+        let record = SourceSyncProjection.record(from: Self.source(username: "person@example.com"), stamp: Self.stamp)
         #expect(record.xtreamUsername.value == nil)
         #expect(!(try Self.encoded(record)).contains("person@"))
     }
 
     @Test func urlShapedIdentifiers() throws {
-        #expect(SourceSyncProjection.record(from: Self.source(name: "http://user:pw@host/get.php?password=x"), stamp: Self.stamp) == nil)
-        let record = try #require(
-            SourceSyncProjection.record(from: Self.source(username: "https://host/?u=1"), stamp: Self.stamp))
-        #expect(record.xtreamUsername.value == nil)
+        // A URL-shaped NAME is field-scoped: the name becomes empty, the rest of the record is intact.
+        let named = Self.source(name: "http://user:pw@host/get.php?password=x", override: true, enabled: false)
+        let record = SourceSyncProjection.record(from: named, stamp: Self.stamp)
+        #expect(record.name.value == "")
+        #expect(record.id == named.id && record.addedAt == named.addedAt && record.kind.value == .xtream)
+        #expect(record.xtreamServer.value?.absoluteString == "https://host.example:8080")
+        #expect(record.xtreamUsername.value == "alice")
+        #expect(record.hasGuideOverride.value && !record.isEnabled.value)
+        #expect(!(try Self.encoded(record)).contains("pw@"))
+        let user = SourceSyncProjection.record(from: Self.source(username: "https://host/?u=1"), stamp: Self.stamp)
+        #expect(user.xtreamUsername.value == nil)
+    }
+
+    // MARK: type-level validation (no public path builds an unvalidated record)
+
+    static let hostileServers = [
+        "http://u:p@host:8080", "http://host:8080/get.php?password=x", "http://host/?token=abc", "http://host#frag",
+        "https://host/live/user/example-password/42.ts", "https://host/", "ftp://host", "http:///nohost", "file:///etc",
+    ]
+
+    static func reg<V>(_ value: V) -> LWWRegister<V> { LWWRegister(value: value, stamp: stamp) }
+
+    @Test func publicInitWithHostileServerThrows() {
+        for hostile in Self.hostileServers {
+            #expect(throws: (any Error).self, "\(hostile)") {
+                try SourceSyncRecord(
+                    id: .new(), addedAt: Self.epoch, name: Self.reg("P"), kind: Self.reg(.xtream),
+                    xtreamServer: Self.reg(URL(string: hostile)), xtreamUsername: Self.reg("alice"),
+                    hasGuideOverride: Self.reg(false), isEnabled: Self.reg(true))
+            }
+        }
+    }
+
+    @Test func publicInitSanitizesNameAndUsernameFieldScoped() throws {
+        let record = try SourceSyncRecord(
+            id: .new(), addedAt: Self.epoch, name: Self.reg("https://evil/?x=1"), kind: Self.reg(.xtream),
+            xtreamServer: Self.reg(URL(string: "https://ok.example:8080")), xtreamUsername: Self.reg("leak@example.com"),
+            hasGuideOverride: Self.reg(true), isEnabled: Self.reg(true))
+        #expect(record.name.value == "" && record.xtreamUsername.value == nil)
+        #expect(record.name.stamp == Self.stamp && record.xtreamUsername.stamp == Self.stamp)
+        #expect(record.xtreamServer.value?.absoluteString == "https://ok.example:8080" && record.hasGuideOverride.value)
+    }
+
+    static func recordJSON(id: String = SourceID.new().rawValue.uuidString, name: String = #""P""#, server: String, user: String = #""alice""#) -> String {
+        let st = #"{"millis":1,"counter":0,"device":"\#(StampTests.devA.rawValue.uuidString)"}"#
+        func reg(_ v: String) -> String { #"{"value":\#(v),"stamp":\#(st)}"# }
+        return """
+        {"id":"\(id)","addedAt":"2023-11-14T22:13:20.000Z","name":\(reg(name)),"kind":\(reg(#""xtream""#)),
+        "xtreamServer":\(reg(server)),"xtreamUsername":\(reg(user)),"hasGuideOverride":\(reg("false")),
+        "isEnabled":\(reg("true"))}
+        """
+    }
+
+    @Test func standaloneRecordDecodeWithHostileServerThrows() {
+        for hostile in Self.hostileServers {
+            let json = Self.recordJSON(server: "\"\(hostile)\"")
+            #expect(throws: (any Error).self, "\(hostile)") {
+                try SyncCoding.decode(SourceSyncRecord.self, from: Data(json.utf8))
+            }
+        }
+    }
+
+    @Test func standaloneRecordDecodeSanitizesNameAndUsername() throws {
+        let json = Self.recordJSON(name: #""http://u:p@h/?x=1""#, server: #""https://ok.example""#, user: #""a@b.com""#)
+        let record = try SyncCoding.decode(SourceSyncRecord.self, from: Data(json.utf8))
+        #expect(record.name.value == "" && record.xtreamUsername.value == nil)
+        #expect(record.xtreamServer.value?.absoluteString == "https://ok.example")
+        let text = try Self.encoded(record)
+        for needle in ["u:p", "a@b.com", "http://h"] { #expect(!text.contains(needle)) }
+    }
+
+    @Test func inboundUrlShapedNameKeepsTheRecordWithAnEmptyName() throws {
+        let id = SourceID.new()
+        let json = """
+        {"records":[\(Self.recordJSON(id: id.rawValue.uuidString, name: #""https://evil/?tvg=1""#, server: #""https://ok.example""#))],
+        "tombstones":[],"order":{"value":["\(id.rawValue.uuidString)"],"stamp":{"millis":1,"counter":0,"device":"\(StampTests.devA.rawValue.uuidString)"}}}
+        """
+        let doc = try SyncCoding.decode(SourcesSyncDocument.self, from: Data(json.utf8))
+        #expect(doc.sources.map(\.id) == [id])
+        #expect(doc.sources.first?.name == "" && doc.sources.first?.xtreamUsername == "alice")
     }
 
     @Test func acceptsCleanSourceAndKeepsOriginOnly() throws {
-        let record = try #require(SourceSyncProjection.record(from: Self.source(override: true), stamp: Self.stamp))
+        let record = SourceSyncProjection.record(from: Self.source(override: true), stamp: Self.stamp)
         #expect(record.source.xtreamServer?.absoluteString == "https://host.example:8080")
         #expect(record.source.xtreamUsername == "alice")
         #expect(record.source.hasGuideOverride)
     }
 
     @Test func m3uSourceWithNoServerProjects() {
-        #expect(SourceSyncProjection.record(from: Self.source(kind: .m3u, server: nil, username: nil), stamp: Self.stamp) != nil)
+        let record = SourceSyncProjection.record(from: Self.source(kind: .m3u, server: nil, username: nil), stamp: Self.stamp)
+        #expect(record.kind.value == .m3u && record.xtreamServer.value == nil && record.xtreamUsername.value == nil)
     }
 
     // MARK: wire bytes
@@ -132,7 +207,8 @@ struct SourceSyncProjectionTests {
             Self.source(name: "ok4", server: "http://host/?token=zzz"),
         ]
         let doc = SourcesSyncDocument.seeded(from: hostile, stamp: Self.stamp)
-        #expect(doc.records.count == 3)  // only the URL-shaped NAME is unprojectable
+        #expect(doc.records.count == 4)  // nothing is unprojectable; the URL-shaped name is emptied
+        #expect(doc.records[hostile[2].id]?.name.value == "")
         let text = String(decoding: try SyncCoding.encode(doc), as: UTF8.self)
         for needle in ["u:p", "password", "leak@", "example.com", "evil", "token", "zzz", "secret", "get.php"] {
             #expect(!text.contains(needle), "\(needle)")
@@ -218,6 +294,10 @@ struct SourceSyncProjectionTests {
         let x = edit({ $0.xtreamServer = URL(string: "https://other:9/bob") }, SyncStamp(millis: 30, counter: 0, device: StampTests.devA))
         let y = edit({ $0.xtreamUsername = "bob" }, SyncStamp(millis: 31, counter: 0, device: StampTests.devB))
         let z = edit({ $0.xtreamUsername = "dave" }, SyncStamp(millis: 32, counter: 0, device: StampTests.devA))
+        // Inputs that went over the wire (decode) are the same clean values: decode never reshapes a valid record.
+        for input in [x, y, z] {
+            #expect(try SyncCoding.decode(SourcesSyncDocument.self, from: try SyncCoding.encode(input)) == input)
+        }
         let orders = [[x, y, z], [x, z, y], [y, x, z], [y, z, x], [z, x, y], [z, y, x]]
         let left = try orders.map { try SyncCoding.encode($0[0].merged(with: $0[1]).merged(with: $0[2])) }
         let right = try orders.map { try SyncCoding.encode($0[0].merged(with: $0[1].merged(with: $0[2]))) }

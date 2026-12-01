@@ -147,15 +147,37 @@ struct SourcesSyncTests {
         #expect(again.tombstones[s.id] == Self.st(20))
     }
 
-    @Test func newlyProjectableSourceIsOrderedByTheEditNotLeftAtTheTail() {
-        let bad = Self.src("http://h/?name", server: "http://h", kind: .xtream)  // URL-shaped name: unprojectable
+    @Test func urlShapedNameSyncsWithAnEmptyNameInPlaceAndARenameRestampsOnlyTheName() throws {
+        let bad = Self.src("http://h/?name", server: "http://h", kind: .xtream)  // URL-shaped name: emptied, never skipped
         let first = Self.src("First", added: 1), last = Self.src("Last", added: 9)
         let base = Self.doc([first, bad, last], Self.st(1))
-        #expect(base.records[bad.id] == nil)
-        let fixed = Self.src("Fixed", id: bad.id, server: "http://h", kind: .xtream)  // renamed: now projectable
+        #expect(Self.names(base) == ["First", "", "Last"])
+        let fixed = Self.src("Fixed", id: bad.id, server: "http://h", kind: .xtream)
         let after = base.recording(from: [first, bad, last], to: [first, fixed, last], stamp: Self.st(5))
         #expect(Self.names(after) == ["First", "Fixed", "Last"])
-        #expect(after.order.stamp == Self.st(5))
+        #expect(after.order.stamp == Self.st(1))  // membership and order did not change
+        let record = try #require(after.records[bad.id])
+        #expect(record.name.stamp == Self.st(5) && record.xtreamServer.stamp == Self.st(1) && record.kind.stamp == Self.st(1))
+        // One URL-shaped name for another projects identically: nothing is restamped.
+        let other = Self.src("https://x/?y", id: bad.id, server: "http://h", kind: .xtream)
+        #expect(base.recording(from: [first, bad, last], to: [first, other, last], stamp: Self.st(5)) == base)
+    }
+
+    @Test func pathOnlyEditLeavesAForeignKVSServerAndItsStampUntouched() throws {
+        // KVS holds https://b (a newer edit from elsewhere) while this device still holds https://a/one locally.
+        let local = Self.src("X", server: "https://a/one", username: "u", kind: .xtream)
+        let seed = Self.doc([local], Self.st(1))
+        let remote = seed.recording(
+            from: [local], to: [Self.src("X", id: local.id, server: "https://b", username: "u", kind: .xtream)],
+            stamp: Self.st(5, 0, Self.b))
+        let kvs = seed.merged(with: remote)
+        #expect(kvs.records[local.id]?.xtreamServer.value?.absoluteString == "https://b")
+        var edited = local
+        edited.xtreamServer = URL(string: "https://a/two")  // the origin (https://a) is unchanged
+        let after = kvs.recording(from: [local], to: [edited], stamp: Self.st(9))
+        #expect(after == kvs)
+        let record = try #require(after.records[local.id])
+        #expect(record.xtreamServer.value?.absoluteString == "https://b" && record.xtreamServer.stamp == Self.st(5, 0, Self.b))
     }
 
     @Test func conflictNeedsALiveAncestor() {
@@ -269,12 +291,12 @@ struct SourcesSyncTests {
         #expect(!(conflict.kept + conflict.other).contains(":"))
     }
 
-    @Test func hostileInboundServerNeverReachesConflictStrings() throws {
-        // The hostile URL arrives through the record init, which reduces it to its safe form before any conflict.
+    @Test func hostileServerRecordCannotExistSoConflictStringsStayClean() throws {
+        // A hostile URL cannot enter a record (the init throws); an honest origin shows as its host only.
         let id = SourceID.new()
         let hostile = URL(string: "http://u:p@host:8080/get.php?password=x")
-        func record(_ server: URL?, _ stamp: SyncStamp) -> SourceSyncRecord {
-            SourceSyncRecord(
+        func record(_ server: URL?, _ stamp: SyncStamp) throws -> SourceSyncRecord {
+            try SourceSyncRecord(
                 id: id, addedAt: Self.now, name: LWWRegister(value: "X", stamp: Self.st(1)),
                 kind: LWWRegister(value: .xtream, stamp: Self.st(1)),
                 xtreamServer: LWWRegister(value: server, stamp: stamp),
@@ -285,9 +307,10 @@ struct SourcesSyncTests {
         func doc(_ r: SourceSyncRecord) -> SourcesSyncDocument {
             SourcesSyncDocument(records: [id: r], order: LWWRegister(value: [id], stamp: Self.st(1)))
         }
-        let base = doc(record(URL(string: "https://base.example"), Self.st(1)))
-        let local = doc(record(hostile, Self.st(5)))
-        let remote = doc(record(URL(string: "https://other.example"), Self.st(6, 0, Self.b)))
+        #expect(throws: (any Error).self) { try record(hostile, Self.st(5)) }
+        let base = doc(try record(URL(string: "https://base.example"), Self.st(1)))
+        let local = doc(try record(URL(string: "http://host:8080"), Self.st(5)))
+        let remote = doc(try record(URL(string: "https://other.example"), Self.st(6, 0, Self.b)))
         let result = SourcesSyncMerge.merge(local: local, remote: remote, base: base, now: Self.now)
         let conflict = try #require(result.conflicts.first)
         let text = conflict.kept + "|" + conflict.other
@@ -357,10 +380,13 @@ struct SourcesSyncTests {
         }
     }
 
-    @Test func recordingSkipsUnprojectableNewSources() {
-        let bad = Self.src("https://evil/?x=1", server: "http://host", kind: .xtream)
+    @Test func recordingAddsAUrlShapedNameSourceWithAnEmptyName() throws {
+        let bad = Self.src("https://evil/?x=1", server: "http://host", username: "u", kind: .xtream)
         let after = Self.doc([], Self.st(1)).recording(from: [], to: [bad], stamp: Self.st(2))
-        #expect(after.records.isEmpty)
+        let record = try #require(after.records[bad.id])
+        #expect(record.name.value == "" && record.xtreamUsername.value == "u")
+        #expect(record.xtreamServer.value?.absoluteString == "http://host")
+        #expect(after.sources.map(\.id) == [bad.id])
     }
 
     @Test func mergeLawsOnThreeStates() {

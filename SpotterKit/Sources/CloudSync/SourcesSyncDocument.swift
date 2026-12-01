@@ -21,13 +21,12 @@ public struct SourcesSyncDocument: Codable, Sendable, Equatable {
         self.order = order
     }
 
-    /// Every projectable source written at `stamp`. Unprojectable sources stay local-only.
+    /// Every source's projection written at `stamp`.
     public static func seeded(from sources: [Source], stamp: SyncStamp) -> SourcesSyncDocument {
         var records: [SourceID: SourceSyncRecord] = [:]
         var ids: [SourceID] = []
         for source in sources where records[source.id] == nil {
-            guard let record = SourceSyncProjection.record(from: source, stamp: stamp) else { continue }
-            records[source.id] = record
+            records[source.id] = SourceSyncProjection.record(from: source, stamp: stamp)
             ids.append(source.id)
         }
         return SourcesSyncDocument(records: records, order: LWWRegister(value: ids, stamp: stamp))
@@ -51,40 +50,35 @@ public struct SourcesSyncDocument: Codable, Sendable, Equatable {
         return result + rest.map(\.source)
     }
 
-    /// The document after a local edit `from` → `to`: stamps only the fields that changed, tombstones removed
-    /// sources, and restamps the order only when the relative order (or membership by addition) changed.
-    /// Unprojectable sources (URL-shaped name) are skipped: an existing record is left untouched, never deleted by
-    /// absence. The engine (Task 6) diffs the local sources against this document to find what the wire form
-    /// lost; Task 7 carries the full server URL and username through CloudKit.
+    /// The document after a local edit `from` → `to`: stamps only the fields whose PROJECTION changed, tombstones
+    /// removed sources, and restamps the order only when the relative order (or membership by addition) changed.
+    /// The no-op check compares the old local source's projection with the new one's, never the document's
+    /// current value: a local edit that leaves the wire form unchanged (a path-only server edit, one email
+    /// username for another, one URL-shaped name for another) restamps nothing, even when the document holds a
+    /// different value written elsewhere. The engine (Task 6) diffs the local sources against this document to
+    /// find what the wire form lost; Task 7 carries the full server URL and username through CloudKit.
     public func recording(from: [Source], to: [Source], stamp: SyncStamp) -> SourcesSyncDocument {
         var doc = self
         let oldByID = Dictionary(from.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let newIDs = Set(to.map(\.id))
 
         for source in to {
-            guard let projected = SourceSyncProjection.record(from: source, stamp: stamp) else { continue }
-            guard var existing = doc.records[source.id] else {
+            let projected = SourceSyncProjection.record(from: source, stamp: stamp)
+            guard let existing = doc.records[source.id] else {
                 doc.records[source.id] = projected
                 continue
             }
             // A source the cloud already knows that this device only just got: nothing to restamp.
             guard let old = oldByID[source.id] else { continue }
-            if old.name != source.name { existing.name = projected.name }
-            if old.kind != source.kind { existing.kind = projected.kind }
-            // A local edit that leaves the WIRE form unchanged (a path-only server edit, one email username for
-            // another) restamps nothing.
-            if old.xtreamServer != source.xtreamServer, projected.xtreamServer.value != existing.xtreamServer.value {
-                existing.xtreamServer = projected.xtreamServer
-            }
-            if old.xtreamUsername != source.xtreamUsername,
-               projected.xtreamUsername.value != existing.xtreamUsername.value {
-                existing.xtreamUsername = projected.xtreamUsername
-            }
-            if old.hasGuideOverride != source.hasGuideOverride {
-                existing.hasGuideOverride = projected.hasGuideOverride
-            }
-            if old.isEnabled != source.isEnabled { existing.isEnabled = projected.isEnabled }
-            doc.records[source.id] = existing
+            let before = SourceSyncProjection.record(from: old, stamp: stamp)
+            doc.records[source.id] = existing.adopting(
+                projected,
+                name: before.name.value != projected.name.value,
+                kind: before.kind.value != projected.kind.value,
+                server: before.xtreamServer.value != projected.xtreamServer.value,
+                username: before.xtreamUsername.value != projected.xtreamUsername.value,
+                guideOverride: before.hasGuideOverride.value != projected.hasGuideOverride.value,
+                enabled: before.isEnabled.value != projected.isEnabled.value)
         }
         for old in from where !newIDs.contains(old.id) {
             guard let record = doc.records[old.id] else { continue }
@@ -120,8 +114,7 @@ public struct SourcesSyncDocument: Codable, Sendable, Equatable {
         var doc = self
         var added: [SourceID] = []
         for source in local where doc.records[source.id] == nil && doc.tombstones[source.id] == nil {
-            guard let record = SourceSyncProjection.record(from: source, stamp: stamp) else { continue }
-            doc.records[source.id] = record
+            doc.records[source.id] = SourceSyncProjection.record(from: source, stamp: stamp)
             added.append(source.id)
         }
         if !added.isEmpty {
@@ -148,7 +141,8 @@ public struct SourcesSyncDocument: Codable, Sendable, Equatable {
         var order: LWWRegister<[SourceID]>
     }
 
-    /// Tolerant element: a record that cannot be decoded is skipped, not fatal.
+    /// Tolerant element: a record that cannot be decoded, or that the record type refuses (a server that is not
+    /// origin-only), is skipped, not fatal. A record that decodes is valid by construction.
     private struct LossyRecord: Decodable {
         var record: SourceSyncRecord?
         init(from decoder: any Decoder) throws { record = try? SourceSyncRecord(from: decoder) }
@@ -160,11 +154,12 @@ public struct SourcesSyncDocument: Codable, Sendable, Equatable {
         var order: LWWRegister<[SourceID]>
     }
 
-    /// Inbound records that fail the projection rules are dropped whole (never rewritten).
+    /// Inbound records the record type refuses are skipped whole; field rules (name, username) apply field-scoped
+    /// inside the record's own decoder.
     public init(from decoder: any Decoder) throws {
         let wire = try WireIn(from: decoder)
         self.init(order: wire.order)
-        for record in wire.records.compactMap(\.record) where SourceSyncProjection.isWireSafe(record) {
+        for record in wire.records.compactMap(\.record) {
             records[record.id] = records[record.id].map { $0.merged(with: record) } ?? record
         }
         for tomb in wire.tombstones {

@@ -38,6 +38,6 @@ public struct SyncConflict: Codable, Sendable, Hashable, Identifiable {
 
     public static func displayText(_ text: String?) -> String {
         guard let text else { return none }
-        return SourceSyncProjection.isSafeUsername(text) ? text : redacted
+        return SourceSyncRecord.isSafeUsername(text) ? text : redacted
     }
 }
