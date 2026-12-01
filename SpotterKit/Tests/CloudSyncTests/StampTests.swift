@@ -53,4 +53,25 @@ struct StampTests {
         #expect(try SyncCoding.decode(DeviceID.self, from: data) == Self.devA)
         #expect(DeviceID.new() != DeviceID.new())
     }
+
+    @Test func extremeWireStampsNeverTrapTheClock() {
+        let extreme = SyncStamp(millis: .max, counter: .max, device: Self.devB)
+        var clock = HybridClock(device: Self.devA, last: nil)
+        clock.observe(extreme)  // ignored: beyond the supported range
+        let s = clock.tick(now: Date(timeIntervalSince1970: 100))
+        #expect(s.millis == 100_000)
+        var resumed = HybridClock(device: Self.devA, last: extreme)
+        #expect(resumed.tick(now: Date(timeIntervalSince1970: 100)).millis == 100_000)
+        // Saturated supported checkpoint: still strictly increasing, no trap, no reissue.
+        let top = SyncStamp(millis: SyncStamp.maxSupportedMillis, counter: .max, device: Self.devA)
+        var sat = HybridClock(device: Self.devA, last: top)
+        let t1 = sat.tick(now: Date(timeIntervalSince1970: 100))
+        let t2 = sat.tick(now: Date(timeIntervalSince1970: 100))
+        #expect(t1 > top && t2 > t1)
+        // Absurd wall clocks clamp instead of trapping.
+        var c = HybridClock(device: Self.devA, last: nil)
+        _ = c.tick(now: Date(timeIntervalSince1970: .infinity))
+        _ = c.tick(now: Date(timeIntervalSince1970: -.infinity))
+        _ = c.tick(now: Date(timeIntervalSince1970: .nan))
+    }
 }

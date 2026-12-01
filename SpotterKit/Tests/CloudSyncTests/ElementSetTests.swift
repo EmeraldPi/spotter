@@ -94,4 +94,18 @@ struct ElementSetTests {
         let rev = Self.table()[2].merged(with: Self.table()[1]).merged(with: Self.table()[0])
         #expect(try SyncCoding.encode(rev) == d1)
     }
+
+    @Test func equalStampDifferentElementsMergeCommutatively() {
+        let stamp = Self.st(5)
+        var x = S(); x.insert(1, for: "k", at: stamp)
+        var y = S(); y.insert(2, for: "k", at: stamp)
+        var z = S(); z.insert(3, for: "k", at: stamp)
+        #expect(x.merged(with: y) == y.merged(with: x))
+        #expect(x.merged(with: y).live == ["k": 2])
+        #expect(x.merged(with: y).merged(with: z) == x.merged(with: y.merged(with: z)))
+        // Direct inserts in either order converge too.
+        var p = S(); p.insert(1, for: "k", at: stamp); p.insert(2, for: "k", at: stamp)
+        var q = S(); q.insert(2, for: "k", at: stamp); q.insert(1, for: "k", at: stamp)
+        #expect(p == q)
+    }
 }

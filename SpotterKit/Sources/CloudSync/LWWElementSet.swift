@@ -4,8 +4,8 @@ import Foundation
 ///
 /// Each key keeps its newest insert and its newest tombstone. A remove wins only over a STRICTLY older
 /// insert (equal stamps keep the element). Entries a tombstone has beaten are dropped, so the stored form is
-/// canonical and merge is commutative, associative and idempotent. Two inserts with an identical stamp must
-/// carry the same element (a stamp identifies one write).
+/// canonical and merge is commutative, associative and idempotent. Two inserts with an identical stamp but
+/// different elements resolve by the greater canonical encoding (`SyncTieBreak`).
 public struct LWWElementSet<Key: Codable & Hashable & Sendable, Element: Codable & Sendable & Equatable>:
     Codable, Sendable, Equatable
 {
@@ -38,7 +38,10 @@ public struct LWWElementSet<Key: Codable & Hashable & Sendable, Element: Codable
     }
 
     public mutating func insert(_ element: Element, for key: Key, at stamp: SyncStamp) {
-        if let current = entries[key], current.stamp >= stamp { return }
+        if let current = entries[key] {
+            if current.stamp > stamp { return }
+            if current.stamp == stamp && !SyncTieBreak.prefers(element, over: current.element) { return }
+        }
         entries[key] = Entry(key: key, element: element, stamp: stamp)
         normalize(key)
     }

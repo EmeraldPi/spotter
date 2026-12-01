@@ -38,4 +38,15 @@ struct RegisterTests {
             }
         }
     }
+
+    @Test func equalStampDifferentValuesMergeCommutatively() {
+        let stamp = SyncStamp(millis: 7, counter: 1, device: Self.a)
+        let x = R(value: "alpha", stamp: stamp)
+        let y = R(value: "beta", stamp: stamp)
+        let z = R(value: "gamma", stamp: stamp)
+        #expect(x.merged(with: y) == y.merged(with: x))
+        #expect(x.merged(with: y).value == "beta")
+        #expect(x.merged(with: y).merged(with: z) == x.merged(with: y.merged(with: z)))
+        #expect(x.merged(with: x) == x)
+    }
 }

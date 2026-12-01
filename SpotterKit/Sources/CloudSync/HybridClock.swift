@@ -8,12 +8,18 @@ public struct HybridClock: Sendable {
 
     public init(device: DeviceID, last: SyncStamp?) {
         self.device = device
-        self.lastMillis = last?.millis ?? Int64.min
-        self.lastCounter = last?.counter ?? 0
+        if let last, last.millis <= SyncStamp.maxSupportedMillis {
+            self.lastMillis = last.millis
+            self.lastCounter = last.counter
+        } else {
+            self.lastMillis = Int64.min
+            self.lastCounter = 0
+        }
     }
 
     public mutating func tick(now: Date) -> SyncStamp {
-        let wall = Int64((now.timeIntervalSince1970 * 1000).rounded(.down))
+        let raw = (now.timeIntervalSince1970 * 1000).rounded(.down)
+        let wall = raw.isNaN ? 0 : Int64(min(max(raw, 0), Double(SyncStamp.maxSupportedMillis)))
         if wall > lastMillis {
             lastMillis = wall
             lastCounter = 0
@@ -27,6 +33,7 @@ public struct HybridClock: Sendable {
     }
 
     public mutating func observe(_ stamp: SyncStamp) {
+        guard stamp.millis <= SyncStamp.maxSupportedMillis else { return }
         if stamp.millis > lastMillis || (stamp.millis == lastMillis && stamp.counter > lastCounter) {
             lastMillis = stamp.millis
             lastCounter = stamp.counter
