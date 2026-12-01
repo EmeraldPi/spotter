@@ -24,6 +24,13 @@ struct PlayerStatusOverlay: View {
                 EmptyView()
             }
             AudioSessionNotice()
+            // The receiver holds the picture: the local surface is blank, so the message sits centered where the
+            // video was. The stays-local notices stay between the control rows (PlayerAirPlayNotice owns them).
+            if let notice = PlayerAirPlayPlacement.overlayNotice(
+                isExternalVideoActive: controller.isExternalVideoActive)
+            {
+                PlayerOnReceiverNotice(message: notice.message)
+            }
             if let notice = controller.notice {
                 Text(notice)
                     .font(.footnote)
