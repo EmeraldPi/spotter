@@ -9,5 +9,7 @@ enum SyncEngineStateKeys {
     static let pendingSwitch = "engine.pendingSwitch"
     /// Deletions made before the first join, so that join honors them.
     static let pendingDeletes = "engine.pendingDeletes"
+    /// The account fingerprint pre-join deletions were captured under (an intent never crosses accounts).
+    static let pendingDeletesAccount = "engine.pendingDeletesAccount"
     static func conflictOther(_ conflictID: String) -> String { "engine.conflictOther.\(conflictID)" }
 }

@@ -257,19 +257,24 @@ struct SyncEngineFixRoundTests {
         cloud.deliverPending()
         var log: [String] = []
         a.engine.gateReleasedForTesting = { log.append("released") }
+        // Deterministic hand-off: the pull holds the gate; only once that is OBSERVED do we queue the second call,
+        // and we only let anything finish after the engine reports it waiting behind the gate.
         let pull = Task { await a.drain() }
+        for _ in 0..<1000 where !a.engine.isGateHeld { await Task.yield() }
+        #expect(a.engine.isGateHeld)
         let queued = Task { () -> SyncEngineOutcome? in
-            log.append("second call made")  // runs while the pull still holds the gate (it is suspended in I/O)
-            return await a.engine.localChanged({
+            await a.engine.localChanged({
                 log.append(a.local.sources.contains { $0.id == added.id } ? "provider sees pulled source" : "provider stale")
                 return a.local
             })
         }
+        for _ in 0..<1000 where a.engine.waitingOperations == 0 { await Task.yield() }
+        #expect(a.engine.waitingOperations == 1)  // proof: the second call is parked at the gate...
+        #expect(log.isEmpty)  // ...and has not evaluated its provider yet, nor has the pull released
         _ = await pull.value
         let outcome = try #require(await queued.value)
         a.engine.gateReleasedForTesting = nil
-        // The second call was made first, WAITED for the pull to release the gate, and only then read the snapshot.
-        #expect(Array(log.prefix(3)) == ["second call made", "released", "provider sees pulled source"])
+        #expect(Array(log.prefix(2)) == ["released", "provider sees pulled source"])
         #expect(outcome.sourceEffects.deleted.isEmpty)
         let doc = try #require(a.sourcesDoc)
         #expect(Set(doc.sources.map(\.id)) == [s1.id, added.id])

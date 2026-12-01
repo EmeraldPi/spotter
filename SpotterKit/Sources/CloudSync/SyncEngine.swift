@@ -24,10 +24,12 @@ import Storage
 ///   instead: nothing from it is applied, and the next trigger reports the changes again (the engine arms a
 ///   snapshot-relative pass for exactly that). Appliers (Task 9) MUST also discard an outcome whose `generation`
 ///   differs from the engine's current `generation` by the time they apply it.
-/// - The engine never seeds or pushes before the initial key-value sync has been observed (any key already
-///   readable, or an `.initialSync`/`.serverChange`/`.accountChange` notification; an empty account is signalled by
-///   an `.initialSync` with no keys, which Task 9 must synthesize after its wait), so a fresh process cannot
-///   overwrite cloud data it has not seen. An unavailable account makes no cloud call at all.
+/// - The engine never seeds or pushes before the initial key-value sync has been observed: the gate opens ONLY on
+///   an `.initialSync` notification (with keys, or with none for an empty account, which Task 9 must synthesize
+///   after its wait), is evaluated AFTER the account check (so an `.initialSync` that reveals a new account opens
+///   the gate for that account), and is closed again by `start` and every account change. Cached values and other
+///   notification reasons never open it, so a fresh process cannot overwrite cloud data it has not seen. An
+///   unavailable account makes no cloud call at all.
 ///
 /// ## Rules the engine enforces
 /// - First join (no stored document for a key) uses `joining`, never a merge against a seed, so local defaults
@@ -55,6 +57,9 @@ public final class SyncEngine {
     /// Test seam: runs right before the engine writes, after it decided to (used to flip the account mid-push).
     /// Test seam: called each time the serial gate is released (proves a queued call waited its turn).
     var gateReleasedForTesting: (@MainActor () -> Void)?
+    /// Test seams: whether an operation holds the gate and how many are queued behind it.
+    var isGateHeld: Bool { locked }
+    var waitingOperations: Int { waiters.count }
     var beforePushForTesting: (@MainActor () -> Void)?
 
     private let kvs: any KeyValueSyncStoring
@@ -69,6 +74,8 @@ public final class SyncEngine {
     private var initialSyncSeen = false
     private var pendingFresh = false
     private var durabilityFailed = false
+    /// Set by every account switch; cleared by a successful save, so no return path can leave a switch unsaved.
+    private var switchUnsaved = false
     /// Bumped by `start`, an account switch and `setEnabled`; stamped onto every outcome.
     public private(set) var generation = 0
     private var lastLocal: SyncSnapshot?
@@ -145,11 +152,10 @@ public final class SyncEngine {
         await acquire()
         defer { release() }
         guard started else { return SyncEngineOutcome() }
-        // The gate opens ONLY on an `.initialSync` (with keys, or empty for an empty account); never on cached
-        // values or other reasons. Seen even while sync is off, so re-enabling does not wait for a missed one.
-        if change.reason == .initialSync { initialSyncSeen = true }
         guard consent == .enabled else {
-            // While off, remember that the account moved: the hold must be installed when sync turns back on.
+            // Off: no account judgement is possible, but an initial sync is still an observation to remember so
+            // re-enabling does not wait for a missed one; and remember that the account moved.
+            if change.reason == .initialSync { initialSyncSeen = true }
             if change.reason == .accountChange { state.bases[SyncEngineStateKeys.pendingSwitch] = Data([1]) }
             availability = consent == .disabled ? .disabled : .unavailable
             await persist()
@@ -162,7 +168,10 @@ public final class SyncEngine {
             return SyncEngineOutcome()
         }
         let snapshot = local()
+        // Account FIRST: a switch resets the gate, and only then may this event's `.initialSync` open it, under
+        // the (possibly new) account. Cached values and other reasons never open it.
         let access = checkAccount(force: change.reason == .accountChange)
+        if change.reason == .initialSync { initialSyncSeen = true }
         return await cycle(local: snapshot, fingerprint: access.fingerprint)
     }
 
@@ -308,6 +317,7 @@ public final class SyncEngine {
     private func applySwitch(to fingerprint: Data?) {
         generation += 1
         initialSyncSeen = false  // the new account's cloud copy has not been read yet
+        switchUnsaved = true
         state.bases = [:]
         state.conflicts = []
         state.problem = nil
@@ -328,12 +338,17 @@ public final class SyncEngine {
     /// delete. Persisted in `bases` (dropped by an account switch, which also discards the pre-join intent).
     private var pendingDeletes: [SourceID: SyncStamp] {
         get {
+            // An intent captured under another account is never replayed into this one.
+            if let owner = state.bases[SyncEngineStateKeys.pendingDeletesAccount], owner != state.accountFingerprint {
+                return [:]
+            }
             guard let data = state.bases[SyncEngineStateKeys.pendingDeletes],
                 let list = try? SyncCoding.decode([Tombstone<SourceID>].self, from: data)
             else { return [:] }
             return Dictionary(list.map { ($0.id, $0.stamp) }, uniquingKeysWith: max)
         }
         set {
+            state.bases[SyncEngineStateKeys.pendingDeletesAccount] = newValue.isEmpty ? nil : state.accountFingerprint
             state.bases[SyncEngineStateKeys.pendingDeletes] = newValue.isEmpty
                 ? nil
                 : try? SyncCoding.encode(newValue.map { Tombstone(id: $0.key, stamp: $0.value) }.sorted { $0.id.rawValue.uuidString < $1.id.rawValue.uuidString })
@@ -433,9 +448,11 @@ public final class SyncEngine {
         // copy is unknown, so neither seeding nor pushing may happen. Cached values do not count.
         guard initialSyncSeen else {
             availability = .syncing
+            if switchUnsaved { await persist() }  // a restart must restore the new fingerprint, dropped bases and hold
             return stamped(SyncEngineOutcome())
         }
         let epoch = generation
+        let documentsBefore = state.documents  // restored if the account moves mid-pass
         let fresh = pendingFresh
         pendingFresh = false
         availability = .syncing
@@ -498,17 +515,22 @@ public final class SyncEngine {
                 // tombstones BEFORE the cloud is unioned in, so the join cannot restore what the user deleted.
                 var deleted = pendingDeletes
                 for id in local.deletedSources where deleted[id] == nil { deleted[id] = stamp }
-                var cloud = remoteSources.body
+                var cloud = remoteSources.body ?? SourcesSyncDocument.seeded(from: [], stamp: stamp)
                 for (id, at) in deleted {
-                    guard var doc = cloud, let record = doc.records[id] else { continue }
-                    let effective = max(doc.tombstones[id] ?? at, at)
-                    guard effective > record.latestStamp else { continue }  // a newer remote edit still wins
-                    doc.records[id] = nil
-                    doc.tombstones[id] = effective
-                    cloud = doc
+                    if let record = cloud.records[id] {
+                        let effective = max(cloud.tombstones[id] ?? at, at)
+                        guard effective > record.latestStamp else { continue }  // a newer remote edit still wins
+                        cloud.records[id] = nil
+                        cloud.tombstones[id] = effective
+                    } else {
+                        // No cloud record (no key, or a key that never had it): the explicit deletion is still
+                        // recorded, so a source that shows up later cannot undo it.
+                        cloud.tombstones[id] = max(cloud.tombstones[id] ?? at, at)
+                    }
                 }
                 let kept = local.sources.filter { deleted[$0.id] == nil }
-                merged = cloud?.joining(kept, stamp: stamp) ?? SourcesSyncDocument.seeded(from: kept, stamp: stamp)
+                merged = remoteSources.body == nil && deleted.isEmpty
+                    ? SourcesSyncDocument.seeded(from: kept, stamp: stamp) : cloud.joining(kept, stamp: stamp)
                 effects = SourcesSyncMerge.effects(local: beforeSources, merged: merged)
             }
             merged.pruneTombstones(olderThan: tombstoneCutoff)
@@ -566,6 +588,11 @@ public final class SyncEngine {
                 merged = (remoteOverrides.body?.joining(ownPins, stamp: stamp)
                     ?? OverridesSyncDocument.seeded(from: ownPins, stamp: stamp))
                     .pruningExclusions(before: exclusionCutoff)
+                // Their pins are tombstoned too, whether or not the cloud has them, so a pin that reaches the
+                // cloud later from an older view cannot revive them.
+                for pin in local.overrides.pins where deleted.contains(pin.sourceID) {
+                    if let key = try? PinKey(networkKey: pin.networkKey, sourceID: pin.sourceID) { merged.pins.remove(key, at: stamp) }
+                }
             }
             // Pins of every source that is gone: removed remotely (effects) OR tombstoned in the merged document,
             // including a LOCAL deletion whose source already left the stored document (no `deleted` effect then).
@@ -602,7 +629,6 @@ public final class SyncEngine {
         plan(SyncKeys.preferences, mergedPrefs, remotePrefs)
         plan(SyncKeys.sources, mergedSources, remoteSources)
         plan(SyncKeys.overrides, mergedOverrides, remoteOverrides)
-        if state.documents[SyncKeys.sources] != nil, state.documents[SyncKeys.overrides] != nil { pendingDeletes = [:] }
 
         var blocked = false
         var fenced = false
@@ -627,6 +653,12 @@ public final class SyncEngine {
             }
         }
 
+        // Pre-join deletions are forgotten only once their tombstones are in the cloud (or the cloud already has
+        // them): never while a push is held, blocked, rejected or fenced.
+        let tombstonesLanded = pending.isEmpty || (!blocked && !fenced && !quota && !isPushHeld)
+        if state.documents[SyncKeys.sources] != nil, state.documents[SyncKeys.overrides] != nil, tombstonesLanded {
+            pendingDeletes = [:]
+        }
         state.problem = newerSchema ? .newerSchema : (quota ? .quotaExceeded : nil)
         if fenced {
             if case .unavailable = account.current() { availability = .unavailable } else { availability = .syncing }
@@ -639,6 +671,9 @@ public final class SyncEngine {
         if generation != epoch {
             // The account moved during the pass: nothing it computed may reach the caller under the new epoch.
             // Report against the snapshot on the next pass instead (nothing was applied).
+            // Documents revert too: what was merged came from the OLD account and must never be replayed as news
+            // under the new one (the new bases, fingerprint and hold stay as `applySwitch` set them).
+            state.documents = documentsBefore
             pendingFresh = true
             lastLocal = Self.cleared(local)
             await persist()
@@ -727,6 +762,7 @@ public final class SyncEngine {
         do {
             try await stateStore.save(state)
             durabilityFailed = false
+            switchUnsaved = false
         } catch {
             durabilityFailed = true
         }

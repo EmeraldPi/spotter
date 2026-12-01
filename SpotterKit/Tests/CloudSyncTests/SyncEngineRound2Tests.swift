@@ -99,7 +99,7 @@ struct SyncEngineRound2Tests {
 
     // MARK: 3. Outcomes are stamped with the START generation; a mid-pass switch yields nil
 
-    @Test func anAccountSwitchInsideAPassYieldsNoOutcomeAndNoUpToDate() async throws {
+    @Test func anAccountSwitchInsideAPassYieldsNoOutcomeAndNeverReplaysOldAccountNews() async throws {
         let cloud = InMemoryCloud(), clock = ClockBox()
         let s = F.source("S")
         let a = SyncTestDevice(cloud: cloud, id: F.devA, clock: clock, local: F.snapshot(sources: [s]))
@@ -115,19 +115,34 @@ struct SyncEngineRound2Tests {
         }
         cloud.deliverPending()  // B's deletion is readable by A, notification still queued
         let started = a.engine.generation
-        a.engine.beforePushForTesting = { a.probe.state = .available(fingerprint: Data(repeating: 7, count: 32)) }
+        // The account moves while A's pass is about to push: the new account's cloud is empty.
+        a.engine.beforePushForTesting = {
+            cloud.switchAccount()
+            a.probe.state = .available(fingerprint: Data(repeating: 7, count: 32))
+        }
         a.local.preferences.favoriteTeams.append(F.team("nba", "1"))  // something to push, so the fence is reached
         clock.advance(5)
         let outcome = await a.engine.localChanged({ a.local })
         #expect(outcome == nil)  // nothing from the old account's pass may be applied
         #expect(a.engine.generation > started)
-        #expect(a.local.sources.map(\.id) == [s.id])  // the deletion was NOT delivered under the new generation
+        #expect(a.local.sources.map(\.id) == [s.id])  // the old account's deletion was NOT delivered
         if case .upToDate = a.engine.availability { Issue.record("a fenced pass must not be upToDate") }
-        // The next pass (after the new account's initial sync) reports the deletion once, in the new generation.
+        // After the new account's initial sync the old account's deletion is gone for good, not replayed.
         a.engine.beforePushForTesting = nil
         let retried = try #require(await a.engine.remoteChanged(KeyValueSyncChange(reason: .initialSync, keys: []), local: { a.local }))
-        #expect(retried.sourceEffects.deleted == [s.id])
+        #expect(retried.sourceEffects.deleted.isEmpty)
+        #expect(a.local.sources.map(\.id) == [s.id])
         #expect(retried.generation == a.engine.generation)
+        // A post-switch local edit emits normally (and lifts the hold).
+        let writes = a.kvs.writes
+        clock.advance(5)
+        let edit = try #require(await a.engine.localChanged({
+            var snapshot = a.local
+            snapshot.sources.append(F.source("New"))
+            return snapshot
+        }))
+        #expect(edit.generation == a.engine.generation)
+        #expect(a.kvs.writes > writes)
     }
 
     // MARK: 4. Blind-blind races converge by newer-wins with no rows (accepted behavior)
