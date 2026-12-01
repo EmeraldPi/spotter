@@ -33,7 +33,7 @@ let package = Package(
             dependencies: ["SpotterModels", .product(name: "AetherEngine", package: "AetherEngine")]),
         .target(name: "SpotterSearch", dependencies: ["SpotterModels", "Matching", "SpotterFeed"]),
         .target(name: "SpotterAbout", resources: [.process("Resources/Licenses")]),
-        .target(name: "CloudSync", dependencies: ["SpotterModels"]),
+        .target(name: "CloudSync", dependencies: ["SpotterModels", "Storage"]),
         .testTarget(name: "SpotterModelsTests", dependencies: ["SpotterModels"]),
         .testTarget(name: "SpotterNetworkingTests", dependencies: ["SpotterNetworking"]),
         .testTarget(name: "ESPNClientTests", dependencies: ["ESPNClient", "SpotterNetworking"], resources: [.copy("Fixtures")]),

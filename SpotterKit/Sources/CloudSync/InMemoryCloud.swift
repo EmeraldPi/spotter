@@ -1,0 +1,42 @@
+import Foundation
+
+/// A shared in-memory stand-in for iCloud key-value storage, for tests and the demo.
+///
+/// Models the properties sync correctness depends on: a write lands on the server at once and is last-writer-
+/// wins per key; OTHER devices learn of it only when `deliverPending()` runs; the writing device is never
+/// told about its own write. A device created after data exists gets it as one `.initialSync`.
+@MainActor
+public final class InMemoryCloud {
+    /// While `true`, non-removal writes are rejected and the writer gets a `.quotaViolation` on delivery.
+    public var quotaExceeded = false
+
+    private var server: [String: Data] = [:]
+    private var devices: [InMemoryKeyValueSyncStore] = []
+
+    public init() {}
+
+    public func device() -> InMemoryKeyValueSyncStore {
+        let device = InMemoryKeyValueSyncStore(cloud: self)
+        if !server.isEmpty { device.pending.initial = Set(server.keys) }
+        devices.append(device)
+        return device
+    }
+
+    /// Delivers every queued change to its device, in a fixed order.
+    public func deliverPending() {
+        for device in devices { device.deliver(server: server) }
+    }
+
+    /// The account changes: the server and every device's local copy are emptied, and each device is told
+    /// `.accountChange` on the next delivery (keys: what existed before).
+    public func switchAccount() {
+        let previous = Set(server.keys)
+        server = [:]
+        for device in devices { device.resetForAccountSwitch(previousServerKeys: previous) }
+    }
+
+    func write(_ data: Data?, forKey key: String, from writer: InMemoryKeyValueSyncStore) {
+        server[key] = data
+        for device in devices where device !== writer { device.pending.noteServerChange(key) }
+    }
+}

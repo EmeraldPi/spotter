@@ -39,6 +39,12 @@ public enum StorageLocation {
         persistentBase.appending(path: "overrides.json")
     }
 
+    /// Caches/Spotter/sync.json on tvOS (Application Support on iOS; per-device sync state, a mirror of the
+    /// Keychain `sync-enabled` flag plus merge bookkeeping; never secrets)
+    public static var syncStateFile: URL {
+        persistentBase.appending(path: "sync.json")
+    }
+
     /// Caches/Spotter/schedule.json
     public static var scheduleCacheFile: URL {
         URL.cachesDirectory.appending(path: "Spotter/schedule.json")

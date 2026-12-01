@@ -1,0 +1,35 @@
+import Foundation
+
+/// One batch of key-value changes the system (or the in-memory fake) reports to this device.
+public struct KeyValueSyncChange: Sendable, Equatable {
+    public enum Reason: Sendable, Equatable {
+        /// Another device wrote these keys.
+        case serverChange
+        /// First sync on this device: the server's values arrived.
+        case initialSync
+        /// A local write was rejected for exceeding the store's quota.
+        case quotaViolation
+        /// The iCloud account changed; everything may differ.
+        case accountChange
+    }
+
+    public let reason: Reason
+    public let keys: [String]
+
+    public init(reason: Reason, keys: [String]) {
+        self.reason = reason
+        self.keys = keys
+    }
+
+    /// Maps the system's change-reason codes (`NSUbiquitousKeyValueStore*Change`: 0 server, 1 initial sync,
+    /// 2 quota violation, 3 account). Any other code is unknown and yields `nil`, never a guess.
+    public init?(reasonCode: Int, keys: [String]) {
+        switch reasonCode {
+        case 0: self.init(reason: .serverChange, keys: keys)
+        case 1: self.init(reason: .initialSync, keys: keys)
+        case 2: self.init(reason: .quotaViolation, keys: keys)
+        case 3: self.init(reason: .accountChange, keys: keys)
+        default: return nil
+        }
+    }
+}
