@@ -1,7 +1,7 @@
 import CloudSync
 import Foundation
 
-/// Pure copy for the iCloud sync Settings section, shared with tvOS (no UIKit, no `#if os(`).
+/// Pure copy for the iCloud sync Settings section, shared with tvOS (no UIKit, no platform conditionals).
 ///
 /// OWNER COPY REVIEW: every string in this file is new, unreviewed copy.
 enum SyncStatusPresentation {

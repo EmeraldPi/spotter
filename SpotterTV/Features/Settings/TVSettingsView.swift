@@ -13,6 +13,14 @@ struct TVSettingsView: View {
     }
     #endif
 
+    private var demoSync: SyncSettingsSnapshot? {
+        #if DEBUG
+        SyncDemoArgument.value.map(SyncPreviewData.snapshot(for:))
+        #else
+        nil
+        #endif
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
             List {
@@ -29,6 +37,7 @@ struct TVSettingsView: View {
                 }
                 TVAppearanceSection()
                 TVRefreshIntervalsSection()
+                TVSyncSection(demo: demoSync)
                 Section {
                     NavigationLink(value: SettingsRoute.about) {
                         Label("About", systemImage: "info.circle")
