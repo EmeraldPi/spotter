@@ -7,9 +7,12 @@ import SpotterModels
 ///   newer unpin removes, a re-pin after an unpin wins (element-set semantics).
 /// - Exclusions are keyed by `ExclusionKey` and carry `createdAt`; replicas union them and keep the EARLIEST
 ///   `createdAt`. There are no tombstones: an exclusion only ever leaves by aging out of the 7-day window, which
-///   every replica applies to the merged result (cutoff exclusive, exactly like `MatchOverrides.pruneExclusions`).
+///   every replica applies to BOTH merge inputs before joining (cutoff exclusive, exactly like
+///   `MatchOverrides.pruneExclusions`).
 /// - Pins for sources that are not live are dropped from the projection but stay in the document, so a source
-///   that arrives later (or is re-added) gets its pins back; they leave only through pin-tombstone pruning.
+///   that arrives later (or is re-added) gets its pins back; they leave only through pin-tombstone pruning. When
+///   liveness is unknown (the Sources domain is newer-schema/unmergeable) the projection passes `nil` and keeps
+///   every pin verbatim.
 ///
 /// Every key and element is validated by its type or at the boundary that builds the document; decoding skips
 /// invalid items one by one, so a damaged payload never loses its valid siblings.
@@ -43,7 +46,7 @@ public struct OverridesSyncDocument: Codable, Sendable, Equatable {
 
     /// The document after a local edit `from` → `to`: only what the EDIT changed is written. A pin whose
     /// old-local and new-local values differ is inserted (unless the document already shows that channel), a
-    /// pin removed locally is tombstoned (only if the document holds it live), and exclusions new to the local
+    /// pin removed locally is ALWAYS tombstoned (whether or not the document holds it live), and exclusions new to the local
     /// set are added. A local prune (an exclusion that left `to`) writes nothing: exclusions have no tombstones.
     public func recording(from: MatchOverrides, to: MatchOverrides, stamp: SyncStamp) -> OverridesSyncDocument {
         var doc = self
@@ -81,11 +84,13 @@ public struct OverridesSyncDocument: Codable, Sendable, Equatable {
     // MARK: projection and pruning
 
     /// The local `MatchOverrides` this document projects to, in deterministic order. Pins whose source is not in
-    /// `liveSources` are left out (they stay in the document); exclusions older than `pruneBefore` are left out
-    /// (cutoff exclusive: `createdAt == pruneBefore` is kept).
-    public func overrides(liveSources: Set<SourceID>, pruneBefore cutoff: Date) -> MatchOverrides {
+    /// `liveSources` are left out (they stay in the document); `nil` means no liveness filtering at all (the
+    /// Sources domain is newer-schema/unmergeable, so nothing is known about liveness and every pin is kept
+    /// verbatim). Exclusions older than `pruneBefore` are left out (cutoff exclusive: `createdAt == pruneBefore`
+    /// is kept).
+    public func overrides(liveSources: Set<SourceID>?, pruneBefore cutoff: Date) -> MatchOverrides {
         let pinList = pins.live
-            .filter { liveSources.contains($0.key.sourceID) }
+            .filter { liveSources?.contains($0.key.sourceID) ?? true }
             .sorted {
                 ($0.key.networkKey, $0.key.sourceID.rawValue.uuidString)
                     < ($1.key.networkKey, $1.key.sourceID.rawValue.uuidString)
@@ -111,7 +116,8 @@ public struct OverridesSyncDocument: Codable, Sendable, Equatable {
     /// `createdAt` is not before the cutoff (cutoff exclusive, like `MatchOverrides.pruneExclusions`), with both
     /// sides rounded to the millisecond. Rounding the cutoff too means an exclusion created exactly at a
     /// fractional cutoff is kept, never dropped by the rounding of its own date. The only difference from the
-    /// local rule is sub-millisecond: a date within half a millisecond below the cutoff is kept.
+    /// local rule is sub-millisecond: a date less than one millisecond below the cutoff is kept when both round to
+    /// the same millisecond. (Across devices the 7-day boundary is only as exact as their clocks, D6.)
     static func isRetained(_ createdAt: Date, cutoff: Date) -> Bool {
         canonical(createdAt) >= canonical(cutoff)
     }

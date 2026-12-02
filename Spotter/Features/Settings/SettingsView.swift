@@ -21,6 +21,8 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
+            // The proxy exists only for the DEBUG sync demo (scrolls the iCloud section into view at launch); in
+            // Release nothing uses it, and the reader adds no behavior.
             ScrollViewReader { proxy in
             List {
                 Section("Games") {

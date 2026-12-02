@@ -43,6 +43,12 @@ import Storage
 /// that this device wrote the source to CloudKit (a confirmed live upload adds it; nothing else does): `remove`
 /// writes a tombstone only for those sources.
 ///
+/// ### Unpublished local edits (dirty hold)
+/// `publish` and `commitValidated` mark the source dirty; a confirmed upload (or a superseding winner, `remove`, a
+/// local-only skip) clears it. While dirty, `receive` answers `.held(.localEditPending)` for that source: nothing
+/// is adopted or dropped, and the coordinator re-delivers the records after the next confirmed upload. `remove`
+/// also dequeues the source's queued LIVE record, so a never-uploaded record cannot upload after the delete.
+///
 /// ### Atomic apply, same-origin path edits (C2)
 /// A record NEWER than the last applied one is applied as a whole: secrets, then the connection (the REQUIRED
 /// `applyConnection`, with `.adopt`), written together and rolled back together; the binding and watermark advance
@@ -133,6 +139,11 @@ public actor SecretSyncService {
     private var localIntent: [SourceID: SyncStamp]
     /// Proof of a prior CloudKit write by this device: a confirmed live upload adds the source, nothing else does.
     private var uploaded: Set<SourceID>
+    /// Sources with a local connection/credential edit that is not confirmed in the cloud yet (set by `publish`
+    /// and `commitValidated`, cleared by a confirmed upload, a superseding winner, `remove` or a local-only
+    /// skip). Incoming records for them are HELD, not adopted. In memory: the coordinator re-publishes from the
+    /// Keychain after a restart, which sets it again.
+    private var dirty: Set<SourceID> = []
     /// The authoritative current pair per source (restored from `state`).
     private var current: [SourceID: ConfigStamps]
     /// Per source, advanced by every explicit local change of that source.
@@ -217,6 +228,7 @@ public actor SecretSyncService {
         guard unchanged() else { binding.invalidate(id); return false }
         binding.setCredential(stamps.revision, for: id)
         localIntent[id] = max(localIntent[id] ?? stamp, stamp)
+        dirty.insert(id)  // unpublished until a confirmed upload
         return true
     }
 
@@ -228,12 +240,16 @@ public actor SecretSyncService {
         let id = source.id
         let mine = fence[id]
         guard await isSyncEnabled() else { return .skippedSyncOff }
-        guard let payload = SecretPayload.make(secrets: secrets, source: source) else { return .skippedLocalOnly }
+        guard let payload = SecretPayload.make(secrets: secrets, source: source) else {
+            dirty.remove(id)  // nothing is ever uploaded for it: no unpublished edit to wait for
+            return .skippedLocalOnly
+        }
         let stamp = await nextStamp()
         guard fence[id] == mine else { return .aborted }
         let record = SecretRecord.live(sourceID: id, payload: payload, configStamps: configStamps, stamp: stamp)
         await outbox.enqueue(record)
         localIntent[id] = max(localIntent[id] ?? stamp, stamp)
+        dirty.insert(id)
         let result = await absorb(outbox.flush())
         // Only THIS source's conflict is reported here; other queued records keep their own winners.
         if let winner = result.superseded.first(where: { $0.sourceID == id }) { return .superseded(winner: winner) }
@@ -255,6 +271,11 @@ public actor SecretSyncService {
         guard fence[sourceID] == mine else { return .aborted }
         let pair = current[sourceID]
         let tombstone = enabled && uploaded.contains(sourceID)
+        // The source is being deleted: a queued LIVE record (never confirmed in the cloud) must not upload after
+        // the delete, on this path or the local-only one. A confirmed earlier upload is covered by the tombstone.
+        await outbox.dropLive(sourceID: sourceID)
+        dirty.remove(sourceID)
+        guard fence[sourceID] == mine else { return .aborted }
         try await local.setSourceSecrets(nil, for: sourceID)
         guard fence[sourceID] == mine else { binding.invalidate(sourceID); return .deletedLocalOnly }
         binding.remove(sourceID)
@@ -278,7 +299,12 @@ public actor SecretSyncService {
         for (id, stamp) in result.confirmed {
             applied[id] = max(applied[id] ?? stamp, stamp)
             if result.confirmedTombstones.contains(id) { uploaded.remove(id) } else { uploaded.insert(id) }
+            // The newest local intent is now in the cloud: nothing unpublished is left to protect.
+            if stamp >= (localIntent[id] ?? stamp) { dirty.remove(id) }
         }
+        // Our record lost to a strictly newer cloud record: the local edit is not going to win, so the winner must
+        // be received (it then discards ours); holding it back would wait forever.
+        for winner in result.superseded { dirty.remove(winner.sourceID) }
         return result
     }
 
@@ -313,11 +339,16 @@ public actor SecretSyncService {
         let id = record.sourceID
         let token = await acquire(id)
         defer { release(id, token) }
-        // After the lock, before any mutation: cancellation, consent, then the source's fence.
+        // After the lock, before any mutation: cancellation, consent, cancellation again (consent is an await),
+        // then the source's fence.
         guard !Task.isCancelled else { return .ignored }
         guard await isSyncEnabled() else { return .syncOff }
+        guard !Task.isCancelled else { return .ignored }
         let fresh = { [unowned self] in self.fence[id] == fenceAtStart && self.current[id] == pair }
         guard fresh() else { return .ignored }
+        // An unpublished local edit outranks anything incoming: hold (not adopted, not dropped) until the next
+        // confirmed upload; the coordinator re-delivers held records after it.
+        guard !dirty.contains(id) else { return .held(.localEditPending) }
         let floor = [applied[id], localIntent[id]].compactMap { $0 }.max()
         var decision = SecretApplier.decide(record: record, kvs: kvs, kvsTombstoned: tombstoned, applied: floor)
         // A replay of exactly the last confirmed record binds again when the binding is not satisfied.
@@ -343,14 +374,20 @@ public actor SecretSyncService {
         guard let payload = record.payload, let stamps = record.configStamps else { return .failed }
         let prior: SourceSecrets?
         do { prior = try await local.sourceSecrets(id) } catch { return fresh() ? .failed : .ignored }
-        guard fresh() else { return .ignored }
+        // Before the first mutation, after the await: cancelled, stale, or beaten by a newer confirmed record
+        // while we waited (an older record never overwrites a newer watermark) = zero mutations.
+        guard !Task.isCancelled, fresh(), record.stamp >= (applied[id] ?? record.stamp) else { return .ignored }
         do { try await local.setSourceSecrets(payload.secrets, for: id) } catch {
             guard fresh() else { binding.invalidate(id); return .ignored }
             return .failed
         }
         guard fresh() else { binding.invalidate(id); return .ignored }
         let accepted: Bool?
-        do { accepted = try await applyConnection(id, payload, .adopt) } catch { accepted = nil }
+        if Task.isCancelled {
+            accepted = nil  // cancelled after the write: do not touch the connection; roll the secrets back below
+        } else {
+            do { accepted = try await applyConnection(id, payload, .adopt) } catch { accepted = nil }
+        }
         guard fresh() else { binding.invalidate(id); return .ignored }
         guard accepted == true else {
             do { try await local.setSourceSecrets(prior, for: id) } catch {
@@ -361,13 +398,14 @@ public actor SecretSyncService {
             return accepted == false ? .declined : .failed
         }
         binding.setCredential(stamps.revision, for: id)
-        applied[id] = record.stamp
+        applied[id] = max(applied[id] ?? record.stamp, record.stamp)  // max-monotonic: never downgraded
         await outbox.discard(sourceID: id, supersededBy: record.stamp)
         return .applied(supplements: payload)
     }
 
     private func commitFill(_ record: SecretRecord, fresh: () -> Bool, applyConnection: ConnectionApplier) async -> ReceiveOutcome {
         guard let payload = record.payload, payload.serverURL != nil || payload.username != nil else { return .ignored }
+        guard !Task.isCancelled, fresh() else { return .ignored }  // the applier is the mutation
         let accepted: Bool
         do { accepted = try await applyConnection(record.sourceID, payload, .fillMissing) } catch {
             return fresh() ? .failed : .ignored
@@ -378,13 +416,14 @@ public actor SecretSyncService {
 
     private func commitRemoval(_ record: SecretRecord, fresh: () -> Bool) async -> ReceiveOutcome {
         let id = record.sourceID
+        guard !Task.isCancelled, fresh(), record.stamp >= (applied[id] ?? record.stamp) else { return .ignored }
         do { try await local.setSourceSecrets(nil, for: id) } catch {
             guard fresh() else { binding.invalidate(id); return .ignored }
             return .failed
         }
         guard fresh() else { binding.invalidate(id); return .ignored }
         binding.setCredential(nil, for: id)
-        applied[id] = record.stamp
+        applied[id] = max(applied[id] ?? record.stamp, record.stamp)  // max-monotonic: never downgraded
         await outbox.discard(sourceID: id, supersededBy: record.stamp)
         return .removed
     }

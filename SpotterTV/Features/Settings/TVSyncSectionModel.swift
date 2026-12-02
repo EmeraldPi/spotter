@@ -8,6 +8,8 @@ import Foundation
 @MainActor @Observable
 final class TVSyncSectionModel {
     private var demoState: SyncSettingsSnapshot?
+    /// The demo's fixed "now": a wall-clock instant would make the demo's text drift from run to run.
+    private static let demoInstant = Date(timeIntervalSince1970: 1_800_000_000)
 
     init(demo: SyncSettingsSnapshot?) {
         demoState = demo
@@ -21,7 +23,7 @@ final class TVSyncSectionModel {
     func toggle(live coordinator: SyncCoordinator) async {
         if var demo = demoState {
             demo.isEnabled.toggle()
-            demo.availability = demo.isEnabled ? .upToDate(.now) : .disabled
+            demo.availability = demo.isEnabled ? .upToDate(Self.demoInstant) : .disabled
             demoState = demo
         } else {
             await coordinator.setEnabled(!coordinator.isEnabled)

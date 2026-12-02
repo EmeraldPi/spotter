@@ -10,7 +10,9 @@ import SwiftUI
 struct SyncSettingsSection: View {
     @Environment(SyncCoordinator.self) private var coordinator
     @Environment(SourcesStore.self) private var sourcesStore
-    /// Demo only (DEBUG): fixed values instead of the coordinator's. Always nil in Release.
+    /// Demo only (DEBUG): a FIXED state shown instead of the coordinator's. It never changes: taps reach the inert
+    /// demo coordinator, so the picture stays as captured (the tvOS demo, unlike this one, applies clicks to its own
+    /// local copy). Always nil in Release.
     let demo: SyncSettingsSnapshot?
 
     init(demo: SyncSettingsSnapshot? = nil) {

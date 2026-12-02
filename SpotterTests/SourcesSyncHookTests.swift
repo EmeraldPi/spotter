@@ -19,7 +19,10 @@ final class LocalChanges {
         var deleted: Set<SourceID>
     }
     var entries: [Entry] = []
+    /// The full source list of every local-change snapshot, in order (names included), parallel to `entries`.
+    var snapshots: [[Source]] = []
     var count: Int { entries.count }
+    func reset() { entries.removeAll(); snapshots.removeAll() }
 }
 
 /// An in-memory `sources.json` that counts saves.
@@ -97,7 +100,10 @@ struct SourcesSyncHookTests {
         let gate = useGate ? FakeCredentialGate(writingTo: gateWrites ? secrets : nil) : nil
         if let gate { store.credentialGate = gate }
         let changes = LocalChanges()
-        store.onLocalChange = { sources, deleted in changes.entries.append(.init(ids: sources.map(\.id), deleted: deleted)) }
+        store.onLocalChange = { sources, deleted in
+            changes.entries.append(.init(ids: sources.map(\.id), deleted: deleted))
+            changes.snapshots.append(sources)
+        }
         return Env(store: store, library: library, secrets: secrets, loading: loading, gate: gate, root: root, changes: changes)
     }
 
@@ -118,7 +124,7 @@ struct SourcesSyncHookTests {
         for (id, value) in secrets { try await env.library.setSecrets(value, for: id) }
         await env.store.start()
         for source in sources { await env.store.waitForRefresh(source.id) }
-        env.changes.entries.removeAll()
+        env.changes.reset()
     }
 
     private let m3uSecrets = SourceSecrets(m3uURL: URL(string: "http://example.com/list.m3u?token=secret-token")!)
@@ -184,7 +190,7 @@ struct SourcesSyncHookTests {
         // A failed setEnabled save rolls back too.
         let id = try await env.store.add(m3uDraft)
         await env.store.waitForRefresh(id)
-        env.changes.entries.removeAll()
+        env.changes.reset()
         await file.arm()
         let toggle = Task { await env.store.setEnabled(false, id: id) }
         while await file.savesInFlight == 0 { await Task.yield() }
@@ -491,7 +497,7 @@ struct SourcesSyncHookTests {
         await env.store.waitForRefresh(id)
         let keep = try await env.store.add(SourceDraft(name: "Keep", kind: .m3u, m3uURL: "http://example.com/keep.m3u"))
         await env.store.waitForRefresh(keep)
-        env.changes.entries.removeAll()
+        env.changes.reset()
         let revision = env.store.contentRevision
         let cacheDirectory = env.cacheDirectory(id)
         #expect(FileManager.default.fileExists(atPath: cacheDirectory.path(percentEncoded: false)))
@@ -729,9 +735,58 @@ struct SourcesSyncHookTests {
         #expect(live.contains { $0.id == peer.id })
         #expect(live.contains { $0.id == id })
         #expect(try await env.library.load().sources.first { $0.id == a.id }?.name == "Local A")
-        // Nothing published a clobbered list: every local-change snapshot still shows the user's name for A.
-        for entry in env.changes.entries { #expect(entry.ids.contains(a.id)) }
-        #expect(env.changes.entries.count == 2)                            // the add and the update only
+        // Nothing published a clobbered list: every local-change snapshot still shows the user's name for A
+        // (by NAME per snapshot, not just by id), and the update's snapshot carries it.
+        #expect(env.changes.snapshots.count == 2)                          // the add and the update only
+        for snapshot in env.changes.snapshots { #expect(snapshot.first { $0.id == a.id }?.name != "Remote A") }
+        #expect(env.changes.snapshots.last?.first { $0.id == a.id }?.name == "Local A")
+        #expect(env.changes.entries.count == 2)
+        // The remote reorder (B before A) still landed: the user never moved a source.
+        let order = live.map(\.id)
+        #expect(try #require(order.firstIndex(of: b.id)) < #require(order.firstIndex(of: a.id)))
+        await env.store.waitForRefresh(id)
+        await env.store.waitForRefresh(peer.id)
+    }
+
+    @Test func theOldestDeliveryBaselineSurvivesALaterQueuedSnapshot() async throws {
+        let gate = Gate()
+        let loading = StubSourceLoading(channels: { _, id in
+            await gate.pass()
+            return StubSourceLoading.channelLoad(id)
+        })
+        let env = makeEnv(useGate: false, loading: loading)
+        let a = source(name: "A")
+        try await seed(env, [a])
+        try await env.library.setSecrets(m3uSecrets, for: a.id)
+        let add = Task { try await env.store.add(m3uDraft) }
+        await waitUntilLoading(gate)
+
+        // First delivery renames A; the user then renames A; a SECOND delivery (renames A again, adds a peer)
+        // queues behind the first. The baseline stays that of the oldest unapplied snapshot, so the user's edit
+        // is still seen as newer than the delivery and survives; the second snapshot's other changes land.
+        var first = a
+        first.name = "Remote A1"
+        #expect(await env.store.applySynced([first], effects: SourcesApplyEffects(renamed: [a.id])))
+        var edit = try #require(await env.store.draft(for: a.id))
+        edit.name = "Local A"
+        try await env.store.update(a.id, with: edit)
+        var second = a
+        second.name = "Remote A2"
+        let peer = source(name: "Peer")
+        #expect(await env.store.applySynced(
+            [second, peer], effects: SourcesApplyEffects(added: [peer.id], renamed: [a.id])))
+
+        await gate.open()
+        let id = try await add.value
+
+        let live = env.store.sources
+        #expect(live.first { $0.id == a.id }?.name == "Local A")
+        #expect(live.contains { $0.id == peer.id })
+        #expect(live.contains { $0.id == id })
+        for snapshot in env.changes.snapshots {
+            let name = snapshot.first { $0.id == a.id }?.name
+            #expect(name == "A" || name == "Local A")                       // never a remote name
+        }
         await env.store.waitForRefresh(id)
         await env.store.waitForRefresh(peer.id)
     }

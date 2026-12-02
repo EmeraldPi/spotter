@@ -40,9 +40,18 @@ public actor SecretsOutbox {
         winners[sourceID] = nil
     }
 
+    /// Drops the queued LIVE record of `sourceID` (a source delete: a record that never reached the cloud must not
+    /// upload after the delete). A queued tombstone is kept: it is the delete itself.
+    public func dropLive(sourceID: SourceID) {
+        guard let queued = pending[sourceID], !queued.isDeleted else { return }
+        pending[sourceID] = nil
+    }
+
     public func flush() async -> SecretsFlushResult {
         var result = SecretsFlushResult()
         for record in pending.values.sorted(by: { $0.stamp < $1.stamp }) {
+            // Dequeued (or replaced) while this flush was running: never upload a record that is no longer queued.
+            guard pending[record.sourceID]?.stamp == record.stamp else { continue }
             if let winner = winners[record.sourceID], winner.stamp > record.stamp {
                 // Known loser: no network call. A tombstone losing to a cached LIVE winner is cancelled.
                 conflict(record, winner: winner, into: &result)

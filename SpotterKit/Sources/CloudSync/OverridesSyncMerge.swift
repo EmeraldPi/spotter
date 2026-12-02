@@ -3,7 +3,9 @@ import Foundation
 extension OverridesSyncDocument {
     /// Commutative, associative and idempotent join of two replicas: pins by element-set merge, exclusions by
     /// union keeping the earliest `createdAt`. It never prunes (it has no clock); `OverridesSyncMerge.merge`
-    /// applies the 7-day window to the merged result.
+    /// applies the 7-day window to BOTH INPUTS before joining (not to the result), so an expired earliest date can
+    /// never erase a live later one. Consequence: a merge of already-pruned inputs is not the same as pruning after
+    /// the join; callers needing the pruned form of an unmerged document use `pruningExclusions(before:)`.
     public func merged(with other: OverridesSyncDocument) -> OverridesSyncDocument {
         var exclusions = self.exclusions
         for (key, date) in other.exclusions { exclusions[key] = min(exclusions[key] ?? date, date) }

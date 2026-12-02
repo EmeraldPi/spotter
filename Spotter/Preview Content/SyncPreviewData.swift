@@ -12,10 +12,13 @@ enum SyncPreviewData {
         other: SyncConflict.displayServer(URL(string: "https://panel.example.com/player_api.php")),
         detectedAt: Date(timeIntervalSince1970: 1_800_000_000))
 
+    /// The demo's fixed instant (never the wall clock), so captures and tests read the same on every run.
+    static let demoInstant = Date(timeIntervalSince1970: 1_800_000_000)
+
     static func snapshot(for scenario: SyncDemoArgument.Scenario) -> SyncSettingsSnapshot {
         switch scenario {
         case .conflict:
-            SyncSettingsSnapshot(isEnabled: true, availability: .upToDate(.now.addingTimeInterval(-300)), conflicts: [conflict])
+            SyncSettingsSnapshot(isEnabled: true, availability: .upToDate(demoInstant.addingTimeInterval(-300)), conflicts: [conflict])
         case .unavailable:
             SyncSettingsSnapshot(isEnabled: true, availability: .unavailable, conflicts: [])
         case .quota:

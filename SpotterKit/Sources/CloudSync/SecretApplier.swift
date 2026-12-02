@@ -8,6 +8,9 @@ public enum SecretHoldReason: Sendable, Equatable {
     /// The current metadata's connection stamps differ from the pair the record was written for: a
     /// connection edit happened on one side only.
     case bindingMismatch
+    /// This device holds a local connection edit that has not been confirmed in the cloud yet. The incoming
+    /// record is neither adopted nor dropped: it is re-evaluated after the next confirmed upload.
+    case localEditPending
 }
 
 /// The pure rules for applying a downloaded secret record. No I/O.

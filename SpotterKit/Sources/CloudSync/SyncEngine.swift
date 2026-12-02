@@ -81,6 +81,8 @@ public final class SyncEngine {
     var waitingOperations: Int { waiters.count }
     /// Test seam: the newest stamp this engine has issued (in memory, durable or not).
     var lastIssuedStampForTesting: SyncStamp? { state.lastStamp }
+    /// Test seam: whether the most recent state save failed (cleared by the next successful save).
+    var durabilityFailedForTesting: Bool { durabilityFailed }
     /// Test seam: runs right before the engine writes, after it decided to (used to flip the account mid-push).
     var beforePushForTesting: (@MainActor () -> Void)?
 
@@ -95,7 +97,10 @@ public final class SyncEngine {
     private var started = false
     private var initialSyncSeen = false
     private var pendingFresh = false
+    /// True while the last state save failed (cleared by the next successful save). Observable in tests only.
     private var durabilityFailed = false
+    /// Set when the most recent pass failed (quota or undurable stamp) and so delivered no store payload.
+    private var passFailed = false
     /// Set by every account switch; cleared by a successful save, so no return path can leave a switch unsaved.
     private var switchUnsaved = false
     /// Bumped by `start`, an account switch and `setEnabled`; stamped onto every outcome.
@@ -273,7 +278,14 @@ public final class SyncEngine {
         var adjusted = held
         adjusted.sources = doc.sources
         lastLocal = Self.cleared(adjusted)
+        passFailed = false
         guard var outcome = await cycle(local: adjusted, fingerprint: access.fingerprint) else { return nil }
+        // A failed pass (quota or undurable stamp) delivers NO store payload and no effects: availability and
+        // conflicts only. The committed document still holds the resolve; the retry recomputes and delivers it.
+        if passFailed {
+            pendingFresh = true  // the committed document holds the resolve; the retry reports it against the stores
+            return outcome
+        }
         // Effects are recomputed from what the stores held to the sources this outcome delivers, so every
         // reported effect is present in the payload (the pass may have changed the source again, or failed and
         // delivered nothing of its own; the committed document holds the resolve either way).
@@ -667,8 +679,11 @@ public final class SyncEngine {
             }
             merged.pruneTombstones(olderThan: tombstoneCutoff)
             mergedOverrides = merged
-            let before = beforeOverrides.overrides(liveSources: liveBefore, pruneBefore: exclusionCutoff)
-            let after = merged.overrides(liveSources: liveAfter, pruneBefore: exclusionCutoff)
+            // A newer-schema Sources domain is unmergeable: no liveness filtering at all (verbatim pins).
+            let before = beforeOverrides.overrides(
+                liveSources: sourcesMergeable ? liveBefore : nil, pruneBefore: exclusionCutoff)
+            let after = merged.overrides(
+                liveSources: sourcesMergeable ? liveAfter : nil, pruneBefore: exclusionCutoff)
             // Also strip pins the caller still holds for a source that is gone (a local delete leaves them behind).
             let orphaned = sourcesMergeable && local.overrides.pins.contains { !liveAfter.contains($0.sourceID) }
             if after != before || orphaned { outcome.overrides = after }
@@ -696,7 +711,6 @@ public final class SyncEngine {
 
         var blocked = false
         var fenced = false
-        var pushed = false
         if !pending.isEmpty, !isPushHeld {
             // Split persistence, save 1 (pre-push): the advanced `lastStamp` with the PRE-PASS documents and bases
             // only. If it fails, nothing is pushed (an undurable stamp must not leave the device).
@@ -705,7 +719,6 @@ public final class SyncEngine {
             } else {
                 switch push(pending, fingerprint: fingerprint) {
                 case .written:
-                    pushed = true
                     // Our own pushed values are shared basis: the cloud now holds exactly what we have.
                     if pending.contains(where: { $0.key == SyncKeys.sources }), let sourcesBody {
                         state.bases[SyncKeys.sources] = sourcesBody
@@ -733,6 +746,7 @@ public final class SyncEngine {
             state.problem = newerSchema ? .newerSchema : (quota ? .quotaExceeded : committed.problem)
             availability = blocked ? .unavailable : .problem(state.problem ?? .quotaExceeded)
             pendingFresh = fresh  // a start-relative report is still owed
+            passFailed = true
             passCommitted = nil
             lastLocal = Self.cleared(local)
             await persist()

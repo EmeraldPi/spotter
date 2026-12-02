@@ -77,9 +77,10 @@ import XCTest
         XCTAssertTrue(waitFor { !app.buttons[self.useOther].exists && !app.buttons[self.keep].exists }, "the conflict row is still there")
         let landed = TVUI.focusedLabelOrEmpty(in: app)
         TVUI.attach(self, "sync-after-use")
-        XCTAssertFalse(landed.isEmpty, "focus is nowhere after the row went away")
-        XCTAssertNotEqual(landed, useOther)
-        XCTAssertNotEqual(landed, keep)
+        // Observed on tvOS 27.2: the section's only remaining focus stop below the toggle is the footer, and the
+        // system lands there deterministically. Asserted by name (not merely non-empty) so a regression to focus
+        // loss or to the wrong control fails.
+        XCTAssertTrue(landed.hasPrefix("Up to date"), "focus landed on '\(landed)', expected the footer")
         XCTAssertTrue(app.buttons[toggle].exists, "the toggle must remain")
     }
 
@@ -91,7 +92,8 @@ import XCTest
         XCTAssertNotNil(TVUI.focusLabel(app, keep, groups: [(.right, 2)]))
         TVUI.press(.select)
         XCTAssertTrue(waitFor { !app.buttons[self.keep].exists && !app.buttons[self.useOther].exists }, "the conflict row is still there")
-        XCTAssertFalse(TVUI.focusedLabelOrEmpty(in: app).isEmpty, "focus is nowhere after the row went away")
+        let landed = TVUI.focusedLabelOrEmpty(in: app)
+        XCTAssertTrue(landed.hasPrefix("Up to date"), "focus landed on '\(landed)', expected the footer")
     }
 
     /// The footer is a focus stop (plain text is not), reached with Down from the conflict buttons.
