@@ -80,12 +80,14 @@ for path in sys.argv[1:]:
 PY2
   then pass "$label"; else fail "$label"; fi
 }
-check_entitlements_build_settings() { # <label> — both app targets point CODE_SIGN_ENTITLEMENTS at their file in Release
-  local ok=1 t want
+check_entitlements_build_settings() { # <label> — both app targets point CODE_SIGN_ENTITLEMENTS at their file in Debug AND Release
+  local ok=1 t want c
   for t in Spotter:Spotter/Spotter.entitlements SpotterTV:SpotterTV/SpotterTV.entitlements; do
     want="${t#*:}"
-    [ "$(xcodebuild -project Spotter.xcodeproj -scheme "${t%%:*}" -configuration Release -showBuildSettings 2>/dev/null \
-        | sed -n 's/^ *CODE_SIGN_ENTITLEMENTS = //p' | sort -u)" = "$want" ] || ok=0
+    for c in Debug Release; do
+      [ "$(xcodebuild -project Spotter.xcodeproj -scheme "${t%%:*}" -configuration "$c" -showBuildSettings 2>/dev/null \
+          | sed -n 's/^ *CODE_SIGN_ENTITLEMENTS = //p' | sort -u)" = "$want" ] || ok=0
+    done
   done
   if [ "$ok" = 1 ]; then pass "$1"; else fail "$1"; fi
 }

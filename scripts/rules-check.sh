@@ -76,10 +76,12 @@ single_adapter() {
 }
 single_adapter kvs-single-adapter 'NSUbiquitousKeyValueStore' SpotterKit/Sources/CloudSync/UbiquitousKeyValueStore.swift
 single_adapter ck-single-adapter 'CKDatabase|CKRecord' SpotterKit/Sources/CloudSync/CloudKitSecretsTransport.swift
+# Reviewed and accepted (Task 10 review): the two backends only read the attribute back / interpret it for the in-memory fake;
+# every query is BUILT in KeychainQuery.swift. Tightening the allowance to read paths is final-review business.
 # Queries are BUILT only in KeychainQuery; the two backends read the attribute back / interpret it for the in-memory fake.
 single_adapter keychain-sync-scope 'kSecAttrSynchronizable' SpotterKit/Sources/Storage/KeychainQuery.swift \
   SpotterKit/Sources/Storage/SecurityKeychainBackend.swift SpotterKit/Sources/Storage/InMemoryKeychainBackend.swift
-check no-userdefaults 'UserDefaults' "" Spotter SpotterTV SpotterKit/Sources
+check no-userdefaults 'UserDefaults|@AppStorage|@SceneStorage' "" Spotter SpotterTV SpotterKit/Sources
 
 missing=""
 for t in 'KeychainSecretStore(policy:' 'SyncCoordinator.live(' 'SyncCoordinator.disabled(' 'syncCoordinator.handleScenePhase(phase)' 'syncCoordinator.start()' 'LiveSourceLoading()' 'PlaybackRuntime.live()' \
