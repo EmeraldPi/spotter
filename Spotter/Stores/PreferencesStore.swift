@@ -93,7 +93,8 @@ final class PreferencesStore {
     /// Fired once per accepted user edit (never for `load()` or `applySynced`), after the in-memory change.
     @ObservationIgnored var onLocalChange: (@MainActor (Preferences) -> Void)?
 
-    /// Applies preferences merged by sync. Guarded: an equal value publishes and saves nothing. Never fires
+    /// Applies preferences merged by sync. Task 9 must wire the coordinator only AFTER `load()` finishes: an
+    /// earlier apply would be overwritten by the loaded file. Guarded: an equal value publishes and saves nothing. Never fires
     /// `onLocalChange`, so a synced apply cannot echo back.
     func applySynced(_ synced: Preferences) {
         guard synced != preferences else { return }

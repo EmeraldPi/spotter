@@ -133,7 +133,8 @@ final class MatchStore {
     /// Fired once per accepted user edit that changed the overrides (never for `load()` or `applySynced`).
     @ObservationIgnored var onLocalChange: (@MainActor (MatchOverrides) -> Void)?
 
-    /// Applies overrides merged by sync: guarded (equal publishes and saves nothing), bumps the revision so the
+    /// Applies overrides merged by sync. Task 9 must wire the coordinator only AFTER `load()` finishes: an
+    /// earlier apply would be overwritten by the loaded file. Guarded (equal publishes and saves nothing), bumps the revision so the
     /// matching driver rematches, saves, and never fires `onLocalChange`.
     func applySynced(_ synced: MatchOverrides) {
         guard synced != overrides else { return }

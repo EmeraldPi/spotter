@@ -253,7 +253,6 @@ final class SourcesStore {
             statuses[id] = nil
             var rollbackFailed = false
             do { try await library.delete(id) } catch { rollbackFailed = true }
-            await credentialGate?.sourceRemoved(source, byLocalUser: true)
             if !(await persist()) { rollbackFailed = true }
             if rollbackFailed { libraryProblem = .storage }
             throw (error as? SourceProblem) ?? SourceProblem.storage
@@ -508,6 +507,17 @@ final class SourcesStore {
     ///
     /// While a user add/update/enable/delete/move is in flight the snapshot is queued (the latest wins, effects
     /// accumulate) and applied right after it ends; user commits in turn wait for a running apply.
+    ///
+    /// A snapshot whose save fails is RE-QUEUED (a newer arrival replaces its snapshot and inherits its effects),
+    /// because the engine already baselined that merge: the next drain (the next `applySynced` or the end of the
+    /// next user commit) retries it. Nothing is persisted: after a restart the engine's rolled-back pre-pass
+    /// state re-merges with identical effects.
+    ///
+    /// TASK 9 POINTER: the coordinator must not publish local snapshots to the engine while an apply is
+    /// pending or failed. On `false`, re-deliver the apply first, then resume local publishing.
+    ///
+    /// Starvation: user commits wait for a running apply and an apply waits for in-flight commits, so a steady
+    /// stream of sync passes could delay a user edit. Accepted as unlikely (each apply is one short save).
     @discardableResult
     func applySynced(_ synced: [Source], effects: SourcesApplyEffects) async -> Bool {
         guard !isReadOnly, hasLoaded else { return false }
@@ -535,6 +545,14 @@ final class SourcesStore {
             while self.editsInFlight == 0, let job = self.queuedSync {
                 self.queuedSync = nil
                 applied = await self.performSynced(job.sources, effects: job.effects)
+                if !applied, !self.isReadOnly {
+                    // The save failed and was rolled back: keep the job for the next drain (latest snapshot
+                    // wins, effects accumulate) instead of dropping a merge the engine already baselined.
+                    self.queuedSync = (
+                        self.queuedSync?.sources ?? job.sources,
+                        self.queuedSync.map { job.effects.union($0.effects) } ?? job.effects)
+                    break
+                }
             }
             self.syncApplyTask = nil
             return applied

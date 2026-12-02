@@ -33,6 +33,21 @@ actor CountingFileStore: SourcesFileStoring {
     }
 }
 
+/// Saves whose bytes mention `marker` throw while `failing`; everything else is stored.
+actor MarkerFailingFileStore: SourcesFileStoring {
+    struct Failure: Error {}
+    private var data: Data?
+    private var failing = true
+    private let marker: Data
+    init(marker: String) { self.marker = Data(marker.utf8) }
+    func setFailing(_ value: Bool) { failing = value }
+    func loadData() async throws -> Data? { data }
+    func saveData(_ data: Data) async throws {
+        if failing, data.range(of: marker) != nil { throw Failure() }
+        self.data = data
+    }
+}
+
 /// A `sources.json` that is always unreadable and can never be moved aside.
 actor GarbageFileStore: SourcesFileStoring {
     private(set) var saves = 0
@@ -276,8 +291,7 @@ struct SourcesSyncHookTests {
         await #expect(throws: SourceProblem.storage) { try await env.store.add(m3uDraft) }
         #expect(env.store.sources.isEmpty)
         #expect(env.changes.count == 0)
-        #expect(await gate.removals.count == 1)
-        #expect(await gate.removals.first?.byLocalUser == true)
+        #expect(await gate.removals.isEmpty)               // a rolled-back add never existed publicly
     }
 
     // MARK: applySynced: keep-local rules
@@ -300,7 +314,7 @@ struct SourcesSyncHookTests {
         // What a peer's KVS record projects: empty name, origin-only server, no email username.
         let projected = source(id, name: "", kind: .xtream, server: "http://example.com:8080", username: nil)
         let applied = await env.store.applySynced(
-            [projected], effects: SourcesApplyEffects(connectionChanged: [id], renamed: [id]))
+            [projected], effects: SourcesApplyEffects(renamed: [id]))
 
         #expect(applied)
         #expect(env.store.sources == [local])
@@ -326,7 +340,7 @@ struct SourcesSyncHookTests {
 
         // A different origin and a different username apply, and force one load (enabled, gate allows).
         let moved = source(id, name: "New", kind: .xtream, server: "http://other.example.com:9090", username: "bob")
-        await env.store.applySynced([moved], effects: SourcesApplyEffects(connectionChanged: [id]))
+        await env.store.applySynced([moved], effects: SourcesApplyEffects())
         await env.store.waitForRefresh(id)
         #expect(env.store.sources.first?.xtreamServer?.absoluteString == "http://other.example.com:9090")
         #expect(env.store.sources.first?.xtreamUsername == "bob")
@@ -626,5 +640,51 @@ struct SourcesSyncHookTests {
         let applied = await env.store.applySynced([peer], effects: SourcesApplyEffects(added: [peer.id]))
         #expect(!applied)
         #expect(env.store.sources.isEmpty)
+    }
+
+    // MARK: Failed applies are re-queued
+
+    /// An add parked in validation, a peer snapshot queued behind it, and a store that refuses to save it.
+    private func failedDrainEnv() async throws -> (env: Env, file: MarkerFailingFileStore, id: SourceID, peer: Source) {
+        let gate = Gate()
+        let loading = StubSourceLoading(channels: { _, id in
+            await gate.pass()
+            return StubSourceLoading.channelLoad(id)
+        })
+        let file = MarkerFailingFileStore(marker: "Peer")
+        let env = makeEnv(useGate: false, loading: loading, fileStore: file)
+        await env.store.start()
+        let add = Task { try await env.store.add(m3uDraft) }
+        await waitUntilLoading(gate)
+        let peer = source(name: "Peer")
+        #expect(await env.store.applySynced([peer], effects: SourcesApplyEffects(added: [peer.id])))
+        await gate.open()
+        let id = try await add.value
+        // The drain after the add tried to save the peer's snapshot and failed: rolled back, not dropped.
+        #expect(env.store.sources.map(\.id) == [id])
+        await env.store.waitForRefresh(id)
+        return (env, file, id, peer)
+    }
+
+    @Test func aQueuedApplyWhoseSaveFailsIsRetainedAndRetriedAtTheNextDrain() async throws {
+        let (env, file, id, peer) = try await failedDrainEnv()
+        await file.setFailing(false)
+        await env.store.setEnabled(false, id: id)          // any user commit ends in a drain
+        #expect(Set(env.store.sources.map(\.id)) == [id, peer.id])
+        #expect(Set(try await env.library.load().sources.map(\.id)) == [id, peer.id])
+    }
+
+    @Test func aNewerArrivalReplacesTheRetainedSnapshotAndInheritsItsEffects() async throws {
+        let (env, file, id, peer) = try await failedDrainEnv()
+        await file.setFailing(false)
+        var renamed = peer
+        renamed.name = "Peer2"
+        let other = source(name: "Other")
+        let applied = await env.store.applySynced(
+            [renamed, other], effects: SourcesApplyEffects(added: [other.id]))
+        #expect(applied)
+        #expect(Set(env.store.sources.map(\.id)) == [id, peer.id, other.id])
+        #expect(env.store.sources.first { $0.id == peer.id }?.name == "Peer2")   // newest snapshot, old effects
+        #expect(env.changes.entries.count == 1)                                  // only the user's add
     }
 }

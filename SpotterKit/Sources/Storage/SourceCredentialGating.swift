@@ -14,16 +14,19 @@ import SpotterModels
 ///   an enable toggle, a reorder or a synced apply. `stampInvisible` is true when the edit cannot show in the
 ///   synced stamps (path-only server, email username, password, M3U URL, guide override): the implementation must
 ///   then issue a new fencing generation (`setConfig(_:for:localEdit: true)`).
-/// - `commitValidated` is the ONLY way the store writes a source's secrets once a gate is installed, and it is
-///   called ONLY for a local add or update the user just validated. It is never called for an upload, a retry, a
-///   merge or an apply. `true` means the credentials are now current for the source's latest connection.
+/// - `commitValidated` is the ONLY way the store writes a source's secrets once a gate is installed: every
+///   legitimate secret write goes through it. Callers are a local add or update the user just validated, a
+///   guide-override-only edit (typed values, no network validation), and the rollback restore of an update's old
+///   secrets. It is never called for an upload, a retry, a merge or a synced apply. Whether the binding becomes
+///   satisfied follows the pair match inside the gate (the call is scoped to the source's latest connection);
+///   `true` means the credentials are now current for it.
 /// - The `Source` passed in carries the connection fields as the store holds them AFTER the edit was accepted;
 ///   the implementation derives whatever stamps it needs from it (the store knows none).
 public protocol SourceCredentialGating: Sendable {
     func mayRequest(sourceID: SourceID) async -> Bool
     func connectionEdited(_ source: Source, stampInvisible: Bool) async
     func commitValidated(secrets: SourceSecrets, for source: Source) async throws -> Bool
-    /// The source is gone from this device: a local add was rolled back, a local delete was accepted
+    /// The source is gone from this device: a local delete was accepted
     /// (`byLocalUser`), or a synced delete was applied (`byLocalUser` false: the tombstone is already known, so
     /// nothing new should be published). The gate forgets the source's binding.
     func sourceRemoved(_ source: Source, byLocalUser: Bool) async
