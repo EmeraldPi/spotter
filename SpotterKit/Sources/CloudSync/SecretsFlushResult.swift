@@ -7,6 +7,8 @@ public struct SecretsFlushResult: Sendable, Equatable {
     public var flushed: Int
     /// The confirmed records by source: their stamps are the only thing that may move the CloudKit watermark.
     public var confirmed: [SourceID: SyncStamp]
+    /// The confirmed records that were tombstones.
+    public var confirmedTombstones: Set<SourceID>
     /// The strictly newer records that beat queued ones (at save time or found on read-back). The losers STAY
     /// queued (never dequeued unconfirmed) until the caller applies the winner with `SecretSyncService.receive`,
     /// which discards what it supersedes.
@@ -24,12 +26,13 @@ public struct SecretsFlushResult: Sendable, Equatable {
     public var unavailable: Bool
 
     public init(
-        flushed: Int = 0, confirmed: [SourceID: SyncStamp] = [:], superseded: [SecretRecord] = [],
+        flushed: Int = 0, confirmed: [SourceID: SyncStamp] = [:], confirmedTombstones: Set<SourceID> = [], superseded: [SecretRecord] = [],
         blocked: [SourceID] = [], unconfirmed: [SourceID] = [], cancelledTombstones: [SourceID] = [],
         unavailable: Bool = false
     ) {
         self.flushed = flushed
         self.confirmed = confirmed
+        self.confirmedTombstones = confirmedTombstones
         self.superseded = superseded
         self.blocked = blocked
         self.unconfirmed = unconfirmed

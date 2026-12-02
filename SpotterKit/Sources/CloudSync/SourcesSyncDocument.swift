@@ -84,11 +84,13 @@ public struct SourcesSyncDocument: Codable, Sendable, Equatable {
             }
             // An edit of a source the document no longer holds (tombstoned elsewhere): the tombstone stands.
             guard let existing = doc.records[source.id] else { continue }
-            // An edit whose NEW value is unprojectable (no http(s) server on an Xtream source) while the document
-            // holds a projectable endpoint keeps that ENTIRE record byte-identical, on the first such edit and every
-            // later one (no field of the edit is merged into it): peers keep the last endpoint that was safe to
-            // publish. A record that never had an endpoint (nil server) records as usual.
-            if SecretPayload.staysLocal(source), existing.xtreamServer.value != nil { continue }
+            // An edit whose NEW value is unprojectable (no http(s) server on an Xtream source) keeps the document's
+            // ENTIRE record byte-identical, on the first such edit and every later one, whatever the old kind (an
+            // M3U record or an Xtream record with an endpoint alike): no field of the edit is merged into it, so
+            // peers keep the last connection that was safe to publish. Only a record that is ITSELF the
+            // unprojectable shape (Xtream with no server: the source never had an endpoint) records as usual.
+            let recordIsUnprojectable = existing.kind.value == .xtream && existing.xtreamServer.value == nil
+            if SecretPayload.staysLocal(source), !recordIsUnprojectable { continue }
             let before = SourceSyncProjection.record(from: old, stamp: stamp)
             doc.records[source.id] = existing.adopting(
                 projected,

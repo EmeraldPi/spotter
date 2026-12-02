@@ -59,7 +59,7 @@ import Testing
         let task = Task {
             try await svc.receive(
                 [rec(a, ka, "pa", 100), rec(b, kb, "pb", 101)], kvs: [a.id: ka, b.id: kb],
-                applyConnection: { _, _, _ in adopts.bump() })
+                applyConnection: { _, _, _ in adopts.bump(); return true })
         }
         while await gate.entered == 0 { await Task.yield() }
         let moved = ka.adopting(kvs(a, at: 60), server: true)
@@ -67,13 +67,16 @@ import Testing
         await gate.open()
         let outcomes = try await task.value
 
-        #expect(outcomes[a.id] == .ignored && outcomes[b.id] == .ignored)  // the WHOLE receive stopped
-        #expect(await store.writes == 0)
-        #expect(adopts.value == 0)
+        // Round 5 (a): the abort is scoped to the changed source. A: zero writes, zero adopts, binding untouched.
+        // B (unchanged) is applied normally.
+        #expect(outcomes[a.id] == .ignored)
+        guard case .applied = outcomes[b.id] else { Issue.record("B must not be aborted by A's change"); return }
+        #expect(await store.writes == 1)
+        #expect(adopts.value == 1)
         let state = await svc.state
         #expect(state.binding.config[a.id] == ConfigStamps(moved).revision)
-        #expect(state.binding.credential.isEmpty)
-        #expect(state.appliedStamps.isEmpty)
+        #expect(state.binding.credential[a.id] == nil)
+        #expect(state.appliedStamps[a.id] == nil)
     }
 
     @Test func aStaleReceiveNeverOverwritesANewerValidatedWriteOrItsBinding() async throws {
@@ -84,7 +87,7 @@ import Testing
         let old = kvs(source)
         let new = old.adopting(kvs(source, at: 70), server: true)
         await svc.setConfig(ConfigStamps(old), for: source.id)
-        let task = Task { try await svc.receive([rec(source, old, "stale", 100)], kvs: [source.id: old]) }
+        let task = Task { try await svc.receive([rec(source, old, "stale", 100)], kvs: [source.id: old], applyConnection: SecretFixtures.accept) }
         while await gate.entered == 0 { await Task.yield() }
         await svc.setConfig(ConfigStamps(new), for: source.id)
         // The consent await is still open while the user commits newer validated credentials.
@@ -110,7 +113,7 @@ import Testing
         let pair = kvs(source)
         await svc.setConfig(ConfigStamps(pair), for: source.id)
         #expect(try await svc.commitValidated(secrets: SourceSecrets(xtreamPassword: "mine"), for: source.id, stamps: ConfigStamps(pair)))
-        let out = try await svc.receive([rec(source, pair, "older", 100)], kvs: [source.id: pair])
+        let out = try await svc.receive([rec(source, pair, "older", 100)], kvs: [source.id: pair], applyConnection: SecretFixtures.accept)
         guard case .ignored = out[source.id] ?? .failed else {
             // fillOnly is acceptable only if it wrote no secrets
             #expect(try await store.sourceSecrets(source.id)?.xtreamPassword == "mine")
@@ -135,7 +138,7 @@ import Testing
             SecretRecord.tombstone(sourceID: explicit.id, stamp: F.st(101)),
             SecretRecord.tombstone(sourceID: unknown.id, stamp: F.st(102)),
         ]
-        let out = try await svc.receive(tombs, kvs: [live.id: kLive], kvsTombstones: [explicit.id])
+        let out = try await svc.receive(tombs, kvs: [live.id: kLive], kvsTombstones: [explicit.id], applyConnection: SecretFixtures.accept)
         #expect(out[live.id] == .removed)                              // (i) pair-match against a live record
         #expect(out[explicit.id] == .removed)                          // (ii) explicit KVS tombstone
         #expect(out[unknown.id] == .held(.metadataMissing))            // unknown: neither remove nor apply
@@ -158,6 +161,7 @@ import Testing
 
         let out = try await svc.receive([record], kvs: [source.id: pair]) { id, _, _ in
             during.set(await svc.mayRequest(sourceID: id))
+            return true
         }
         guard case .applied = out[source.id] else { Issue.record("not applied"); return }
         #expect(during.get() == false)                                  // mid-apply: denied
@@ -234,7 +238,7 @@ import Testing
 
         // Applying the winner is what retires the loser.
         await svc.setConfig(ConfigStamps(ka), for: a.id)
-        let out = try await svc.receive([winnerA], kvs: [a.id: ka])
+        let out = try await svc.receive([winnerA], kvs: [a.id: ka], applyConnection: SecretFixtures.accept)
         guard case .applied = out[a.id] else { Issue.record("winner not applied"); return }
         #expect(await svc.pendingUploads == 0)
         #expect(try await local.sourceSecrets(a.id)?.xtreamPassword == "tv")

@@ -11,7 +11,8 @@ import SpotterModels
 /// `discard(sourceID:supersededBy:)` (the winner was applied) or a newer local record replaces it. Another
 /// source's publish therefore never drops it.
 ///
-/// One exception: a TOMBSTONE that meets a strictly newer LIVE record is cancelled (dropped and reported in
+/// One exception: a TOMBSTONE that meets a strictly newer LIVE record (at save, on read-back, or already cached as
+/// a winner) is cancelled (dropped and reported in
 /// `cancelledTombstones`). The deletion lost by last-writer-wins and can never win a retry; resurrection is the
 /// metadata merge's decision, not the secrets'. An equal, older or absent remote record never cancels it.
 public actor SecretsOutbox {
@@ -43,7 +44,8 @@ public actor SecretsOutbox {
         var result = SecretsFlushResult()
         for record in pending.values.sorted(by: { $0.stamp < $1.stamp }) {
             if let winner = winners[record.sourceID], winner.stamp > record.stamp {
-                result.superseded.append(winner)  // known loser: no network call, stays queued
+                // Known loser: no network call. A tombstone losing to a cached LIVE winner is cancelled.
+                conflict(record, winner: winner, into: &result)
                 continue
             }
             do {
@@ -54,7 +56,8 @@ public actor SecretsOutbox {
                         // A newer record may have been enqueued while the save was in flight; keep that one.
                         if pending[record.sourceID]?.stamp == record.stamp { pending[record.sourceID] = nil }
                         result.flushed += 1
-                        result.confirmed[record.sourceID] = max(result.confirmed[record.sourceID] ?? record.stamp, record.stamp)
+                        result.confirmed[record.sourceID] = record.stamp
+                        if record.isDeleted { result.confirmedTombstones.insert(record.sourceID) }
                     case .newer(let stored):
                         conflict(record, winner: stored, into: &result)
                     case .unconfirmed:
@@ -77,6 +80,7 @@ public actor SecretsOutbox {
     private func conflict(_ record: SecretRecord, winner: SecretRecord, into result: inout SecretsFlushResult) {
         if record.isDeleted, !winner.isDeleted {
             if pending[record.sourceID]?.stamp == record.stamp { pending[record.sourceID] = nil }
+            winners[record.sourceID] = nil
             result.cancelledTombstones.append(record.sourceID)
             return
         }

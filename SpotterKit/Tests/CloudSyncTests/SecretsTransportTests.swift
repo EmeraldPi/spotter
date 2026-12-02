@@ -26,6 +26,9 @@ enum SecretFixtures {
         Source(id: id, name: "List", kind: .m3u, addedAt: Date(timeIntervalSince1970: 1_700_000_000))
     }
 
+    /// An applier that accepts every connection (callers that do not model the local source).
+    static let accept: SecretSyncService.ConnectionApplier = { _, _, _ in true }
+
     static func stamps(_ source: Source, at stamp: SyncStamp) -> ConfigStamps {
         ConfigStamps(SourceSyncProjection.record(from: source, stamp: stamp))
     }

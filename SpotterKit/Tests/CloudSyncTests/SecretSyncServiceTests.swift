@@ -131,7 +131,7 @@ import Testing
     /// `receive` after the coordinator's `setConfig` (the authoritative pair), as Task 9 does.
     private func rx(
         _ device: Device, _ records: [SecretRecord], kvs: [SourceID: SourceSyncRecord], tombstones: Set<SourceID> = [],
-        apply: SecretSyncService.ConnectionApplier? = nil
+        apply: SecretSyncService.ConnectionApplier = SecretFixtures.accept
     ) async throws -> [SourceID: SecretSyncService.ReceiveOutcome] {
         for record in records { await device.service.setConfig(kvs[record.sourceID].map(ConfigStamps.init), for: record.sourceID) }
         return try await device.service.receive(records, kvs: kvs, kvsTombstones: tombstones, applyConnection: apply)

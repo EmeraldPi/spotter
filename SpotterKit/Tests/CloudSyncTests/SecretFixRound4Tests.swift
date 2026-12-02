@@ -130,23 +130,31 @@ import Testing
         #expect(await svc.mayRequest(sourceID: source.id))
     }
 
-    @Test func aSuccessPathWhoseGenerationChangedAfterTheDiscardReportsAbortedNotSuccess() async throws {
+    @Test func aSameSourceChangeAfterTheKeychainWriteInvalidatesTheBindingAndNeverAdopts() async throws {
         let store = GatedStore()
         let svc = service(local: store)
         let source = F.xtream()
         let pair = kvs(source)
         await svc.setConfig(ConfigStamps(pair), for: source.id)
-        await svc.setProbeAfterDiscard { await svc.setConfig(ConfigStamps(pair), for: source.id) }  // path-only edit
+        #expect(await svc.markValidated(ConfigStamps(pair), for: source.id))
+        let write = await store.gate(write: 1)
+        let adopts = Counter()
+        let task = Task {
+            try await svc.receive([rec(source, pair, "remote", 100)], kvs: [source.id: pair]) { _, _, _ in adopts.bump(); return true }
+        }
+        while await write.entered == 0 { await Task.yield() }
+        await svc.setConfig(ConfigStamps(pair), for: source.id, localEdit: true)  // path-only edit
+        await write.open()
 
-        let out = try await svc.receive([rec(source, pair, "remote", 100)], kvs: [source.id: pair]) { _, _, _ in }
-        #expect(out[source.id] == .ignored)
+        #expect(try await task.value[source.id] == .ignored)
+        #expect(adopts.value == 0)
         let state = await svc.state
-        #expect(state.binding.credential[source.id] == nil)
+        #expect(state.binding.credential[source.id] == nil)            // explicitly invalidated
+        #expect(state.binding.credentialGeneration[source.id] == -1)
         #expect(state.appliedStamps.isEmpty)
         #expect(await !svc.mayRequest(sourceID: source.id))
 
-        await svc.setProbeAfterDiscard(nil)
-        guard case .applied = try await svc.receive([rec(source, pair, "remote", 100)], kvs: [source.id: pair]) { _, _, _ in }[source.id] else {
+        guard case .applied = try await svc.receive([rec(source, pair, "remote", 100)], kvs: [source.id: pair], applyConnection: F.accept)[source.id] else {
             Issue.record("a fresh apply should succeed"); return
         }
         #expect(await svc.mayRequest(sourceID: source.id))
@@ -164,10 +172,10 @@ import Testing
         #expect(await svc.markValidated(ConfigStamps(pair), for: source.id))
         let adopts = Counter()
         let task = Task {
-            try await svc.receive([rec(source, pair, "remote", 100)], kvs: [source.id: pair]) { _, _, _ in adopts.bump() }
+            try await svc.receive([rec(source, pair, "remote", 100)], kvs: [source.id: pair]) { _, _, _ in adopts.bump(); return true }
         }
         while await gate.entered == 0 { await Task.yield() }
-        await svc.setConfig(ConfigStamps(pair), for: source.id)  // same stamps: a path-only edit
+        await svc.setConfig(ConfigStamps(pair), for: source.id, localEdit: true)  // same stamps: a path-only edit
         await gate.open()
 
         #expect(try await task.value[source.id] == .ignored)
@@ -175,7 +183,7 @@ import Testing
         #expect(adopts.value == 0)
         #expect(await !svc.mayRequest(sourceID: source.id))  // the old binding no longer counts
 
-        let again = try await svc.receive([rec(source, pair, "remote", 100)], kvs: [source.id: pair]) { _, _, _ in }
+        let again = try await svc.receive([rec(source, pair, "remote", 100)], kvs: [source.id: pair]) { _, _, _ in true }
         guard case .applied = again[source.id] else { Issue.record("fresh apply"); return }
         #expect(await svc.mayRequest(sourceID: source.id))
     }
@@ -187,7 +195,8 @@ import Testing
         await svc.setConfig(ConfigStamps(pair), for: source.id)
         #expect(await svc.markValidated(ConfigStamps(pair), for: source.id))
         let out = try await svc.receive([rec(source, pair, "remote", 100)], kvs: [source.id: pair]) { id, _, _ in
-            await svc.setConfig(ConfigStamps(pair), for: id)
+            await svc.setConfig(ConfigStamps(pair), for: id, localEdit: true)
+            return true
         }
         #expect(out[source.id] == .ignored)
         #expect(await !svc.mayRequest(sourceID: source.id))
@@ -204,6 +213,7 @@ import Testing
         let pair = kvs(source)
         try await local.setSourceSecrets(SourceSecrets(xtreamPassword: "pw"), for: source.id)
         await svc.setConfig(ConfigStamps(pair), for: source.id)
+        #expect(await svc.publish(secrets: SourceSecrets(xtreamPassword: "pw"), source: source, configStamps: ConfigStamps(pair)) == .uploaded)
         let newer = rec(source, pair, "tv", 900_000)
         _ = try await tv.save(newer)
 
@@ -226,15 +236,20 @@ import Testing
             let pair = kvs(source)
             await svc.setConfig(ConfigStamps(pair), for: source.id)
             if seedOlder { _ = try await phone.save(rec(source, pair, "old", 100)) }
+            #expect(await svc.publish(secrets: SourceSecrets(xtreamPassword: "pw"), source: source, configStamps: ConfigStamps(pair)) == .uploaded)
+            #expect(await svc.state.uploadedSources.contains(source.id))
 
             #expect(try await svc.remove(sourceID: source.id, source: source) == .deletedAndTombstoned)
             #expect(try await phone.fetch(source.id)?.isDeleted == true)
             #expect(await svc.pendingUploads == 0)
             #expect(await svc.state.appliedStamps[source.id] != nil)  // confirmed tombstone
+            #expect(await !svc.state.uploadedSources.contains(source.id))
         }
     }
 
-    @Test func aLocalOnlyDeleteUsesTheFetchedStampAndCancelsAgainstANewerLiveRecord() async throws {
+    /// Round 5 (c): a never-uploaded local-only source writes no tombstone at all, even when another device holds a
+    /// record for the ID.
+    @Test func aNeverUploadedLocalOnlyDeleteWritesNoTombstone() async throws {
         let cloud = InMemorySecretsCloud()
         let phone = InMemorySecretsTransport(cloud: cloud), tv = InMemorySecretsTransport(cloud: cloud)
         let svc = service(local: InMemorySecretStore(), transport: phone)
@@ -244,7 +259,7 @@ import Testing
         let typedElsewhere = F.xtream(id: id)
         _ = try await tv.save(rec(typedElsewhere, kvs(typedElsewhere), "tv", 900_000))
 
-        #expect(try await svc.remove(sourceID: id, source: local) == .deletedTombstoneCancelled)
+        #expect(try await svc.remove(sourceID: id, source: local) == .deletedLocalOnly)
         #expect(phone.saveCount == 0)
         #expect(await svc.pendingUploads == 0)
         #expect(try await phone.fetch(id)?.isDeleted == false)
@@ -266,6 +281,7 @@ import Testing
             most.set(max(most.get(), inside.get()))
             await latch.wait()
             inside.set(inside.get() - 1)
+            return true
         }
         let first = Task { try await svc.receive([record], kvs: [source.id: pair], applyConnection: apply) }
         while await latch.entered == 0 { await Task.yield() }
@@ -299,7 +315,7 @@ import Testing
         let b = Task { try await svc.commitValidated(secrets: SourceSecrets(xtreamPassword: "b"), for: source.id, stamps: pair) }
         await settle()
         await w1.open()
-        _ = try await a.value
+        #expect(try await a.value == false)  // B's commit superseded A's
         while await w2.entered == 0 { await Task.yield() }
         #expect(await !svc.mayRequest(sourceID: source.id))  // B still holds the source after A finished
         await w2.open()
@@ -320,11 +336,13 @@ import Testing
         await svc.setConfig(pair, for: source.id)
         let commit = Task { try await svc.commitValidated(secrets: SourceSecrets(xtreamPassword: "v"), for: source.id, stamps: pair) }
         while await gate.entered == 0 { await Task.yield() }
-        await svc.setConfig(pair, for: source.id)
+        await svc.setConfig(pair, for: source.id, localEdit: true)
         await gate.open()
-        _ = try await commit.value
+        #expect(try await commit.value == false)  // round 5 (d): a failed final fence is reported, never "current"
         let state = await svc.state
         #expect(state.localIntentStamps.isEmpty && state.appliedStamps.isEmpty)
+        #expect(state.binding.credential[source.id] == nil)
+        #expect(await !svc.mayRequest(sourceID: source.id))
     }
 
     @Test func aPublishWhoseSourceChangedDuringTheStampAwaitQueuesNothing() async throws {
@@ -336,7 +354,7 @@ import Testing
         await svc.setConfig(pair, for: source.id)
         let publish = Task { await svc.publish(secrets: SourceSecrets(xtreamPassword: "p"), source: source, configStamps: pair) }
         while await gate.entered == 0 { await Task.yield() }
-        await svc.setConfig(pair, for: source.id)
+        await svc.setConfig(pair, for: source.id, localEdit: true)
         await gate.open()
         #expect(await publish.value == .aborted)
         #expect(await svc.pendingUploads == 0)
@@ -424,7 +442,7 @@ import Testing
         #expect(await svc.publish(secrets: SourceSecrets(xtreamPassword: "phone"), source: source, configStamps: ConfigStamps(pair)) == .superseded(winner: winner))
         #expect(await svc.state.appliedStamps.isEmpty)
         #expect(await svc.pendingUploads == 1)
-        guard case .applied = try await svc.receive([winner], kvs: [source.id: pair]) { _, _, _ in }[source.id] else {
+        guard case .applied = try await svc.receive([winner], kvs: [source.id: pair]) { _, _, _ in true }[source.id] else {
             Issue.record("winner applies"); return
         }
         #expect(await svc.pendingUploads == 0)

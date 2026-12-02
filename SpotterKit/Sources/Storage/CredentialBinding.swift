@@ -58,6 +58,16 @@ public struct CredentialBinding: Sendable, Equatable, Codable {
         credentialGeneration[id] = configGeneration[id]
     }
 
+    /// Explicitly blocks requests for the source until credentials are committed again (`setCredential`): used when
+    /// the stored secrets may no longer match any committed state.
+    public mutating func invalidate(_ id: SourceID) {
+        credential[id] = nil
+        credentialGeneration[id] = Self.invalidGeneration
+    }
+
+    /// Never issued by `setConfig`, so it never equals a config generation (nor an absent one).
+    static let invalidGeneration = -1
+
     public mutating func remove(_ id: SourceID) {
         config[id] = nil
         credential[id] = nil

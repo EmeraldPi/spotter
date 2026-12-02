@@ -62,7 +62,7 @@ import Testing
         await svc.setConfig(ConfigStamps(r1), for: source.id)
         let rec = record(source, r1, password: "old-connection", stamp: 100)
 
-        let task = Task { try await svc.receive([rec], kvs: [source.id: r1]) }
+        let task = Task { try await svc.receive([rec], kvs: [source.id: r1], applyConnection: SecretFixtures.accept) }
         while await gate.entered == 0 { await Task.yield() }
         await svc.setConfig(ConfigStamps(r2), for: source.id)  // a local connection edit, mid-suspension
         await gate.open()
@@ -82,7 +82,7 @@ import Testing
         let source = F.xtream()
         let r1 = kvs(source)
         // The service was never told this pair: a caller snapshot alone must not open the gate.
-        let outcomes = try await svc.receive([record(source, r1, password: "pw", stamp: 100)], kvs: [source.id: r1])
+        let outcomes = try await svc.receive([record(source, r1, password: "pw", stamp: 100)], kvs: [source.id: r1], applyConnection: SecretFixtures.accept)
         #expect(outcomes[source.id] == .ignored)
         #expect(await svc.state.binding.config.isEmpty)
     }
@@ -118,6 +118,7 @@ import Testing
                 if box.failNext { box.failNext = false; throw SecretRecord.DecodingFailure.corrupt }
                 box.source = mode == .adopt ? payload.adopting(box.source, kvs: kvs) : payload.filling(box.source)
             }
+            return true
         }
     }
 
@@ -170,7 +171,7 @@ import Testing
         let pair = kvs(source)
         await svc.setConfig(ConfigStamps(pair), for: source.id)
         let before = await svc.state
-        let out = try await svc.receive([record(source, pair, password: "pw", stamp: 100)], kvs: [source.id: pair])
+        let out = try await svc.receive([record(source, pair, password: "pw", stamp: 100)], kvs: [source.id: pair], applyConnection: SecretFixtures.accept)
         #expect(out[source.id] == .failed)
         #expect(await svc.state == before)
     }
@@ -223,8 +224,8 @@ import Testing
         let tomb = SecretRecord.tombstone(sourceID: source.id, configStamps: ConfigStamps(old), stamp: F.st(900))
         let unpaired = SecretRecord.tombstone(sourceID: source.id, stamp: F.st(901))
 
-        let out = try await svc.receive([tomb], kvs: [source.id: current])
-        let outUnpaired = try await svc.receive([unpaired], kvs: [source.id: current])
+        let out = try await svc.receive([tomb], kvs: [source.id: current], applyConnection: SecretFixtures.accept)
+        let outUnpaired = try await svc.receive([unpaired], kvs: [source.id: current], applyConnection: SecretFixtures.accept)
         #expect(out[source.id] == .held(.bindingMismatch))
         #expect(outUnpaired[source.id] == .held(.bindingMismatch))
         #expect(try await local.sourceSecrets(source.id)?.xtreamPassword == "new-conn-pw")
@@ -242,14 +243,14 @@ import Testing
         backend.seed(account: account, data: Data("{}".utf8), synchronizable: true)
         await svc.setConfig(ConfigStamps(pair), for: source.id)
         let match = SecretRecord.tombstone(sourceID: source.id, configStamps: ConfigStamps(pair), stamp: F.st(900))
-        #expect(try await svc.receive([match], kvs: [source.id: pair])[source.id] == .removed)
+        #expect(try await svc.receive([match], kvs: [source.id: pair], applyConnection: SecretFixtures.accept)[source.id] == .removed)
         #expect(backend.items.filter { $0.account == account }.isEmpty)
 
         let gone = F.xtream()
         try await local.setSourceSecrets(SourceSecrets(xtreamPassword: "x"), for: gone.id)
         await svc.setConfig(nil, for: gone.id)
         let tomb = SecretRecord.tombstone(sourceID: gone.id, configStamps: ConfigStamps(pair), stamp: F.st(901))
-        #expect(try await svc.receive([tomb], kvs: [:], kvsTombstones: [gone.id])[gone.id] == .removed)
+        #expect(try await svc.receive([tomb], kvs: [:], kvsTombstones: [gone.id], applyConnection: SecretFixtures.accept)[gone.id] == .removed)
         #expect(try await local.sourceSecrets(gone.id) == nil)
     }
 
@@ -260,6 +261,7 @@ import Testing
         let source = F.xtream()
         let pair = ConfigStamps(kvs(source))
         await svc.setConfig(pair, for: source.id)
+        #expect(await svc.publish(secrets: SourceSecrets(xtreamPassword: "pw"), source: source, configStamps: pair) == .uploaded)
         _ = try await svc.remove(sourceID: source.id)
         let stored = try await transport.fetch(source.id)
         #expect(stored?.isDeleted == true)
