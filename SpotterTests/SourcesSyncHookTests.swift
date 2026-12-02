@@ -687,4 +687,52 @@ struct SourcesSyncHookTests {
         #expect(env.store.sources.first { $0.id == peer.id }?.name == "Peer2")   // newest snapshot, old effects
         #expect(env.changes.entries.count == 1)                                  // only the user's add
     }
+
+    // MARK: Queued apply is rebased at drain time
+
+    @Test func aQueuedApplyNeverClobbersAnEditMadeAfterDeliveryButKeepsTheRemoteChanges() async throws {
+        let gate = Gate()
+        let loading = StubSourceLoading(channels: { _, id in
+            await gate.pass()
+            return StubSourceLoading.channelLoad(id)
+        })
+        let env = makeEnv(useGate: false, loading: loading)
+        let a = source(name: "A")
+        let b = source(name: "B")
+        try await seed(env, [a, b])
+        try await env.library.setSecrets(m3uSecrets, for: a.id)     // after start: no parked load yet
+        let add = Task { try await env.store.add(m3uDraft) }
+        await waitUntilLoading(gate)
+
+        // Delivered (and queued behind the add): remote renamed A, disabled B, reordered, and added a peer.
+        var remoteA = a
+        remoteA.name = "Remote A"
+        var remoteB = b
+        remoteB.isEnabled = false
+        let peer = source(name: "Peer")
+        #expect(await env.store.applySynced(
+            [remoteB, remoteA, peer],
+            effects: SourcesApplyEffects(
+                added: [peer.id], renamed: [a.id], enabledChanged: [b.id], reordered: true)))
+
+        // A newer user edit lands after delivery, before the drain: the user renames A.
+        var edit = try #require(await env.store.draft(for: a.id))
+        edit.name = "Local A"
+        try await env.store.update(a.id, with: edit)
+
+        await gate.open()
+        let id = try await add.value
+
+        let live = env.store.sources
+        #expect(live.first { $0.id == a.id }?.name == "Local A")          // the newer local edit survives
+        #expect(live.first { $0.id == b.id }?.isEnabled == false)         // remote changes still land
+        #expect(live.contains { $0.id == peer.id })
+        #expect(live.contains { $0.id == id })
+        #expect(try await env.library.load().sources.first { $0.id == a.id }?.name == "Local A")
+        // Nothing published a clobbered list: every local-change snapshot still shows the user's name for A.
+        for entry in env.changes.entries { #expect(entry.ids.contains(a.id)) }
+        #expect(env.changes.entries.count == 2)                            // the add and the update only
+        await env.store.waitForRefresh(id)
+        await env.store.waitForRefresh(peer.id)
+    }
 }

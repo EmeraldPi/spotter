@@ -64,7 +64,9 @@ final class SourcesStore {
     /// User commits (add/update/enable/delete/move) in flight; a synced apply waits for zero.
     @ObservationIgnored private var editsInFlight = 0
     /// The latest synced snapshot not applied yet, with the effects of every snapshot it superseded.
-    @ObservationIgnored private var queuedSync: (sources: [Source], effects: SourcesApplyEffects)?
+    @ObservationIgnored /// `baseline` is the live list when the OLDEST unapplied snapshot was delivered: any field the live store has
+    /// moved off it since is a newer local edit, which the drain preserves.
+    @ObservationIgnored private var queuedSync: (sources: [Source], effects: SourcesApplyEffects, baseline: [Source])?
     /// The running synced apply; user commits wait for it so the two never interleave.
     @ObservationIgnored private var syncApplyTask: Task<Bool, Never>?
     /// Sources whose connection commit is in progress: no refresh may start for them (old secrets, new server).
@@ -521,7 +523,8 @@ final class SourcesStore {
     @discardableResult
     func applySynced(_ synced: [Source], effects: SourcesApplyEffects) async -> Bool {
         guard !isReadOnly, hasLoaded else { return false }
-        queuedSync = (synced, queuedSync.map { $0.effects.union(effects) } ?? effects)
+        queuedSync = (
+            synced, queuedSync.map { $0.effects.union(effects) } ?? effects, queuedSync?.baseline ?? sources)
         guard editsInFlight == 0 else { return true }
         return await drainQueuedSync()
     }
@@ -589,13 +592,14 @@ final class SourcesStore {
             var applied = true
             while self.editsInFlight == 0, let job = self.queuedSync {
                 self.queuedSync = nil
-                applied = await self.performSynced(job.sources, effects: job.effects)
+                applied = await self.performSynced(job.sources, effects: job.effects, baseline: job.baseline)
                 if !applied, !self.isReadOnly {
                     // The save failed and was rolled back: keep the job for the next drain (latest snapshot
                     // wins, effects accumulate) instead of dropping a merge the engine already baselined.
                     self.queuedSync = (
                         self.queuedSync?.sources ?? job.sources,
-                        self.queuedSync.map { job.effects.union($0.effects) } ?? job.effects)
+                        self.queuedSync.map { job.effects.union($0.effects) } ?? job.effects,
+                        job.baseline)
                     break
                 }
             }
@@ -606,12 +610,23 @@ final class SourcesStore {
         return await task.value
     }
 
-    private func performSynced(_ synced: [Source], effects: SourcesApplyEffects) async -> Bool {
+    private func performSynced(
+        _ synced: [Source], effects: SourcesApplyEffects, baseline: [Source]
+    ) async -> Bool {
         guard !isReadOnly else { return false }
         let beforeSources = sources
         let beforeStatuses = statuses
         let beforePending = pendingDeletions
-        let remoteByID = Dictionary(synced.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let baselineByID = Dictionary(baseline.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        // The snapshot was computed before any newer local edit: rebase it on the LIVE store. A field the live
+        // source moved off the delivery baseline keeps its live value (the edit publishes and wins through its
+        // own stamp); a source the user added since is untouched; remote changes to everything else still land.
+        let liveByID = Dictionary(sources.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let remoteByID = Dictionary(
+            synced.map { remote in
+                (remote.id, Self.rebased(remote, onto: liveByID[remote.id], baseline: baselineByID[remote.id]))
+            },
+            uniquingKeysWith: { first, _ in first })
 
         var newSources = sources
         var newStatuses = statuses
@@ -656,7 +671,10 @@ final class SourcesStore {
             if source.isEnabled { contentChanged = true }
         }
 
-        if effects.reordered || !added.isEmpty {
+        // A reorder is applied only while the user has not moved the sources since delivery.
+        let baselineOrder = baseline.map(\.id).filter { liveByID[$0] != nil }
+        let userMoved = sources.map(\.id).filter { baselineByID[$0] != nil } != baselineOrder
+        if (effects.reordered && !userMoved) || (!added.isEmpty && !userMoved) {
             let position = Dictionary(synced.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
             let known = newSources.filter { position[$0.id] != nil }.sorted { position[$0.id]! < position[$1.id]! }
             let reordered = known + newSources.filter { position[$0.id] == nil }
@@ -705,6 +723,21 @@ final class SourcesStore {
             _ = startRefresh(id, forceChannels: false, forceGuide: false)
         }
         return true
+    }
+
+    /// `remote` with every field the live source has changed since the delivery baseline replaced by the live
+    /// value (so the projection diff sees nothing there). A source with no baseline is the user's own: all live.
+    private static func rebased(_ remote: Source, onto live: Source?, baseline: Source?) -> Source {
+        guard let live else { return remote }
+        guard let baseline else { return live }
+        var result = remote
+        if live.name != baseline.name { result.name = live.name }
+        if live.kind != baseline.kind { result.kind = live.kind }
+        if live.xtreamServer != baseline.xtreamServer { result.xtreamServer = live.xtreamServer }
+        if live.xtreamUsername != baseline.xtreamUsername { result.xtreamUsername = live.xtreamUsername }
+        if live.hasGuideOverride != baseline.hasGuideOverride { result.hasGuideOverride = live.hasGuideOverride }
+        if live.isEnabled != baseline.isEnabled { result.isEnabled = live.isEnabled }
+        return result
     }
 
     /// Applies to `local` only the fields of the projected `remote` that really differ and cannot be a projection
