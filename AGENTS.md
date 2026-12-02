@@ -74,6 +74,12 @@ scripts/rules-check.sh                     # 18 PASS + 1 INFO
 scripts/test-tv-assistive.sh voiceover|reduce-motion|differentiate-without-color
 ```
 
+**Gate discipline (owner-ordered 2026-12-02; the full tvOS UI suite is ~25 min — gate at the right level, not every level).**
+- Iteration (fix rounds, exploration): package tests plus FOCUSED suites only, via raw `xcodebuild -only-testing:<Suite>` (or `SPOTTER_TV_ONLY_TESTING` / `SPOTTER_TV_UI_ONLY_TESTING` for a scoped probe — note the script's required-suite gate still fails a scoped run by design, so scoped runs are evidence, never green gates). No full `test-tv.sh` per iteration.
+- Per-task gate (before claiming a task done): run the suites the diff touches plus their dependents — package-only changes gate on package + affected suites; a task touching TV UI gates the full `test-tv.sh`. A persistent derived-data dir is allowed for iteration AND per-task gates so builds stay incremental.
+- Cold gates (fresh `mktemp -d`, from-scratch build) are required only for the FINAL whole-branch verification (`test.sh`, `test-tv.sh`, `release-check.sh`) — that is where staleness masking gets caught. `release-check.sh` always runs cold (it validates the built product).
+- Unchanged: `test-tv.sh` fails on zero/skipped/failed executions; the required-suite lists are the contract; agent simulators only, never owner devices.
+
 Toolchain: Xcode 27.2, Swift 6.4, Swift 6 language mode, strict concurrency. Deployment target iOS 26.0.
 
 ## Code conventions
