@@ -7,10 +7,12 @@ import Storage
 ///
 /// - `serverURL` is populated ONLY when KVS holds the server origin-only, i.e. the local http(s) server has a
 ///   path, query or fragment that the projection dropped. Absent otherwise.
-/// - `username` is populated ONLY for an email-shaped username, which KVS drops. Other usernames travel in KVS
-///   and are never duplicated here.
-/// - A source whose connection KVS cannot represent at all (an Xtream source whose server is missing or not
-///   http(s) with a host) stays fully local: `make` returns `nil` and nothing is uploaded.
+/// - `username` is populated whenever the local source HAS one that its KVS record LACKS, whatever the reason
+///   (email drop, URL-shape drop, any future drop). There is no shape logic here: the local source is compared
+///   with its KVS projection and what KVS lacks is supplemented. A username KVS carries is never duplicated.
+/// - An Xtream source with no http(s) server (nil or unprojectable) keeps its KVS record (a nil server
+///   publishes no endpoint) but stays local for secrets: `make` returns `nil`, nothing is uploaded and no
+///   tombstone is written (`SecretSyncService.remove(sourceID:source:)`).
 ///
 /// All of it exists only inside the encrypted-values part of the cloud record.
 public struct SecretPayload: Codable, Sendable, Equatable {
@@ -36,8 +38,8 @@ public struct SecretPayload: Codable, Sendable, Equatable {
         if let server = source.xtreamServer, let origin = SourceSyncRecord.origin(of: server), origin != server {
             payload.serverURL = server
         }
-        if let username = source.xtreamUsername, username.contains("@"),
-           SourceSyncRecord.safeUsername(username) == nil {
+        let kvs = SourceSyncProjection.record(from: source, stamp: SyncStamp(millis: 0, counter: 0, device: DeviceID.new()))
+        if let username = source.xtreamUsername, kvs.xtreamUsername.value == nil {
             payload.username = username
         }
         return payload

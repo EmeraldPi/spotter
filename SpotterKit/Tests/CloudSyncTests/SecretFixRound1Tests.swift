@@ -351,13 +351,11 @@ import Testing
         #expect(SecretPayload.make(secrets: s, source: F.m3u())?.serverURL == nil)
     }
 
-    @Test func usernameSupplementOnlyForKVSDroppedEmails() {
+    @Test func usernameSupplementWhenKVSLacksAnEmail() {
         let s = SourceSecrets()
         #expect(SecretPayload.make(secrets: s, source: F.xtream(username: "alice"))?.username == nil)
         #expect(SecretPayload.make(secrets: s, source: F.xtream(username: "a@example.com"))?.username == "a@example.com")
-        // Non-email shapes are not duplicated to CloudKit.
         #expect(SecretPayload.make(secrets: s, source: F.xtream(username: "user.name"))?.username == nil)
-        #expect(SecretPayload.make(secrets: s, source: F.xtream(username: "http-like://x"))?.username == nil)
     }
 
     @Test func anUnprojectableXtreamSourceStaysFullyLocal() async throws {

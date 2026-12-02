@@ -154,8 +154,10 @@ public actor SecretSyncService {
 
     /// Deletes the source's local secrets and, with sync ON, tombstones the cloud record, carrying the source's
     /// current connection pair. With sync OFF the delete is local only: nothing is uploaded or queued (D3).
-    public func remove(sourceID: SourceID) async throws -> RemoveOutcome {
-        let enabled = await isSyncEnabled()
+    /// Pass `source` when known: a source whose secrets stay local (`SecretPayload.staysLocal`) never had a
+    /// record, so no tombstone is written for it (it would delete the secrets other devices typed themselves).
+    public func remove(sourceID: SourceID, source: Source? = nil) async throws -> RemoveOutcome {
+        let enabled = await isSyncEnabled() && !(source.map(SecretPayload.staysLocal) ?? false)
         let pair = current[sourceID]
         try await local.setSourceSecrets(nil, for: sourceID)
         binding.remove(sourceID)
