@@ -5,7 +5,7 @@ import Foundation
 public enum SecretHoldReason: Sendable, Equatable {
     /// The source's metadata has not arrived here yet.
     case metadataMissing
-    /// The current metadata's connection stamps differ from the pair the credentials were written for: a
+    /// The current metadata's connection stamps differ from the pair the record was written for: a
     /// connection edit happened on one side only.
     case bindingMismatch
 }
@@ -13,28 +13,38 @@ public enum SecretHoldReason: Sendable, Equatable {
 /// The pure rules for applying a downloaded secret record. No I/O.
 public enum SecretApplier {
     public enum Decision: Sendable, Equatable {
-        /// Write the secrets to the local Keychain and record the credential revision.
+        /// A NEWER record under a matching binding: adopt the whole connection (secrets and supplements)
+        /// atomically.
         case apply
-        /// A tombstone won: remove the local secrets.
+        /// An older or equal record under a matching binding: write no secrets; only fill supplement fields
+        /// the local source is missing.
+        case fillOnly
+        /// A tombstone for this connection (or for a source that no longer exists here): remove the secrets.
         case remove
         /// Not applied now; retried later.
         case hold(SecretHoldReason)
-        /// Nothing to do (already applied or uploaded this stamp, or older).
+        /// Nothing to do.
         case ignore
     }
 
     /// - Parameters:
     ///   - record: the downloaded record.
     ///   - kvs: the source's record in the CURRENT KVS document, or `nil` if it has none here.
-    ///   - applied: the stamp of the last record this device uploaded or applied for the source.
+    ///   - applied: the stamp of the last record this device uploaded or successfully applied for the source.
     ///
-    /// A record applies only when the current metadata's server and username stamps EQUAL the pair it carries.
-    /// Any local connection edit advances one of those stamps first, so the record is held and nothing from the
-    /// old connection reaches the new one. Names, enabled flags and the like are not part of the binding.
+    /// A record acts only when the current metadata's server and username stamps EQUAL the pair it carries.
+    /// Tombstones carry their pair too: credentials are removed only on a pair match with the live source, or
+    /// when there is no local source at all, never on a mismatch (the user may have validated a different
+    /// connection since). Task 9 applies the KVS deletion and this removal together.
     public static func decide(record: SecretRecord, kvs: SourceSyncRecord?, applied: SyncStamp?) -> Decision {
-        if let applied, record.stamp <= applied { return .ignore }
-        if record.isDeleted { return .remove }
-        guard let kvs else { return .hold(.metadataMissing) }
-        return record.configStamps == ConfigStamps(kvs) ? .apply : .hold(.bindingMismatch)
+        let newer = applied.map { record.stamp > $0 } ?? true
+        if record.isDeleted {
+            guard newer else { return .ignore }
+            guard let kvs else { return .remove }
+            return record.configStamps == ConfigStamps(kvs) ? .remove : .hold(.bindingMismatch)
+        }
+        guard let kvs else { return newer ? .hold(.metadataMissing) : .ignore }
+        guard record.configStamps == ConfigStamps(kvs) else { return newer ? .hold(.bindingMismatch) : .ignore }
+        return newer ? .apply : .fillOnly
     }
 }

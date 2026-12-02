@@ -4,6 +4,9 @@ import Foundation
 /// queue and retries on `.active` and on every remote change.
 public enum SecretsTransportError: Error, Equatable, Sendable {
     case unavailable(Reason)
+    /// The record already stored for the source cannot be read (newer schema or damage), so it cannot be
+    /// compared; it was kept and nothing was written. Not retryable until an update reads it.
+    case unreadableExisting
 
     public enum Reason: Sendable, Equatable {
         /// Signed out of iCloud, restricted, or no CloudKit entitlement.

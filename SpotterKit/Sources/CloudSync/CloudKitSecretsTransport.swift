@@ -52,9 +52,11 @@ public final class CloudKitSecretsTransport: SecretsTransport, @unchecked Sendab
 
         for _ in 0..<3 {
             let existing = try await serverRecord(recordID)
-            if let existing, let current = try? SecretRecord(fields: Self.fields(of: existing)) {
-                if current.stamp > record.stamp { return .stale(current: current) }
-                if current.stamp == record.stamp { return .saved }
+            switch SecretWriteGuard.decide(existing: existing.map(Self.tolerantFields(of:)), incoming: record) {
+            case .alreadySaved: return .saved
+            case .stale(let current): return .stale(current: current)
+            case .unreadable: throw SecretsTransportError.unreadableExisting
+            case .write: break
             }
             let target = existing ?? CKRecord(recordType: SecretRecord.recordType, recordID: recordID)
             Self.write(fields, into: target)
@@ -136,6 +138,16 @@ public final class CloudKitSecretsTransport: SecretsTransport, @unchecked Sendab
         record[Key.deleted] = NSNumber(value: fields.deleted)
         // The secrets: encrypted values only, never a plain field.
         record.encryptedValues[Key.payload] = fields.encryptedPayload
+    }
+
+    /// Whatever the server record holds, missing fields as empty data, so the plain stamp can be compared before
+    /// anything else is decoded (a newer, undecodable record must never be overwritten by an older write).
+    private static func tolerantFields(of record: CKRecord) -> SecretRecordFields {
+        SecretRecordFields(
+            sourceID: record[Key.sourceID] as? String ?? "", configStamp: record[Key.configStamp] as? Data ?? Data(),
+            stamp: record[Key.stamp] as? Data ?? Data(),
+            deleted: (record[Key.deleted] as? NSNumber)?.int64Value ?? -1,
+            encryptedPayload: record.encryptedValues[Key.payload] as? Data ?? Data())
     }
 
     private static func fields(of record: CKRecord) throws -> SecretRecordFields {

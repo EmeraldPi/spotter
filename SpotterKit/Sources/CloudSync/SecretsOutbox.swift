@@ -30,6 +30,8 @@ public actor SecretsOutbox {
                 }
                 // A newer record may have been enqueued while the save was in flight; keep that one.
                 if pending[record.sourceID]?.stamp == record.stamp { pending[record.sourceID] = nil }
+            } catch SecretsTransportError.unreadableExisting {
+                result.blocked.append(record.sourceID)
             } catch {
                 result.unavailable = true
                 break

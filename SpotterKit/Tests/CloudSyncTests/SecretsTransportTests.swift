@@ -33,7 +33,7 @@ enum SecretFixtures {
     static func live(
         _ source: Source, secrets: SourceSecrets, config: ConfigStamps, stamp: SyncStamp
     ) -> SecretRecord {
-        .live(sourceID: source.id, payload: .make(secrets: secrets, source: source), configStamps: config, stamp: stamp)
+        .live(sourceID: source.id, payload: SecretPayload.make(secrets: secrets, source: source)!, configStamps: config, stamp: stamp)
     }
 }
 
@@ -81,8 +81,8 @@ enum SecretFixtures {
     @Test func supplementsAreOmittedForAnOriginOnlyServerAndAPlainUsername() {
         let source = F.xtream(server: "https://example.com:8080", username: "alice")
         let payload = SecretPayload.make(secrets: Self.xtreamSecrets, source: source)
-        #expect(payload.serverURL == nil)
-        #expect(payload.username == nil)
+        #expect(payload?.serverURL == nil)
+        #expect(payload?.username == nil)
     }
 
     @Test func aSubpathedServerCarriesTheFullURL() {
@@ -90,15 +90,15 @@ enum SecretFixtures {
             "https://example.com:8080/panel", "https://example.com/panel/x?y=1", "https://example.com:8080/#frag",
         ] {
             let payload = SecretPayload.make(secrets: Self.xtreamSecrets, source: F.xtream(server: server))
-            #expect(payload.serverURL == URL(string: server))
+            #expect(payload?.serverURL == URL(string: server))
         }
     }
 
     @Test func anEmailUsernameTravelsAsASupplementButAPlainOneDoesNot() {
         let email = SecretPayload.make(secrets: Self.xtreamSecrets, source: F.xtream(username: "a.b@example.com"))
-        #expect(email.username == "a.b@example.com")
-        #expect(SecretPayload.make(secrets: Self.xtreamSecrets, source: F.xtream(username: nil)).username == nil)
-        #expect(SecretPayload.make(secrets: Self.xtreamSecrets, source: F.xtream(username: "")).username == nil)
+        #expect(email?.username == "a.b@example.com")
+        #expect(SecretPayload.make(secrets: Self.xtreamSecrets, source: F.xtream(username: nil))?.username == nil)
+        #expect(SecretPayload.make(secrets: Self.xtreamSecrets, source: F.xtream(username: ""))?.username == nil)
     }
 
     @Test func supplementsAreInsideTheEncryptedBytesOnly() throws {
@@ -113,7 +113,7 @@ enum SecretFixtures {
 
     @Test func fillingOnlyFillsWhatTheLocalSourceIsMissing() {
         let full = F.xtream(server: "https://example.com:8080/panel", username: "a@example.com")
-        let payload = SecretPayload.make(secrets: Self.xtreamSecrets, source: full)
+        let payload = SecretPayload.make(secrets: Self.xtreamSecrets, source: full)!
         // Receiver holds what KVS carried: the origin and no username.
         let received = F.xtream(id: full.id, server: "https://example.com:8080", username: nil)
         let filled = payload.filling(received)

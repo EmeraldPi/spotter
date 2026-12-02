@@ -15,10 +15,16 @@ public enum KeychainSyncPolicy: Sendable, Equatable {
     public static let sourceAccountPrefix = "source."
     public static let deviceOnlyAccounts: Set<String> = ["cache-key", "sync-enabled"]
 
+    /// Whether an account can EVER have a synchronizable copy: a `source.` account that is not reserved. Every
+    /// other account (`cache-key`, `sync-enabled`, anything else) is read and written device-only, always.
+    public static func canBeSynchronizable(account: String) -> Bool {
+        account.hasPrefix(sourceAccountPrefix) && !deviceOnlyAccounts.contains(account)
+    }
+
     public func isSynchronizable(account: String) -> Bool {
         switch self {
         case .never: false
-        case .sourcesOnly: account.hasPrefix(Self.sourceAccountPrefix) && !Self.deviceOnlyAccounts.contains(account)
+        case .sourcesOnly: Self.canBeSynchronizable(account: account)
         }
     }
 }

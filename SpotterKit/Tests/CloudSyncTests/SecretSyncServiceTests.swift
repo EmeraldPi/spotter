@@ -59,9 +59,23 @@ import Testing
         let source = F.xtream()
         let kvs = SourceSyncProjection.record(from: source, stamp: F.st(10))
         let r = record(source, config: ConfigStamps(kvs), stamp: F.st(20))
-        #expect(SecretApplier.decide(record: r, kvs: kvs, applied: F.st(20)) == .ignore)
-        #expect(SecretApplier.decide(record: r, kvs: kvs, applied: F.st(25)) == .ignore)
+        // Not newer: no secrets write, supplements fill only.
+        #expect(SecretApplier.decide(record: r, kvs: kvs, applied: F.st(20)) == .fillOnly)
+        #expect(SecretApplier.decide(record: r, kvs: kvs, applied: F.st(25)) == .fillOnly)
         #expect(SecretApplier.decide(record: r, kvs: kvs, applied: F.st(19)) == .apply)
+    }
+
+    @Test func aTombstoneRemovesOnlyOnAPairMatchOrWhenThereIsNoLocalSource() {
+        let source = F.xtream()
+        let kvs = SourceSyncProjection.record(from: source, stamp: F.st(10))
+        let other = SourceSyncProjection.record(from: source, stamp: F.st(30))
+        let match = SecretRecord.tombstone(sourceID: source.id, configStamps: ConfigStamps(kvs), stamp: F.st(40))
+        let mismatch = SecretRecord.tombstone(sourceID: source.id, configStamps: ConfigStamps(other), stamp: F.st(40))
+        let unpaired = SecretRecord.tombstone(sourceID: source.id, stamp: F.st(40))
+        #expect(SecretApplier.decide(record: match, kvs: kvs, applied: nil) == .remove)
+        #expect(SecretApplier.decide(record: mismatch, kvs: kvs, applied: nil) == .hold(.bindingMismatch))
+        #expect(SecretApplier.decide(record: unpaired, kvs: kvs, applied: nil) == .hold(.bindingMismatch))
+        #expect(SecretApplier.decide(record: mismatch, kvs: nil, applied: nil) == .remove)
     }
 
     @Test func aTombstoneRemovesWithoutMetadataButNeverBeatsANewerLocalWrite() {
@@ -112,6 +126,15 @@ import Testing
             Device(cloud: cloud, device: F.tv, policy: .never), cloud)
     }
 
+    /// `receive` after the coordinator's `setConfig` (the authoritative pair), as Task 9 does.
+    private func rx(
+        _ device: Device, _ records: [SecretRecord], kvs: [SourceID: SourceSyncRecord],
+        apply: SecretSyncService.ConnectionApplier? = nil
+    ) async throws -> [SourceID: SecretSyncService.ReceiveOutcome] {
+        for record in records { await device.service.setConfig(kvs[record.sourceID].map(ConfigStamps.init), for: record.sourceID) }
+        return try await device.service.receive(records, kvs: kvs, applyConnection: apply)
+    }
+
     private func kvsRecord(_ source: Source, at stamp: SyncStamp = F.st(10)) -> SourceSyncRecord {
         SourceSyncProjection.record(from: source, stamp: stamp)
     }
@@ -127,7 +150,7 @@ import Testing
         #expect(await phone.service.publish(secrets: secrets, source: source, configStamps: ConfigStamps(kvs)) == .uploaded)
 
         let records = try await tv.transport.fetchAll()
-        let outcomes = try await tv.service.receive(records, kvs: [source.id: kvs])
+        let outcomes = try await rx(tv, records, kvs: [source.id: kvs])
         guard case .applied = outcomes[source.id] else { Issue.record("not applied: \(String(describing: outcomes))"); return }
         #expect(try await tv.local.sourceSecrets(source.id) == secrets)
         #expect(await tv.service.mayRequest(sourceID: source.id))
@@ -142,8 +165,9 @@ import Testing
         let kvs = kvsRecord(kvsSource)
         _ = await phone.service.publish(
             secrets: SourceSecrets(xtreamPassword: "pw"), source: full, configStamps: ConfigStamps(kvs))
-        let outcomes = try await tv.service.receive(try await tv.transport.fetchAll(), kvs: [full.id: kvs])
+        let outcomes = try await rx(tv, try await tv.transport.fetchAll(), kvs: [full.id: kvs])
         guard case .applied(let supplements) = outcomes[full.id] else { Issue.record("not applied"); return }
+        #expect(supplements.adopting(kvsSource, kvs: kvs) == full)
         #expect(supplements.filling(kvsSource) == full)
     }
 
@@ -157,13 +181,13 @@ import Testing
         let records = try await tv.transport.fetchAll()
 
         // Metadata moved on locally (a connection edit) before the secret arrived: hold, write nothing.
-        let held = try await tv.service.receive(records, kvs: [source.id: edited])
+        let held = try await rx(tv, records, kvs: [source.id: edited])
         #expect(held[source.id] == .held(.bindingMismatch))
         #expect(try await tv.local.sourceSecrets(source.id) == nil)
         #expect(await !tv.service.mayRequest(sourceID: source.id))
 
         // The same secret still applies against the metadata it was written for.
-        let applied = try await tv.service.receive(records, kvs: [source.id: old])
+        let applied = try await rx(tv, records, kvs: [source.id: old])
         guard case .applied = applied[source.id] else { Issue.record("not applied"); return }
         #expect(await tv.service.mayRequest(sourceID: source.id))
         // ...and a later connection edit blocks requests again.
@@ -178,7 +202,7 @@ import Testing
         let r2 = r1.adopting(kvsRecord(source, at: F.st(30)), server: true, username: true)
         _ = await phone.service.publish(
             secrets: SourceSecrets(xtreamPassword: "pw"), source: source, configStamps: ConfigStamps(r1))
-        _ = try await tv.service.receive(try await tv.transport.fetchAll(), kvs: [source.id: r1])
+        _ = try await rx(tv, try await tv.transport.fetchAll(), kvs: [source.id: r1])
         #expect(await tv.service.mayRequest(sourceID: source.id))
 
         // Metadata ahead: the edit arrived through KVS, its credentials have not.
@@ -186,7 +210,7 @@ import Testing
         #expect(await !tv.service.mayRequest(sourceID: source.id))
 
         // Secret ahead: the credentials moved to r2 first, then the metadata went back to r1 (older KVS view).
-        let applied = try await tv.service.receive(
+        let applied = try await rx(tv, 
             [F.live(source, secrets: SourceSecrets(xtreamPassword: "pw2"), config: ConfigStamps(r2), stamp: F.st(9_999))],
             kvs: [source.id: r2])
         guard case .applied = applied[source.id] else { Issue.record("not applied"); return }
@@ -202,11 +226,11 @@ import Testing
         let secrets = SourceSecrets(xtreamPassword: "pw")
         try await phone.local.setSourceSecrets(secrets, for: source.id)
         _ = await phone.service.publish(secrets: secrets, source: source, configStamps: ConfigStamps(kvs))
-        _ = try await tv.service.receive(try await tv.transport.fetchAll(), kvs: [source.id: kvs])
+        _ = try await rx(tv, try await tv.transport.fetchAll(), kvs: [source.id: kvs])
         #expect(try await tv.local.sourceSecrets(source.id) == secrets)
 
         _ = try await phone.service.remove(sourceID: source.id)
-        let outcomes = try await tv.service.receive(try await tv.transport.fetchAll(), kvs: [:])
+        let outcomes = try await rx(tv, try await tv.transport.fetchAll(), kvs: [:])
         #expect(outcomes[source.id] == .removed)
         #expect(try await tv.local.sourceSecrets(source.id) == nil)
     }
@@ -219,7 +243,7 @@ import Testing
             secrets: SourceSecrets(xtreamPassword: "pw"), source: source, configStamps: ConfigStamps(kvs))
         tv.syncEnabled = false
         tv.backend.resetCalls()
-        let outcomes = try await tv.service.receive(try await tv.transport.fetchAll(), kvs: [source.id: kvs])
+        let outcomes = try await rx(tv, try await tv.transport.fetchAll(), kvs: [source.id: kvs])
         #expect(outcomes[source.id] == .syncOff)
         #expect(tv.backend.calls.isEmpty && tv.backend.items.isEmpty)
     }
@@ -300,7 +324,7 @@ import Testing
         let kvs = kvsRecord(source)
         _ = await phone.service.publish(
             secrets: SourceSecrets(xtreamPassword: "pw"), source: source, configStamps: ConfigStamps(kvs))
-        let outcomes = try await phone.service.receive(
+        let outcomes = try await rx(phone, 
             [.tombstone(sourceID: source.id, stamp: F.st(1))], kvs: [source.id: kvs])
         #expect(outcomes[source.id] == .ignored)
     }
@@ -329,8 +353,10 @@ import Testing
         let (phone, _, _) = devices()
         let source = F.xtream()
         let kvs = kvsRecord(source)
+        await phone.service.setConfig(ConfigStamps(kvs), for: source.id)
         _ = await phone.service.publish(
             secrets: SourceSecrets(xtreamPassword: "pw"), source: source, configStamps: ConfigStamps(kvs))
+        #expect(await phone.service.markValidated(ConfigStamps(kvs), for: source.id))
         let state = await phone.service.state
         let decoded = try JSONDecoder().decode(SecretSyncState.self, from: JSONEncoder().encode(state))
         #expect(decoded == state)

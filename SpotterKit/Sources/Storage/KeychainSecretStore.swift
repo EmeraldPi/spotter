@@ -46,7 +46,10 @@ public actor KeychainSecretStore: SecretStore {
     }
 
     public func data(for account: String) throws -> Data? {
-        for scope in [KeychainQuery.ReadScope.deviceOnlyVariant, .anyVariant] {
+        // Reserved and non-source accounts are device-only ALWAYS: a synchronizable decoy is never accepted.
+        let scopes: [KeychainQuery.ReadScope] = KeychainSyncPolicy.canBeSynchronizable(account: account)
+            ? [.deviceOnlyVariant, .anyVariant] : [.deviceOnlyVariant]
+        for scope in scopes {
             let result = backend.copy(
                 KeychainQuery.read(service: service, account: account, scope: scope, dataProtection: dataProtection))
             switch result.status {

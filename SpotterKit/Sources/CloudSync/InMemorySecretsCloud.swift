@@ -18,9 +18,11 @@ public final class InMemorySecretsCloud: @unchecked Sendable {
         do {
             lock.lock()
             defer { lock.unlock() }
-            if let existing = stored[fields.sourceID], let current = try? SecretRecord(fields: existing) {
-                if current.stamp > record.stamp { return .stale(current: current) }
-                if current.stamp == record.stamp { return .saved }
+            switch SecretWriteGuard.decide(existing: stored[fields.sourceID], incoming: record) {
+            case .alreadySaved: return .saved
+            case .stale(let current): return .stale(current: current)
+            case .unreadable: throw SecretsTransportError.unreadableExisting
+            case .write: break
             }
             stored[fields.sourceID] = fields
             notify = listeners.filter { $0.key != writer }.map(\.value)
@@ -35,6 +37,11 @@ public final class InMemorySecretsCloud: @unchecked Sendable {
 
     func allRecords() -> [SecretRecord] {
         lock.withLock { stored.values.sorted { $0.sourceID < $1.sourceID } }.compactMap { try? SecretRecord(fields: $0) }
+    }
+
+    /// Stores raw wire fields as they are (test setup for damaged or newer-schema records).
+    public func seedWire(_ fields: SecretRecordFields) {
+        lock.withLock { stored[fields.sourceID] = fields }
     }
 
     func addListener(_ id: UUID, _ listener: @escaping @Sendable () -> Void) {

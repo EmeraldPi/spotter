@@ -11,7 +11,7 @@ public struct SecretRecord: Sendable, Equatable {
     public let sourceID: SourceID
     /// `nil` exactly for a tombstone.
     public let payload: SecretPayload?
-    /// The connection stamps the credentials were written for. `nil` only for a tombstone.
+    /// The connection stamps the credentials were written for (a tombstone: the pair it deletes, if known).
     public let configStamps: ConfigStamps?
     public let stamp: SyncStamp
 
@@ -23,8 +23,11 @@ public struct SecretRecord: Sendable, Equatable {
         SecretRecord(sourceID: sourceID, payload: payload, configStamps: configStamps, stamp: stamp)
     }
 
-    public static func tombstone(sourceID: SourceID, stamp: SyncStamp) -> SecretRecord {
-        SecretRecord(sourceID: sourceID, payload: nil, configStamps: nil, stamp: stamp)
+    /// A tombstone CARRIES the connection pair of the source it deletes, so a receiver removes its credentials
+    /// only when its own live source still has exactly that pair (or has no such source at all). `nil` means the
+    /// writer knew no pair; such a tombstone can only remove credentials of a source that no longer exists.
+    public static func tombstone(sourceID: SourceID, configStamps: ConfigStamps? = nil, stamp: SyncStamp) -> SecretRecord {
+        SecretRecord(sourceID: sourceID, payload: nil, configStamps: configStamps, stamp: stamp)
     }
 
     private init(sourceID: SourceID, payload: SecretPayload?, configStamps: ConfigStamps?, stamp: SyncStamp) {
@@ -48,7 +51,10 @@ public struct SecretRecord: Sendable, Equatable {
         let stamp = try SyncCoding.decode(SyncStamp.self, from: fields.stamp)
         switch fields.deleted {
         case 1:
-            self.init(sourceID: SourceID(rawValue: uuid), payload: nil, configStamps: nil, stamp: stamp)
+            self.init(
+                sourceID: SourceID(rawValue: uuid), payload: nil,
+                configStamps: fields.configStamp.isEmpty ? nil : try SyncCoding.decode(ConfigStamps.self, from: fields.configStamp),
+                stamp: stamp)
         case 0:
             guard !fields.configStamp.isEmpty, !fields.encryptedPayload.isEmpty else { throw DecodingFailure.corrupt }
             self.init(

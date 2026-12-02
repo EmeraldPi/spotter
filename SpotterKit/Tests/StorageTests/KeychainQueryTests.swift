@@ -223,3 +223,35 @@ import Testing
         #expect(backend.items[0].data == Data([2]))
     }
 }
+
+@Suite struct KeychainReservedAccountTests {
+    static let service = KeychainSecretStore.defaultService
+
+    @Test(arguments: ["cache-key", "sync-enabled"])
+    func aSynchronizableDecoyIsNeverAcceptedForAReservedAccount(account: String) async throws {
+        for policy in [KeychainSyncPolicy.never, .sourcesOnly] {
+            let backend = InMemoryKeychainBackend()
+            backend.seed(account: account, data: Data([6]), synchronizable: true)
+            let store = KeychainSecretStore(policy: policy, backend: backend)
+            #expect(try await store.data(for: account) == nil)
+            // The device-only creation path is untouched by the decoy.
+            #expect(try await store.storeIfAbsent(Data([1]), for: account) == Data([1]))
+            #expect(try await store.data(for: account) == Data([1]))
+            #expect(backend.items.filter { !$0.synchronizable }.count == 1)
+        }
+    }
+
+    @Test func theSyncEnabledFlagIgnoresADecoy() async throws {
+        let backend = InMemoryKeychainBackend()
+        backend.seed(account: SyncEnabledFlag.account, data: Data("1".utf8), synchronizable: true)
+        let flag = SyncEnabledFlag(store: KeychainSecretStore(policy: .sourcesOnly, backend: backend))
+        #expect(try await flag.read() == nil)
+    }
+
+    @Test func anyNonSourceAccountIsDeviceOnlyOnReads() async throws {
+        let backend = InMemoryKeychainBackend()
+        backend.seed(account: "other", data: Data([4]), synchronizable: true)
+        let store = KeychainSecretStore(policy: .sourcesOnly, backend: backend)
+        #expect(try await store.data(for: "other") == nil)
+    }
+}
