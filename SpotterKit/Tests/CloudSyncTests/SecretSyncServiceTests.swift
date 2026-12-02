@@ -65,7 +65,7 @@ import Testing
         #expect(SecretApplier.decide(record: r, kvs: kvs, applied: F.st(19)) == .apply)
     }
 
-    @Test func aTombstoneRemovesOnlyOnAPairMatchOrWhenThereIsNoLocalSource() {
+    @Test func aTombstoneRemovesOnlyOnAPairMatchOrAnExplicitKVSTombstone() {
         let source = F.xtream()
         let kvs = SourceSyncProjection.record(from: source, stamp: F.st(10))
         let other = SourceSyncProjection.record(from: source, stamp: F.st(30))
@@ -75,13 +75,15 @@ import Testing
         #expect(SecretApplier.decide(record: match, kvs: kvs, applied: nil) == .remove)
         #expect(SecretApplier.decide(record: mismatch, kvs: kvs, applied: nil) == .hold(.bindingMismatch))
         #expect(SecretApplier.decide(record: unpaired, kvs: kvs, applied: nil) == .hold(.bindingMismatch))
-        #expect(SecretApplier.decide(record: mismatch, kvs: nil, applied: nil) == .remove)
+        // No KVS record is not proof of deletion: only an explicit KVS tombstone removes.
+        #expect(SecretApplier.decide(record: mismatch, kvs: nil, applied: nil) == .hold(.metadataMissing))
+        #expect(SecretApplier.decide(record: mismatch, kvs: nil, kvsTombstoned: true, applied: nil) == .remove)
     }
 
     @Test func aTombstoneRemovesWithoutMetadataButNeverBeatsANewerLocalWrite() {
         let id = SourceID.new()
         let tomb = SecretRecord.tombstone(sourceID: id, stamp: F.st(20))
-        #expect(SecretApplier.decide(record: tomb, kvs: nil, applied: nil) == .remove)
+        #expect(SecretApplier.decide(record: tomb, kvs: nil, kvsTombstoned: true, applied: nil) == .remove)
         #expect(SecretApplier.decide(record: tomb, kvs: nil, applied: F.st(30)) == .ignore)
     }
 }
@@ -128,11 +130,11 @@ import Testing
 
     /// `receive` after the coordinator's `setConfig` (the authoritative pair), as Task 9 does.
     private func rx(
-        _ device: Device, _ records: [SecretRecord], kvs: [SourceID: SourceSyncRecord],
+        _ device: Device, _ records: [SecretRecord], kvs: [SourceID: SourceSyncRecord], tombstones: Set<SourceID> = [],
         apply: SecretSyncService.ConnectionApplier? = nil
     ) async throws -> [SourceID: SecretSyncService.ReceiveOutcome] {
         for record in records { await device.service.setConfig(kvs[record.sourceID].map(ConfigStamps.init), for: record.sourceID) }
-        return try await device.service.receive(records, kvs: kvs, applyConnection: apply)
+        return try await device.service.receive(records, kvs: kvs, kvsTombstones: tombstones, applyConnection: apply)
     }
 
     private func kvsRecord(_ source: Source, at stamp: SyncStamp = F.st(10)) -> SourceSyncRecord {
@@ -230,7 +232,7 @@ import Testing
         #expect(try await tv.local.sourceSecrets(source.id) == secrets)
 
         _ = try await phone.service.remove(sourceID: source.id)
-        let outcomes = try await rx(tv, try await tv.transport.fetchAll(), kvs: [:])
+        let outcomes = try await rx(tv, try await tv.transport.fetchAll(), kvs: [:], tombstones: [source.id])
         #expect(outcomes[source.id] == .removed)
         #expect(try await tv.local.sourceSecrets(source.id) == nil)
     }

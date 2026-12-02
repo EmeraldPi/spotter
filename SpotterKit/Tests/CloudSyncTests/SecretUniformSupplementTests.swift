@@ -57,8 +57,27 @@ import Testing
         #expect(await svc.publish(secrets: SourceSecrets(xtreamPassword: "typed-here"), source: noServer, configStamps: ConfigStamps(kvs)) == .skippedLocalOnly)
         #expect(try await svc.remove(sourceID: noServer.id, source: noServer) == .deletedLocalOnly)
         #expect(try await local.sourceSecrets(noServer.id) == nil)  // local delete still happens
-        #expect(transport.totalCalls == 0)
+        #expect(transport.saveCount == 0)  // no tombstone without prior synced state (one read-only lookup is fine)
         #expect(await svc.pendingUploads == 0)
+    }
+
+    @Test func aLocalOnlySourceWithSyncedStateStillTombstonesOnExplicitDelete() async throws {
+        let noServer = Source(id: .new(), name: "X", kind: .xtream, xtreamServer: nil, addedAt: Date())
+        // (1) a CloudKit record exists for it; (2) a known pair exists (it once had a projectable endpoint).
+        let cloud = InMemorySecretsCloud()
+        let other = InMemorySecretsTransport(cloud: cloud)
+        let source = F.xtream(id: noServer.id)
+        _ = try await other.save(F.live(source, secrets: SourceSecrets(xtreamPassword: "x"), config: F.stamps(source, at: F.st(1)), stamp: F.st(2)))
+        let transport = InMemorySecretsTransport(cloud: cloud)
+        let svc = service(transport)
+        #expect(try await svc.remove(sourceID: noServer.id, source: noServer) == .deletedAndTombstoned)
+        #expect(try await other.fetch(noServer.id)?.isDeleted == true)
+
+        let second = Source(id: .new(), name: "Y", kind: .xtream, xtreamServer: nil, addedAt: Date())
+        let t2 = InMemorySecretsTransport(cloud: InMemorySecretsCloud())
+        let svc2 = service(t2)
+        await svc2.setConfig(F.stamps(second, at: F.st(1)), for: second.id)
+        #expect(try await svc2.remove(sourceID: second.id, source: second) == .deletedAndTombstoned)
     }
 
     @Test func aProjectableSourceStillTombstonesWhenRemovedWithItsSource() async throws {

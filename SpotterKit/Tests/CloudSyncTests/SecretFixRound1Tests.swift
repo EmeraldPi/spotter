@@ -249,7 +249,7 @@ import Testing
         try await local.setSourceSecrets(SourceSecrets(xtreamPassword: "x"), for: gone.id)
         await svc.setConfig(nil, for: gone.id)
         let tomb = SecretRecord.tombstone(sourceID: gone.id, configStamps: ConfigStamps(pair), stamp: F.st(901))
-        #expect(try await svc.receive([tomb], kvs: [:])[gone.id] == .removed)
+        #expect(try await svc.receive([tomb], kvs: [:], kvsTombstones: [gone.id])[gone.id] == .removed)
         #expect(try await local.sourceSecrets(gone.id) == nil)
     }
 
@@ -336,7 +336,7 @@ import Testing
         #expect(outcome == .superseded(winner: winner))
         #expect(await svc.state.appliedStamps[source.id] == nil)
         #expect(try await phone.fetch(source.id) == winner)
-        #expect(await svc.pendingUploads == 0)
+        #expect(await svc.pendingUploads == 1)  // the loser stays queued until the winner is applied
     }
 
     // MARK: M

@@ -298,6 +298,8 @@ enum SecretFixtures {
         _ = try await tv.save(newer)
         let result = await outbox.flush()
         #expect(result.superseded == [newer])
+        #expect(await outbox.pendingCount == 1)  // not dequeued until the winner is applied
+        await outbox.discard(sourceID: source.id, supersededBy: newer.stamp)
         #expect(await outbox.pendingCount == 0)
         #expect(try await phone.fetch(source.id) == newer)
     }
