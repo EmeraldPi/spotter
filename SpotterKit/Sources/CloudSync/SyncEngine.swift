@@ -42,7 +42,22 @@ import Storage
 ///   re-enable merges). UNAVAILABLE and a held (unreadable) consent make no cloud call either.
 /// - An account switch (D4) drops merge bases and conflict rows and pulls only: no write until the next explicit
 ///   local edit. Every push re-checks the account right before writing (the fence).
-/// - Quota and newer-schema keys are never overwritten; they only set `availability`.
+/// - Quota and newer-schema keys are never overwritten; they only set `availability`. A newer-schema sources key
+///   makes the whole sources domain read-only: no tombstones and no pin changes are derived from it.
+/// - Pins of a source are tombstoned only when the MERGED sources document deletes it (tombstone present and
+///   winning), never on the strength of a local or queued delete that may lose.
+///
+/// ## Split persistence
+/// A pass works on a copy of the committed state. Every save made during the pass (the write-ahead stamp saves
+/// and the pre-push save) writes the committed, PRE-PASS documents and bases with only `lastStamp` advanced.
+/// The full post-pass state is adopted and saved only after the push succeeded (or when there is nothing to push,
+/// or pushes are held after an account switch: pull-only). Why: a stamp that was never pushed never left the
+/// device, so it cannot be reused against anything; and a tombstone the pass created is never persisted unless
+/// it reached the cloud, so a push failure followed by a failed save cannot leave it behind for a later account.
+/// If the pre-push save fails, nothing is pushed. A failed pass (quota, undurable stamp) returns an outcome with
+/// NO store payload and no conflict rows; the retry recomputes from the then-current snapshot. Recorded local
+/// edits (and deletions reported through `deletedSources` on any entry point) are durable intents and are saved
+/// before the pass.
 @MainActor
 public final class SyncEngine {
     public private(set) var availability: SyncAvailability = .unavailable
@@ -64,6 +79,8 @@ public final class SyncEngine {
     /// Test seams: whether an operation holds the gate and how many are queued behind it.
     var isGateHeld: Bool { locked }
     var waitingOperations: Int { waiters.count }
+    /// Test seam: the newest stamp this engine has issued (in memory, durable or not).
+    var lastIssuedStampForTesting: SyncStamp? { state.lastStamp }
     /// Test seam: runs right before the engine writes, after it decided to (used to flip the account mid-push).
     var beforePushForTesting: (@MainActor () -> Void)?
 
@@ -85,6 +102,8 @@ public final class SyncEngine {
     public private(set) var generation = 0
     private var lastLocal: SyncSnapshot?
     private var opStamp: SyncStamp?
+    /// Set for the duration of a sync pass: the state as it was before the pass (see "Split persistence").
+    private var passCommitted: SyncLocalState?
     private var locked = false
     private var waiters: [CheckedContinuation<Void, Never>] = []
 
@@ -125,6 +144,7 @@ public final class SyncEngine {
         pendingFresh = true
         let snapshot = local()
         lastLocal = Self.cleared(snapshot)
+        await recordReported(snapshot)
         let access = checkAccount()
         return await cycle(local: snapshot, fingerprint: access.fingerprint)
     }
@@ -173,6 +193,7 @@ public final class SyncEngine {
             return SyncEngineOutcome()
         }
         let snapshot = local()
+        await recordReported(snapshot)
         // Account FIRST: a switch resets the gate, and only then may this event's `.initialSync` open it, under
         // the (possibly new) account. Cached values and other reasons never open it.
         let access = checkAccount(force: change.reason == .accountChange)
@@ -188,6 +209,7 @@ public final class SyncEngine {
         defer { release() }
         guard started else { return SyncEngineOutcome() }
         let snapshot = local()
+        await recordReported(snapshot)
         if consent != .enabled { noteSwitchWhileOff() }
         let access = checkAccount()
         return await cycle(local: snapshot, fingerprint: access.fingerprint)
@@ -209,6 +231,7 @@ public final class SyncEngine {
             return stamped(SyncEngineOutcome())
         }
         let snapshot = local()
+        await recordReported(snapshot)
         let access = checkAccount(force: state.bases[SyncEngineStateKeys.pendingSwitch] != nil)
         return await cycle(local: snapshot, fingerprint: access.fingerprint)
     }
@@ -240,21 +263,24 @@ public final class SyncEngine {
         case .xtreamUsername: source.xtreamUsername = other.value
         }
         let projected = SourceSyncProjection.record(from: source, stamp: stamp)
-        let before = doc
         doc.records[row.sourceID] = record.adopting(
             projected, name: row.field == .name, kind: row.field == .kind, server: row.field == .xtreamServer,
             username: row.field == .xtreamUsername)
-        var effects = SourcesSyncMerge.effects(local: before, merged: doc)
-        state.documents[SyncKeys.sources] = try? SyncCoding.encode(doc)
+        state.documents[SyncKeys.sources] = try? SyncCoding.encode(doc)  // an explicit local edit: durable now
         if !access.switched { state.bases[SyncEngineStateKeys.pushHold] = nil }
         await persist()
-        var adjusted = local()
-        if !effects.isEmpty { adjusted.sources = doc.sources }
+        let held = local()  // what the stores hold before this resolve is applied
+        var adjusted = held
+        adjusted.sources = doc.sources
         lastLocal = Self.cleared(adjusted)
         guard var outcome = await cycle(local: adjusted, fingerprint: access.fingerprint) else { return nil }
-        effects = Self.union(effects, outcome.sourceEffects)
+        // Effects are recomputed from what the stores held to the sources this outcome delivers, so every
+        // reported effect is present in the payload (the pass may have changed the source again, or failed and
+        // delivered nothing of its own; the committed document holds the resolve either way).
+        let delivered = stored(SyncKeys.sources, SourcesSyncDocument.self)?.sources ?? doc.sources
+        let effects = contentEffects(from: held.sources, to: delivered)
         outcome.sourceEffects = effects
-        if !effects.isEmpty { outcome.sources = stored(SyncKeys.sources, SourcesSyncDocument.self)?.sources }
+        outcome.sources = effects.isEmpty ? nil : delivered
         return outcome
     }
 
@@ -275,13 +301,30 @@ public final class SyncEngine {
         if let opStamp { return opStamp }
         let stamp = clock.tick(now: now())
         state.lastStamp = stamp
-        do {
-            try await stateStore.save(state)
-        } catch {
-            durabilityFailed = true  // an undurable stamp must never reach the cloud (see `cycle`)
-        }
+        _ = await saveDurable()  // a failure blocks the push (see `cycle`)
         opStamp = stamp
         return stamp
+    }
+
+    /// What may be on disk right now. Inside a pass: the committed (pre-pass) state with only `lastStamp`
+    /// advanced. Outside a pass: the current state (recorded local edits are durable intents).
+    private func durableState() -> SyncLocalState {
+        guard var committed = passCommitted else { return state }
+        committed.lastStamp = state.lastStamp
+        return committed
+    }
+
+    /// Saves `durableState()`. Returns whether it is on disk.
+    private func saveDurable() async -> Bool {
+        do {
+            try await stateStore.save(durableState())
+            durabilityFailed = false
+            if passCommitted == nil { switchUnsaved = false }
+            return true
+        } catch {
+            durabilityFailed = true
+            return false
+        }
     }
 
     private func observe(_ stamps: [SyncStamp]) {
@@ -403,10 +446,19 @@ public final class SyncEngine {
             state.documents[SyncKeys.sources] = try? SyncCoding.encode(doc)
         }
         if var doc = stored(SyncKeys.overrides, OverridesSyncDocument.self) {
+            // Pins of a deleted source are NOT removed here: only a pass that sees the merged sources document
+            // actually delete the source may tombstone them (a delete can lose, or the domain can be read-only).
             doc = doc.recording(from: previous.overrides, to: snapshot.overrides, stamp: stamp)
-            Self.removePins(of: removed, from: &doc, at: stamp)
             state.documents[SyncKeys.overrides] = try? SyncCoding.encode(doc)
         }
+    }
+
+    /// Deletions reported through `deletedSources` on an entry point other than `localChanged` are recorded as
+    /// durable intents BEFORE the pass (queued when not joined yet), so a one-shot report survives a failed pass.
+    private func recordReported(_ snapshot: SyncSnapshot) async {
+        guard !snapshot.deletedSources.isEmpty else { return }
+        await record(from: Self.cleared(snapshot), to: snapshot)
+        await persist()
     }
 
     /// Pin hygiene: the overrides document cannot see source tombstones, so a deleted source's pins are removed
@@ -457,8 +509,8 @@ public final class SyncEngine {
             return stamped(SyncEngineOutcome())
         }
         let epoch = generation
-        let documentsBefore = state.documents  // restored if the account moves mid-pass or the push fails
-        let basesBefore = state.bases, conflictsBefore = state.conflicts  // restored if the push fails
+        let documentsBefore = state.documents  // restored if the account moves mid-pass
+        passCommitted = state  // the committed (pre-pass) state: the only documents/bases any in-pass save writes
         let fresh = pendingFresh
         pendingFresh = false
         availability = .syncing
@@ -581,6 +633,11 @@ public final class SyncEngine {
         var mergedOverrides = storedOverrides
         let liveBefore = Set(beforeSources.sources.map(\.id))
         let liveAfter = mergedSources.map { Set($0.sources.map(\.id)) } ?? liveBefore
+        // Sources the merged document actually deletes: a tombstone is present AND winning (no live record). A
+        // newer-schema (unmergeable) sources domain is fully read-only: it deletes nothing and changes no pins.
+        let sourcesMergeable = !remoteSources.newer
+        let deletedByMerge: Set<SourceID> = sourcesMergeable
+            ? mergedSources.map { Set($0.tombstones.keys).subtracting($0.sources.map(\.id)) } ?? [] : []
         if !remoteOverrides.newer {
             var merged: OverridesSyncDocument
             if let localDoc = storedOverrides {
@@ -590,7 +647,7 @@ public final class SyncEngine {
                 let stamp = await stamp()
                 // Only a deletion the merge actually carried out counts: a queued delete that lost to a newer
                 // cloud edit leaves the source live, and its pins (the cloud's newer ones included) must survive.
-                let deleted = Set(pendingDeletes.keys).union(local.deletedSources).subtracting(liveAfter)
+                let deleted = Set(pendingDeletes.keys).union(local.deletedSources).intersection(deletedByMerge)
                 var ownPins = local.overrides
                 ownPins.pins.removeAll { deleted.contains($0.sourceID) }  // never re-offer a deleted source's pin
                 merged = (remoteOverrides.body?.joining(ownPins, stamp: stamp)
@@ -602,9 +659,8 @@ public final class SyncEngine {
                     if let key = try? PinKey(networkKey: pin.networkKey, sourceID: pin.sourceID) { merged.pins.remove(key, at: stamp) }
                 }
             }
-            // Pins of every source that is gone: removed remotely (effects) OR tombstoned in the merged document,
-            // including a LOCAL deletion whose source already left the stored document (no `deleted` effect then).
-            let gone = effects.deleted.union(Set((mergedSources?.tombstones.keys).map(Array.init) ?? []).subtracting(liveAfter))
+            // Pins of every source the merged document deletes (remote or local deletion alike), and only those.
+            let gone = deletedByMerge
             if merged.pins.live.keys.contains(where: { gone.contains($0.sourceID) }) {
                 let stamp = await stamp()
                 Self.removePins(of: gone, from: &merged, at: stamp)
@@ -614,7 +670,7 @@ public final class SyncEngine {
             let before = beforeOverrides.overrides(liveSources: liveBefore, pruneBefore: exclusionCutoff)
             let after = merged.overrides(liveSources: liveAfter, pruneBefore: exclusionCutoff)
             // Also strip pins the caller still holds for a source that is gone (a local delete leaves them behind).
-            let orphaned = local.overrides.pins.contains { !liveAfter.contains($0.sourceID) }
+            let orphaned = sourcesMergeable && local.overrides.pins.contains { !liveAfter.contains($0.sourceID) }
             if after != before || orphaned { outcome.overrides = after }
         }
 
@@ -640,13 +696,16 @@ public final class SyncEngine {
 
         var blocked = false
         var fenced = false
+        var pushed = false
         if !pending.isEmpty, !isPushHeld {
-            if durabilityFailed { await persist() }  // retry: the pending stamps must be on disk before they leave
-            if durabilityFailed {
-                blocked = true  // a stamp that could not be made durable must not leave the device
+            // Split persistence, save 1 (pre-push): the advanced `lastStamp` with the PRE-PASS documents and bases
+            // only. If it fails, nothing is pushed (an undurable stamp must not leave the device).
+            if !(await saveDurable()) {
+                blocked = true
             } else {
                 switch push(pending, fingerprint: fingerprint) {
                 case .written:
+                    pushed = true
                     // Our own pushed values are shared basis: the cloud now holds exactly what we have.
                     if pending.contains(where: { $0.key == SyncKeys.sources }), let sourcesBody {
                         state.bases[SyncKeys.sources] = sourcesBody
@@ -661,17 +720,25 @@ public final class SyncEngine {
             }
         }
 
-        if quota || blocked {
-            // Rollback: a pass whose push failed keeps NOTHING it merged (documents, bases, conflict rows go back
-            // to their pre-pass values), so a rejected join cannot leave tombstones behind that a later account
-            // would receive. `lastStamp` stays advanced (a stamp is never reused). The outcome still reaches the
-            // local stores, so the next pass reports against the snapshot instead of the reverted documents.
-            state.documents = documentsBefore
-            state.bases = basesBefore
-            state.conflicts = conflictsBefore
-            outcome.newConflicts = []
-            pendingFresh = true
+        if (quota || blocked) && !fenced, let committed = passCommitted {
+            // A failed push: the pass's working state is never adopted, in memory or on disk (save 2 only follows
+            // a successful push). The committed state stays what it was before the pass, plus the advanced
+            // `lastStamp` (already durable through save 1, or never pushed). The outcome carries NO store payload
+            // and no conflict rows: the local stores keep matching the committed documents, and the retry
+            // recomputes everything from the then-current snapshot (and reports rows on the first pass that
+            // succeeds).
+            let issued = state.lastStamp
+            state = committed
+            state.lastStamp = issued
+            state.problem = newerSchema ? .newerSchema : (quota ? .quotaExceeded : committed.problem)
+            availability = blocked ? .unavailable : .problem(state.problem ?? .quotaExceeded)
+            pendingFresh = fresh  // a start-relative report is still owed
+            passCommitted = nil
+            lastLocal = Self.cleared(local)
+            await persist()
+            return stamped(SyncEngineOutcome())
         }
+        passCommitted = nil
 
         // Pre-join deletions are forgotten only once their tombstones are in the cloud (or the cloud already has
         // them): never while a push is held, blocked, rejected or fenced.
@@ -794,15 +861,12 @@ public final class SyncEngine {
         return copy
     }
 
-    private static func union(_ a: SourceSyncEffects, _ b: SourceSyncEffects) -> SourceSyncEffects {
-        var out = a
-        out.added.formUnion(b.added)
-        out.deleted.formUnion(b.deleted)
-        out.connectionChanged.formUnion(b.connectionChanged)
-        out.renamed.formUnion(b.renamed)
-        out.enabledChanged.formUnion(b.enabledChanged)
-        out.reordered = a.reordered || b.reordered
-        return out
+    /// Effects between two source lists by content alone (stamps play no part).
+    private func contentEffects(from before: [Source], to after: [Source]) -> SourceSyncEffects {
+        let stamp = SyncStamp(millis: 0, counter: 0, device: state.device)
+        return SourcesSyncMerge.effects(
+            local: SourcesSyncDocument.seeded(from: before, stamp: stamp),
+            merged: SourcesSyncDocument.seeded(from: after, stamp: stamp))
     }
 
     private func acquire() async {
