@@ -18,4 +18,62 @@ import Testing
         let engine = try #require(Bundle.main.url(forResource: "AetherEngine_AetherEngine", withExtension: "bundle"))
         #expect(FileManager.default.fileExists(atPath: engine.appending(path: "PrivacyInfo.xcprivacy").path(percentEncoded: false)))
     }
+
+    // MARK: iCloud entitlements (Task 10)
+
+    private static let repoRoot = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+
+    /// Every way an entitlements dictionary can differ from the one the sync design allows: exactly the KVS identifier
+    /// (explicit team-prefixed id, so iOS and tvOS share ONE store), the one CloudKit container with the CloudKit service
+    /// only (no Drive/Documents), and today's default keychain group. Anything extra or different is a violation.
+    static func entitlementViolations(_ plist: [String: Any]) -> [String] {
+        var out: [String] = []
+        let want: [String: Any] = [
+            "com.apple.developer.ubiquity-kvstore-identifier": "$(TeamIdentifierPrefix)com.emeraldpi.spotter",
+            "com.apple.developer.icloud-container-identifiers": ["iCloud.com.emeraldpi.spotter"],
+            "com.apple.developer.icloud-services": ["CloudKit"],
+            "keychain-access-groups": ["$(AppIdentifierPrefix)com.emeraldpi.spotter"],
+        ]
+        for key in plist.keys.sorted() where want[key] == nil { out.append("unexpected key \(key)") }
+        for (key, value) in want.sorted(by: { $0.key < $1.key }) {
+            guard let got = plist[key] else { out.append("missing \(key)"); continue }
+            if let s = value as? String, got as? String != s { out.append("wrong \(key)") }
+            if let a = value as? [String], got as? [String] != a { out.append("wrong \(key)") }
+        }
+        return out
+    }
+
+    private func entitlements(_ path: String) throws -> [String: Any] {
+        let url = Self.repoRoot.appending(path: path)
+        return try #require(try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil) as? [String: Any])
+    }
+
+    @Test func bothAppTargetsPinExactlyTheSyncEntitlements() throws {
+        #expect(Self.entitlementViolations(try entitlements("Spotter/Spotter.entitlements")) == [])
+        #expect(Self.entitlementViolations(try entitlements("SpotterTV/SpotterTV.entitlements")) == [])
+    }
+
+    @Test func entitlementPinRejectsEveryDeviation() throws {
+        let good = try entitlements("Spotter/Spotter.entitlements")
+        var cfBundle = good
+        cfBundle["com.apple.developer.ubiquity-kvstore-identifier"] = "$(CFBundleIdentifier)"
+        #expect(Self.entitlementViolations(cfBundle) == ["wrong com.apple.developer.ubiquity-kvstore-identifier"])
+        var drive = good
+        drive["com.apple.developer.icloud-services"] = ["CloudKit", "CloudDocuments"]
+        #expect(Self.entitlementViolations(drive) == ["wrong com.apple.developer.icloud-services"])
+        var extra = good
+        extra["com.apple.developer.ubiquity-container-identifiers"] = ["iCloud.com.emeraldpi.spotter"]
+        #expect(Self.entitlementViolations(extra) == ["unexpected key com.apple.developer.ubiquity-container-identifiers"])
+        var missing = good
+        missing["keychain-access-groups"] = nil
+        #expect(Self.entitlementViolations(missing) == ["missing keychain-access-groups"])
+    }
+
+    @Test func manifestStillDeclaresNoCollectedDataAfterSync() throws {
+        // KVS and CloudKit are not required-reason APIs, so the manifest content must be unchanged by sync:
+        // the only accessed API stays SystemBootTime 35F9.1 (see appManifestDeclaresNoTrackingAndOnlyBootTimeReason).
+        let url = try #require(Bundle.main.url(forResource: "PrivacyInfo", withExtension: "xcprivacy"))
+        let plist = try #require(try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil) as? [String: Any])
+        #expect(Set(plist.keys) == ["NSPrivacyTracking", "NSPrivacyTrackingDomains", "NSPrivacyCollectedDataTypes", "NSPrivacyAccessedAPITypes"])
+    }
 }

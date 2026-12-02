@@ -59,6 +59,28 @@ idiom=$(grep -rln --include='*.swift' 'userInterfaceIdiom' Spotter SpotterTV | s
 swap=$(grep -rnE --include='*.swift' 'MultiviewPresentation[\\]*\.swap' SpotterTV || true)
 [ -z "$swap" ] && echo "PASS tv-no-unscoped-swap" || { echo "FAIL tv-no-unscoped-swap"; echo "$swap"; fail=1; }
 
+# --- iCloud sync (Task 10) single-adapter / scope gates ---------------------------------------------------------------
+# <name> <regex> <allowed file...>: the regex may appear in code only in the allowed files (comment-only lines are ignored,
+# since the adapters' neighbours document them by name).
+single_adapter() {
+  local name="$1" pattern="$2" hits allowed f line ok
+  shift 2
+  hits=""
+  while IFS= read -r line; do
+    f="${line%%:*}"
+    ok=0
+    for allowed in "$@"; do [ "$f" = "$allowed" ] && ok=1; done
+    [ "$ok" = 1 ] || hits="$hits$line"$'\n'
+  done < <(grep -rnE --include='*.swift' "$pattern" Spotter SpotterTV SpotterKit/Sources | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' || true)
+  if [ -z "$hits" ]; then echo "PASS $name"; else echo "FAIL $name"; printf '%s' "$hits"; fail=1; fi
+}
+single_adapter kvs-single-adapter 'NSUbiquitousKeyValueStore' SpotterKit/Sources/CloudSync/UbiquitousKeyValueStore.swift
+single_adapter ck-single-adapter 'CKDatabase|CKRecord' SpotterKit/Sources/CloudSync/CloudKitSecretsTransport.swift
+# Queries are BUILT only in KeychainQuery; the two backends read the attribute back / interpret it for the in-memory fake.
+single_adapter keychain-sync-scope 'kSecAttrSynchronizable' SpotterKit/Sources/Storage/KeychainQuery.swift \
+  SpotterKit/Sources/Storage/SecurityKeychainBackend.swift SpotterKit/Sources/Storage/InMemoryKeychainBackend.swift
+check no-userdefaults 'UserDefaults' "" Spotter SpotterTV SpotterKit/Sources
+
 missing=""
 for t in 'KeychainSecretStore(policy:' 'SyncCoordinator.live(' 'SyncCoordinator.disabled(' 'syncCoordinator.handleScenePhase(phase)' 'syncCoordinator.start()' 'LiveSourceLoading()' 'PlaybackRuntime.live()' \
   'MatchingDriver(isEnabled: !isDemo)' 'PlaybackDriver(isEnabled: !isDemo)' \

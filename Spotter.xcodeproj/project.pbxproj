@@ -70,6 +70,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
+				Spotter.entitlements,
 			);
 			target = 5A0000000000000000000002 /* Spotter */;
 		};
@@ -77,6 +78,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
+				SpotterTV.entitlements,
 			);
 			target = 5A0000000000000000000100 /* SpotterTV */;
 		};
@@ -751,6 +753,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Spotter/Spotter.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 7;
 				DEVELOPMENT_ASSET_PATHS = "\"Spotter/Preview Content\"";
@@ -779,6 +782,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Spotter/Spotter.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 7;
 				DEVELOPMENT_ASSET_PATHS = "\"Spotter/Preview Content\"";
@@ -844,6 +848,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = PressBox;
+				CODE_SIGN_ENTITLEMENTS = SpotterTV/SpotterTV.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 7;
 				DEVELOPMENT_ASSET_PATHS = "\"Spotter/Preview Content\" \"SpotterTV/Preview Content\"";
@@ -875,6 +880,7 @@
 			buildSettings = {
 				"ARCHS[sdk=appletvsimulator*]" = arm64;
 				ASSETCATALOG_COMPILER_APPICON_NAME = PressBox;
+				CODE_SIGN_ENTITLEMENTS = SpotterTV/SpotterTV.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 7;
 				DEVELOPMENT_ASSET_PATHS = "\"Spotter/Preview Content\" \"SpotterTV/Preview Content\"";
