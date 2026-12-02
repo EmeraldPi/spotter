@@ -1,0 +1,220 @@
+import CloudSync
+import Foundation
+import SpotterModels
+import Storage
+
+/// The secrets side of the coordinator: the binding pairs, the CloudKit transport cycle and the credential retry.
+///
+/// A connection pair (`ConfigStamps`) normally comes from the source's record in the synced Sources document.
+/// A source that has no record yet (the first join has not happened: sync is still waiting for its initial
+/// sync, or consent is held) gets a LOCAL PLACEHOLDER pair (millis 0, never produced by a real stamp). Its
+/// credentials are validated and stored under it; when the real record appears the pair is re-bound ONLY if the
+/// source was bound under a placeholder, and only then are its credentials uploaded.
+extension SyncCoordinator {
+    // MARK: Documents and pairs
+
+    func currentDocument() async -> SourcesSyncDocument? {
+        let state = await stateStore.load().state
+        guard let data = state.documents[SyncKeys.sources] else { return nil }
+        return try? SyncCoding.decode(SourcesSyncDocument.self, from: data)
+    }
+
+    static func isLive(_ record: SourceSyncRecord, in document: SourcesSyncDocument) -> Bool {
+        guard let tombstone = document.tombstones[record.id] else { return true }
+        return !(tombstone > record.latestStamp)
+    }
+
+    func placeholderPair() -> ConfigStamps {
+        placeholderCounter &+= 1
+        let stamp = SyncStamp(millis: 0, counter: placeholderCounter, device: deviceID ?? .new())
+        return ConfigStamps(server: stamp, username: stamp)
+    }
+
+    /// Tells the secrets service every live source's current connection pair, BEFORE the sources are applied
+    /// (a source with no known pair would otherwise read as "nothing to wait for"). A changed pair blocks
+    /// requests until matching credentials are applied. `rebind` re-satisfies a source that was bound under a
+    /// local placeholder (its real record just appeared); it never rebinds anything else.
+    func reconcilePairs(rebind: Bool) async {
+        guard let document = await currentDocument() else { return }
+        let state = await service.state
+        for (id, record) in document.records where Self.isLive(record, in: document) {
+            let pair = ConfigStamps(record)
+            let current = state.configPairs[id]
+            if current == pair { continue }
+            let wasSatisfied = await service.mayRequest(sourceID: id)
+            await service.setConfig(pair, for: id)
+            if rebind, let current, current.isLocalPlaceholder, wasSatisfied {
+                _ = await service.markValidated(pair, for: id)
+            }
+        }
+    }
+
+    // MARK: Cycle
+
+    /// Pull records, flush the queue, upload what this device never uploaded, retry sources waiting for
+    /// credentials. Coalesced: a trigger that arrives while a cycle runs makes it run once more.
+    func secretsCycle() async {
+        guard !isInert, started, consent.isEnabled else {
+            await refreshAwaiting()
+            return
+        }
+        if secretsCycleRunning {
+            secretsCycleRerun = true
+            return
+        }
+        secretsCycleRunning = true
+        repeat {
+            secretsCycleRerun = false
+            await pullSecrets()
+            await flushSecrets()
+            await ensureUploaded()
+            await refreshAwaiting()
+        } while secretsCycleRerun
+        secretsCycleRunning = false
+    }
+
+    func pullSecrets() async {
+        guard consent.isEnabled else { return }
+        // An unavailable transport is not an error: the sources keep reading "needs login" and the next
+        // trigger (`.active`, a remote change, a push) tries again.
+        guard let records = try? await transport.fetchAll() else { return }
+        await receiveSecrets(records)
+    }
+
+    func receiveSecrets(_ records: [SecretRecord]) async {
+        guard !records.isEmpty else { return }
+        let document = await currentDocument()
+        var live: [SourceID: SourceSyncRecord] = [:]
+        var tombstoned: Set<SourceID> = []
+        if let document {
+            for (id, record) in document.records where Self.isLive(record, in: document) { live[id] = record }
+            tombstoned = Set(document.tombstones.keys).subtracting(live.keys)
+        }
+        let applier: SecretSyncService.ConnectionApplier = { [weak self] id, payload, mode in
+            guard let self else { return false }
+            return await self.applyConnection(id, payload: payload, mode: mode)
+        }
+        guard let outcomes = try? await service.receive(
+            records, kvs: live, kvsTombstones: tombstoned, applyConnection: applier) else { return }
+        await persistSecretState()
+        var arrived: Set<SourceID> = []
+        for (id, outcome) in outcomes {
+            switch outcome {
+            case .applied, .filled: arrived.insert(id)
+            default: break
+            }
+        }
+        scheduleCredentialRefresh(arrived)
+    }
+
+    /// The connection part of a record: the full server and username of a NEWER record (`adopt`), or only what an
+    /// older one fills in (`fillMissing`). Declines when the source is not in the store yet (retried later).
+    func applyConnection(_ id: SourceID, payload: SecretPayload, mode: SecretSyncService.ConnectionApplyMode) async -> Bool {
+        guard let local = sources.sources.first(where: { $0.id == id }),
+              let record = await currentDocument()?.records[id] else { return false }
+        let updated = mode == .adopt ? payload.adopting(local, kvs: record) : payload.filling(local)
+        return await sources.applyConnection(of: updated)
+    }
+
+    func flushSecrets() async {
+        guard consent.isEnabled else { return }
+        let result = await service.flush()
+        if !result.superseded.isEmpty { await receiveSecrets(result.superseded) }
+        await persistSecretState()
+    }
+
+    /// Uploads the credentials of every local source this device has no CloudKit evidence for (a relaunch lost
+    /// the in-memory queue, or sync was off when they were saved). A source whose record this device applied or
+    /// confirmed is skipped, so a receiving device never writes the record back.
+    private func ensureUploaded() async {
+        guard consent.isEnabled else { return }
+        let state = await service.state
+        for source in sources.sources {
+            let id = source.id
+            guard state.appliedStamps[id] == nil, !state.uploadedSources.contains(id),
+                  let pair = state.configPairs[id], !pair.isLocalPlaceholder,
+                  !SecretPayload.staysLocal(source), await service.mayRequest(sourceID: id),
+                  let secrets = try? await loadSecrets(id) else { continue }
+            await publish(secrets, source: source, pair: pair)
+        }
+    }
+
+    func publish(_ secrets: SourceSecrets, source: Source, pair: ConfigStamps) async {
+        guard consent.isEnabled, !pair.isLocalPlaceholder else { return }
+        let outcome = await service.publish(secrets: secrets, source: source, configStamps: pair)
+        if case .superseded(let winner) = outcome { await receiveSecrets([winner]) }
+        await persistSecretState()
+    }
+
+    // MARK: Credential retry
+
+    /// Recomputes which local sources wait for credentials (never an error state) and force-refreshes the ones
+    /// that stopped waiting.
+    func refreshAwaiting() async {
+        var waiting: Set<SourceID> = []
+        var released: Set<SourceID> = []
+        for source in sources.sources {
+            if await service.mayRequest(sourceID: source.id) {
+                if awaitingCredentials.contains(source.id) { released.insert(source.id) }
+            } else {
+                waiting.insert(source.id)
+            }
+        }
+        setAwaiting(waiting)
+        scheduleCredentialRefresh(released)
+    }
+
+    /// A forced load once credentials that belong to the source's connection are in place: the first load of a
+    /// source added by sync, or one whose connection supplements just arrived. The store's own gate still decides.
+    func scheduleCredentialRefresh(_ ids: Set<SourceID>) {
+        guard !ids.isEmpty else { return }
+        let sources = sources
+        let task = Task { @MainActor in
+            for id in ids.sorted(by: { $0.rawValue.uuidString < $1.rawValue.uuidString }) {
+                await sources.refresh(id, force: true)
+            }
+        }
+        refreshTasks.append(task)
+    }
+
+    // MARK: Persistence
+
+    func persistSecretState() async {
+        persistSequence += 1
+        let sequence = persistSequence
+        let state = await service.state
+        await secretFile.save(state, sequence: sequence)
+    }
+
+    // MARK: Listening
+
+    func startListening() {
+        let changes = store.changes
+        let pushes = transport.remoteChanges
+        listenTasks.append(Task { [weak self] in
+            for await change in changes {
+                guard let self else { return }
+                await self.handleRemote(change)
+            }
+        })
+        listenTasks.append(Task { [weak self] in
+            for await _ in pushes {
+                guard let self else { return }
+                await self.secretsCycle()
+            }
+        })
+    }
+
+    func handleRemote(_ change: KeyValueSyncChange) async {
+        guard !isInert, started else { return }
+        await gate.run { await self.remoteLocked(change) }
+        // Credentials-missing sources are retried on every remote change.
+        await secretsCycle()
+    }
+}
+
+extension ConfigStamps {
+    /// A pair made on this device for a source that has no synced record yet (millis 0 never occurs in a real
+    /// stamp).
+    var isLocalPlaceholder: Bool { server.millis == 0 && username.millis == 0 }
+}

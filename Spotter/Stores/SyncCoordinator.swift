@@ -1,0 +1,474 @@
+import CloudSync
+import Foundation
+import Observation
+import SpotterModels
+import Storage
+import SwiftUI
+
+/// Wires the sync engine, the key-value seam, the secrets service and the three stores into one object, identically
+/// on iOS and tvOS (shared through the `SpotterTV` exception set; platform-neutral).
+///
+/// ## Startup (the app calls it in this order)
+/// `preferences.load()`, `matches.load()` and `sources.start()` (all three), THEN `start()`. `start()` waits for
+/// the sources store to have loaded, reads `sources.loadOrigin` AFTER that, and:
+/// 1. reads consent (the Keychain flag), sets the Keychain policy to match and runs the one-time Keychain
+///    migration when enabled;
+/// 2. installs the three `onLocalChange` hooks and starts the engine (which saves its state at once, so the
+///    `DeviceID` is stable before any tick) and applies its outcome;
+/// 3. installs the credential gate on the sources store, starts listening to key-value and secrets changes,
+///    asks the system to synchronize, and, for the fake/demo path only, synthesizes the `.initialSync` the real
+///    adapter delivers by itself (also for an EMPTY account);
+/// 4. runs one secrets cycle (pull, flush, upload sweep, credential retry).
+///
+/// ## Local edits and the engine
+/// Edits are debounced (1 s, latest wins) and flushed at once on `.background`. Every engine call and the
+/// application of its outcome form one critical section (`SyncSerialGate`). An outcome is applied only if its
+/// `generation` still equals the engine's; a `nil` outcome (stale, or the cloud was not touchable) is retried on
+/// the NEXT trigger and never applied. The three stores are applied through their `applySynced` hooks, which never
+/// echo back. A synced source list is delivered through `deliverPending()` and is RE-DELIVERED on every trigger
+/// until it lands (nothing local drains a retained job in the idle case); local snapshots are never published
+/// while an apply failed, and the snapshot the engine sees always carries the not-yet-landed part of the last
+/// outcome (`effectiveSources()`), so a source the engine believes was added can never read as a local deletion.
+///
+/// ## Secrets
+/// The credential gate (`SourceCredentialGating`, see `SyncCoordinator+Gate.swift`) and the secrets cycle (see
+/// `SyncCoordinator+Secrets.swift`) are the only paths that touch credentials. There are no direct secret writes
+/// here: local commits go through `SecretSyncService.commitValidated`, arrivals through `receive`.
+///
+/// ## Consent and policy
+/// `setEnabled` flips the effective consent and the Keychain policy together (see `SyncConsentBox`).
+///
+/// The demo and unit-test host use `SyncCoordinator.disabled(...)`: an in-memory cloud, never the real adapter.
+@MainActor @Observable
+final class SyncCoordinator: SourceCredentialGating {
+    // MARK: Published state
+
+    private(set) var availability: SyncAvailability = .disabled
+    /// Open conflict rows (connection fields only, D5). Never an alert.
+    private(set) var conflicts: [SyncConflict] = []
+    private(set) var isEnabled = false
+    /// Local sources whose credentials have not arrived or do not belong to their connection ("needs login").
+    /// Never an error; retried on `.active` and on every remote change.
+    private(set) var awaitingCredentials: Set<SourceID> = []
+    /// `sources.json` was missing at start (first launch or an OS purge): the cloud copy restored the list.
+    private(set) var restoredFromCloud = false
+
+    // MARK: Collaborators
+
+    @ObservationIgnored let isInert: Bool
+    @ObservationIgnored let engine: SyncEngine
+    @ObservationIgnored let store: any KeyValueSyncStoring
+    @ObservationIgnored let stateStore: SyncLocalStateStore
+    @ObservationIgnored let transport: any SecretsTransport
+    @ObservationIgnored let service: SecretSyncService
+    @ObservationIgnored let preferences: PreferencesStore
+    @ObservationIgnored let sources: SourcesStore
+    @ObservationIgnored let matches: MatchStore
+    @ObservationIgnored let loadSecrets: @Sendable (SourceID) async throws -> SourceSecrets?
+    @ObservationIgnored let applyPolicy: @Sendable (KeychainSyncPolicy) async -> Void
+    @ObservationIgnored let migrateKeychain: (@Sendable () async throws -> KeychainMigrationReport)?
+    @ObservationIgnored let synthesizesInitialSync: Bool
+    @ObservationIgnored let debounce: Duration
+    @ObservationIgnored let sleep: @Sendable (Duration) async throws -> Void
+    @ObservationIgnored let consent = SyncConsentBox()
+    @ObservationIgnored let issuer: SyncStampIssuer
+    @ObservationIgnored let secretFile: SyncSecretStateFile
+    @ObservationIgnored let gate = SyncSerialGate()
+
+    // MARK: Internals (shared with the extensions)
+
+    @ObservationIgnored var started = false
+    @ObservationIgnored var ready = false
+    @ObservationIgnored var deviceID: DeviceID?
+    @ObservationIgnored var dirty = false
+    @ObservationIgnored var needsRetry = false
+    @ObservationIgnored var pendingDeleted: Set<SourceID> = []
+    @ObservationIgnored var lastProvidedDeleted: Set<SourceID> = []
+    @ObservationIgnored var pendingApply: PendingApply?
+    /// Remote changes that arrived while a synced list had not landed; replayed once it does.
+    @ObservationIgnored var deferredChanges: [KeyValueSyncChange] = []
+    @ObservationIgnored var debounceTask: Task<Void, Never>?
+    @ObservationIgnored var listenTasks: [Task<Void, Never>] = []
+    @ObservationIgnored var refreshTasks: [Task<Void, Never>] = []
+    @ObservationIgnored var persistSequence = 0
+    @ObservationIgnored var placeholderCounter: UInt32 = UInt32(truncatingIfNeeded: Int(Date().timeIntervalSince1970))
+    @ObservationIgnored var secretsCycleRunning = false
+    @ObservationIgnored var secretsCycleRerun = false
+    @ObservationIgnored private var keychainMigrationDone = false
+
+    /// The last synced source list the engine produced and how far its delivery got.
+    struct PendingApply {
+        var sources: [Source]
+        var effects: SourcesApplyEffects
+        /// `applySynced` accepted the job (applied, or queued behind a user commit). `false` = refused or its save
+        /// failed: local snapshots stay unpublished until a re-delivery succeeds.
+        var delivered: Bool
+        /// Added sources seen present locally at least once: a later absence is a user deletion, not a gap.
+        var seen: Set<SourceID> = []
+    }
+
+    init(
+        engine: SyncEngine, store: any KeyValueSyncStoring, stateStore: SyncLocalStateStore,
+        transport: any SecretsTransport, secretStore: any SecretStore,
+        loadSecrets: @escaping @Sendable (SourceID) async throws -> SourceSecrets?,
+        secretStateFile: URL,
+        preferences: PreferencesStore, sources: SourcesStore, matches: MatchStore,
+        applyPolicy: @escaping @Sendable (KeychainSyncPolicy) async -> Void = { _ in },
+        migrateKeychain: (@Sendable () async throws -> KeychainMigrationReport)? = nil,
+        synthesizesInitialSync: Bool = false,
+        debounce: Duration = .seconds(1),
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        now: @escaping @Sendable () -> Date = { Date() },
+        inert: Bool = false
+    ) {
+        self.engine = engine
+        self.store = store
+        self.stateStore = stateStore
+        self.transport = transport
+        self.loadSecrets = loadSecrets
+        self.preferences = preferences
+        self.sources = sources
+        self.matches = matches
+        self.applyPolicy = applyPolicy
+        self.migrateKeychain = migrateKeychain
+        self.synthesizesInitialSync = synthesizesInitialSync
+        self.debounce = debounce
+        self.sleep = sleep
+        self.isInert = inert
+        let box = consent
+        let issuer = SyncStampIssuer(now: now)
+        self.issuer = issuer
+        self.secretFile = SyncSecretStateFile(url: secretStateFile)
+        self.service = SecretSyncService(
+            local: secretStore, transport: transport,
+            isSyncEnabled: { box.isEnabled }, nextStamp: { await issuer.next() },
+            state: SyncSecretStateFile.load(from: secretStateFile))
+    }
+
+    // MARK: Lifecycle
+
+    /// See the type documentation for the order. Idempotent.
+    func start() async {
+        guard !isInert, !started else { return }
+        started = true
+        await waitForStoresLoaded()
+        restoredFromCloud = sources.loadOrigin == .missing
+        await gate.run { await self.startLocked() }
+    }
+
+    private func waitForStoresLoaded() async {
+        while !sources.hasLoaded { try? await Task.sleep(for: .milliseconds(10)) }
+    }
+
+    private func startLocked() async {
+        // 1. Consent first, so the Keychain policy is right before anything else touches an item.
+        let load = await stateStore.load()
+        let enabled = load.consent == .enabled
+        await setConsent(enabled)
+        if enabled, !load.state.keychainMigrated, let migrateKeychain {
+            if let report = try? await migrateKeychain(), report.failed == 0 {
+                var marked = load.state
+                marked.keychainMigrated = true
+                try? await stateStore.save(marked)
+            }
+            keychainMigrationDone = true
+        }
+        // 2. Hooks before the engine starts, so an edit made while it starts is not lost (it flushes at the end).
+        installHooks()
+        let outcome = await engine.start(local: snapshotProvider)
+        let saved = await stateStore.load().state
+        deviceID = saved.device
+        await issuer.configure(device: saved.device, floor: await secretClockFloor(saved))
+        sources.credentialGate = self
+        await apply(outcome, rebind: true)
+        // 3. Listen, then ask the system to sync.
+        startListening()
+        _ = store.synchronize()
+        if engine.isAwaitingInitialSync, synthesizesInitialSync {
+            let keys = SyncKeys.all.filter { store.data(forKey: $0) != nil }
+            await remoteLocked(KeyValueSyncChange(reason: .initialSync, keys: keys))
+        } else {
+            await refreshLocked()
+        }
+        if enabled { try? await transport.subscribe() }
+        // 4. Secrets.
+        await secretsCycle()
+        ready = true
+        if dirty { await publishLocal(rebind: true) }
+    }
+
+    func handleScenePhase(_ phase: ScenePhase) async {
+        guard !isInert, started else { return }
+        switch phase {
+        case .background:
+            await flushNow()
+        case .active:
+            await gate.run {
+                _ = self.store.synchronize()
+                await self.refreshLocked()
+            }
+            await secretsCycle()
+        default:
+            break
+        }
+    }
+
+    /// Turns sync on or off. A flag that cannot be written changes nothing.
+    func setEnabled(_ enabled: Bool) async {
+        guard !isInert, started, enabled != isEnabled else { return }
+        await gate.run {
+            let previous = self.isEnabled
+            await self.publishLocalLocked(rebind: true)
+            guard self.isDeliveredOrNone else { return }
+            if !enabled { await self.setConsent(false) }
+            do {
+                let outcome = try await self.engine.setEnabled(enabled, local: self.snapshotProvider)
+                if enabled {
+                    await self.setConsent(true)
+                    if !self.keychainMigrationDone, let migrate = self.migrateKeychain {
+                        _ = try? await migrate()
+                        self.keychainMigrationDone = true
+                    }
+                }
+                await self.apply(outcome, rebind: true)
+            } catch {
+                await self.setConsent(previous)
+                self.refreshPublished()
+            }
+        }
+        if enabled {
+            try? await transport.subscribe()
+            await secretsCycle()
+        }
+    }
+
+    /// `useOther: false` keeps the winner; `true` restores the other side's value as a fresh explicit edit. A
+    /// restored connection field blocks requests until the credentials are validated again.
+    func resolve(_ conflict: SyncConflict, useOther: Bool) async {
+        guard !isInert, started else { return }
+        await gate.run {
+            await self.publishLocalLocked(rebind: true)
+            guard self.isDeliveredOrNone else { return }
+            await self.apply(
+                await self.engine.resolve(conflict, useOther: useOther, local: self.snapshotProvider), rebind: false)
+        }
+    }
+
+    func dismiss(_ conflict: SyncConflict) async {
+        guard !isInert, started else { return }
+        await gate.run {
+            await self.engine.dismiss(conflict)
+            self.refreshPublished()
+        }
+    }
+
+    /// Stops listening (tests and teardown).
+    func stop() {
+        debounceTask?.cancel()
+        listenTasks.forEach { $0.cancel() }
+        listenTasks = []
+    }
+
+    /// Test seam: resolves once the background credential refreshes started so far have finished.
+    func waitForRefreshes() async {
+        while let task = refreshTasks.first {
+            refreshTasks.removeFirst()
+            await task.value
+        }
+    }
+
+    // MARK: Consent
+
+    /// Flips the effective consent and the Keychain policy together: OFF clears the consent first, ON applies the
+    /// policy first.
+    private func setConsent(_ enabled: Bool) async {
+        if enabled {
+            await applyPolicy(.sourcesOnly)
+            consent.isEnabled = true
+        } else {
+            consent.isEnabled = false
+            await applyPolicy(.never)
+        }
+        isEnabled = enabled
+        refreshPublished()
+    }
+
+    // MARK: Local edits
+
+    private func installHooks() {
+        preferences.onLocalChange = { [weak self] _ in self?.scheduleLocalFlush() }
+        matches.onLocalChange = { [weak self] _ in self?.scheduleLocalFlush() }
+        sources.onLocalChange = { [weak self] _, deleted in
+            guard let self else { return }
+            self.pendingDeleted.formUnion(deleted)
+            self.scheduleLocalFlush()
+        }
+    }
+
+    /// Debounced: the latest edit restarts the 1 s timer, so a burst becomes one pass.
+    func scheduleLocalFlush() {
+        dirty = true
+        debounceTask?.cancel()
+        let wait = debounce
+        let sleep = sleep
+        debounceTask = Task { [weak self] in
+            do { try await sleep(wait) } catch { return }
+            guard !Task.isCancelled, let self else { return }
+            await self.publishLocal(rebind: true)
+        }
+    }
+
+    /// `.background`: no waiting for the timer.
+    func flushNow() async {
+        debounceTask?.cancel()
+        await publishLocal(rebind: true)
+        await flushSecrets()
+    }
+
+    /// Reports the local stores to the engine and applies what comes back. Never while a synced source list
+    /// failed to land (the engine would diff a local view that lacks it): the edit stays dirty and the next
+    /// trigger re-delivers first.
+    func publishLocal(rebind: Bool) async {
+        guard started else { return }
+        await gate.run { await self.publishLocalLocked(rebind: rebind) }
+    }
+
+    /// Records the local edits with the engine (`localChanged`), applies what comes back, then replays remote
+    /// changes that were waiting. The engine records only what `localChanged` reports (a `refresh` or
+    /// `remoteChanged` would silently baseline an unreported edit away), so EVERY engine call in this class is
+    /// preceded by this one.
+    func publishLocalLocked(rebind: Bool) async {
+        guard await prepareEngineCall() else {
+            dirty = true
+            return
+        }
+        dirty = false
+        let outcome = await engine.localChanged(snapshotProvider)
+        if outcome != nil { pendingDeleted.subtract(lastProvidedDeleted) }
+        await apply(outcome, rebind: rebind)
+        if outcome == nil { dirty = true }
+        await replayDeferredLocked()
+    }
+
+    /// Delivers the pending synced list; `false` while it has not landed (the engine must not be called: it would
+    /// diff a local view that lacks it).
+    func prepareEngineCall() async -> Bool {
+        await deliverPending()
+        return isDeliveredOrNone
+    }
+
+    var isDeliveredOrNone: Bool { pendingApply?.delivered ?? true }
+
+    func replayDeferredLocked() async {
+        while isDeliveredOrNone, !deferredChanges.isEmpty {
+            let change = deferredChanges.removeFirst()
+            await apply(await engine.remoteChanged(change, local: snapshotProvider), rebind: true)
+        }
+    }
+
+    /// One key-value change: local edits first, then the change (deferred while a synced list is stuck).
+    func remoteLocked(_ change: KeyValueSyncChange) async {
+        await publishLocalLocked(rebind: true)
+        guard isDeliveredOrNone else {
+            deferredChanges.append(change)
+            return
+        }
+        await apply(await engine.remoteChanged(change, local: snapshotProvider), rebind: true)
+    }
+
+    func refreshLocked() async {
+        await publishLocalLocked(rebind: true)
+        guard isDeliveredOrNone else { return }
+        await apply(await engine.refresh(local: snapshotProvider), rebind: true)
+    }
+
+    // MARK: Snapshots
+
+    var snapshotProvider: SyncSnapshotProvider {
+        { [self] in
+            lastProvidedDeleted = pendingDeleted
+            return SyncSnapshot(
+                preferences: preferences.preferences, sources: effectiveSources(), deletedSources: pendingDeleted,
+                overrides: matches.overrides)
+        }
+    }
+
+    /// The sources store's list with the not-yet-landed part of the last synced list laid over it: sources the
+    /// engine believes were added but the store has not applied yet are present, and ones it believes deleted are
+    /// absent. Once the store caught up (or the user removed an added source) the overlay drops.
+    func effectiveSources() -> [Source] {
+        var list = sources.sources
+        guard var pending = pendingApply else { return list }
+        let present = Set(list.map(\.id))
+        pending.seen.formUnion(pending.effects.added.intersection(present))
+        for id in pending.effects.deleted where present.contains(id) { list.removeAll { $0.id == id } }
+        for source in pending.sources
+        where pending.effects.added.contains(source.id) && !present.contains(source.id)
+            && !pending.seen.contains(source.id) && !pending.effects.deleted.contains(source.id)
+            && !pendingDeleted.contains(source.id) {
+            list.append(source)
+        }
+        let landed = pending.effects.added.allSatisfy { present.contains($0) || pending.seen.contains($0) }
+            && pending.effects.deleted.allSatisfy { !present.contains($0) }
+        pendingApply = landed && pending.delivered ? nil : pending
+        return list
+    }
+
+    // MARK: Applying outcomes
+
+    /// Applies one engine outcome: `nil` and stale outcomes are retried on the next trigger, never applied.
+    func apply(_ outcome: SyncEngineOutcome?, rebind: Bool) async {
+        refreshPublished()
+        guard let outcome, outcome.generation == engine.generation else {
+            needsRetry = true
+            return
+        }
+        needsRetry = false
+        await reconcilePairs(rebind: rebind)
+        if let applied = outcome.preferences { preferences.applySynced(applied) }
+        if let applied = outcome.overrides { matches.applySynced(applied) }
+        if let list = outcome.sources {
+            let effects = Self.applyEffects(outcome.sourceEffects)
+            let combined = pendingApply.map { $0.effects.union(effects) } ?? effects
+            pendingApply = PendingApply(sources: list, effects: combined, delivered: false, seen: pendingApply?.seen ?? [])
+            await deliverPending()
+        }
+        refreshPublished()
+        await persistSecretState()
+        await refreshAwaiting()
+    }
+
+    /// Hands the pending synced list to the store; re-delivered on every trigger until it lands.
+    func deliverPending() async {
+        guard var pending = pendingApply else { return }
+        let present = Set(sources.sources.map(\.id))
+        if pending.delivered, pending.effects.added.allSatisfy({ present.contains($0) || pending.seen.contains($0) }),
+           pending.effects.deleted.allSatisfy({ !present.contains($0) }) {
+            pendingApply = nil
+            return
+        }
+        pending.delivered = await sources.applySynced(pending.sources, effects: pending.effects)
+        pendingApply = pending
+    }
+
+    func setAwaiting(_ ids: Set<SourceID>) {
+        if ids != awaitingCredentials { awaitingCredentials = ids }
+    }
+
+    func refreshPublished() {
+        availability = isInert ? .disabled : engine.availability
+        conflicts = engine.conflicts
+    }
+
+    static func applyEffects(_ effects: SourceSyncEffects) -> SourcesApplyEffects {
+        SourcesApplyEffects(
+            added: effects.added, deleted: effects.deleted, renamed: effects.renamed,
+            enabledChanged: effects.enabledChanged, reordered: effects.reordered)
+    }
+
+    private func secretClockFloor(_ saved: SyncLocalState) async -> SyncStamp? {
+        let state = await service.state
+        let stamps = Array(state.appliedStamps.values) + Array(state.localIntentStamps.values) + [saved.lastStamp].compactMap { $0 }
+        return stamps.max()
+    }
+}

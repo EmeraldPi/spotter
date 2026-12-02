@@ -7,6 +7,7 @@ struct SpotterTVApp: App {
     @State private var preferencesStore: PreferencesStore
     @State private var matchStore: MatchStore
     @State private var sourcesStore: SourcesStore
+    @State private var syncCoordinator: SyncCoordinator
     @State private var channelLogoCache = ChannelLogoCache()
     @State private var playbackCoordinator: PlaybackCoordinator
     private let isDemo: Bool
@@ -21,11 +22,16 @@ struct SpotterTVApp: App {
             // Same pinned factory either way: logo removal applies to the games only, never the demo clock.
             _scheduleStore = State(initialValue: PreviewData.scheduleStore(
                 transform: TVNoLogosArgument.isEnabled ? TVNoLogosArgument.withoutLogos : { $0 }))
-            _preferencesStore = State(initialValue: PreviewData.preferencesStore(
-                InitialPhase5Argument.value.map(Phase5PreviewData.preferences(for:)) ?? PreviewData.preferences))
-            _matchStore = State(initialValue: PreviewData.matchStore())
-            _sourcesStore = State(initialValue: TVEmptyLibraryArgument.isEnabled
-                ? PreviewData.sourcesStore() : PreviewData.demoSourcesStore())
+            let demoPreferences = PreviewData.preferencesStore(
+                InitialPhase5Argument.value.map(Phase5PreviewData.preferences(for:)) ?? PreviewData.preferences)
+            let demoMatches = PreviewData.matchStore()
+            let demoSources = TVEmptyLibraryArgument.isEnabled ? PreviewData.sourcesStore() : PreviewData.demoSourcesStore()
+            _preferencesStore = State(initialValue: demoPreferences)
+            _matchStore = State(initialValue: demoMatches)
+            _sourcesStore = State(initialValue: demoSources)
+            // Demo content never touches iCloud: an inert coordinator over an in-memory cloud.
+            _syncCoordinator = State(initialValue: SyncCoordinator.disabled(
+                preferences: demoPreferences, sources: demoSources, matches: demoMatches))
             // Demo: fake engines and a no-op runtime; no production engine or audio session is ever created.
             let coordinator = PlaybackCoordinator.preview(scenario: InitialPlaybackArgument.value)
             let playbackDemoActive = InitialPlaybackArgument.value != nil || InitialMultiviewArgument.value != nil
@@ -46,11 +52,22 @@ struct SpotterTVApp: App {
         #else
         _scheduleStore = State(initialValue: ScheduleStore())
         #endif
+        let matches = MatchStore()
+        // The production Keychain makes per-source secrets iCloud-synchronizable (`.sourcesOnly`); the unit-test
+        // host keeps today's device-only items and an inert coordinator.
+        let isTestHost = DemoContentArgument.isUnitTestHost
+        let keychain = KeychainSecretStore(policy: isTestHost ? .never : .sourcesOnly)
+        let library = SourceLibrary(secrets: keychain)
+        let sources = SourcesStore(
+            library: library, loading: LiveSourceLoading(),
+            refreshIntervals: { preferences.preferences.refreshIntervals })
         _preferencesStore = State(initialValue: preferences)
-        _matchStore = State(initialValue: MatchStore())
-        _sourcesStore = State(initialValue: SourcesStore(
-            library: SourceLibrary(secrets: KeychainSecretStore()), loading: LiveSourceLoading(),
-            refreshIntervals: { preferences.preferences.refreshIntervals }))
+        _matchStore = State(initialValue: matches)
+        _sourcesStore = State(initialValue: sources)
+        _syncCoordinator = State(initialValue: isTestHost
+            ? SyncCoordinator.disabled(preferences: preferences, sources: sources, matches: matches)
+            : SyncCoordinator.live(
+                preferences: preferences, sources: sources, matches: matches, keychain: keychain, library: library))
     }
 
     var body: some Scene {
@@ -91,6 +108,7 @@ struct SpotterTVApp: App {
                     .environment(scheduleStore)
                     .environment(preferencesStore)
                     .environment(sourcesStore)
+                    .environment(syncCoordinator)
                     .environment(matchStore)
                     .environment(playbackCoordinator)
                     .environment(\.channelLogoCache, channelLogoCache)
@@ -99,6 +117,7 @@ struct SpotterTVApp: App {
                         Task {
                             await scheduleStore.handleScenePhase(phase)
                             await sourcesStore.handleScenePhase(phase)
+                            await syncCoordinator.handleScenePhase(phase)
                         }
                     }
                     .onChange(of: preferencesStore.preferences.refreshIntervals) { _, _ in
@@ -114,6 +133,9 @@ struct SpotterTVApp: App {
                         await matchStore.load()
                         async let schedule: Void = scheduleStore.start()
                         async let sources: Void = sourcesStore.start()
+                        // Sync starts once all three stores have loaded (it waits for the sources store itself),
+                        // without waiting for the first channel downloads.
+                        await syncCoordinator.start()
                         _ = await (schedule, sources)
                     }
             }

@@ -60,7 +60,7 @@ swap=$(grep -rnE --include='*.swift' 'MultiviewPresentation[\\]*\.swap' SpotterT
 [ -z "$swap" ] && echo "PASS tv-no-unscoped-swap" || { echo "FAIL tv-no-unscoped-swap"; echo "$swap"; fail=1; }
 
 missing=""
-for t in 'KeychainSecretStore()' 'LiveSourceLoading()' 'PlaybackRuntime.live()' \
+for t in 'KeychainSecretStore(policy:' 'SyncCoordinator.live(' 'SyncCoordinator.disabled(' 'syncCoordinator.handleScenePhase(phase)' 'syncCoordinator.start()' 'LiveSourceLoading()' 'PlaybackRuntime.live()' \
   'MatchingDriver(isEnabled: !isDemo)' 'PlaybackDriver(isEnabled: !isDemo)' \
   '.preferredColorScheme(preferencesStore.preferences.appearance.colorScheme)' \
   'refreshIntervalsDidChange(in: phase)' 'handleScenePhase(phase)' \

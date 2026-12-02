@@ -11,6 +11,7 @@
 		5A0000000000000000000019 /* ESPNClient in Frameworks */ = {isa = PBXBuildFile; productRef = 5A0000000000000000000014 /* ESPNClient */; };
 		5A000000000000000000001A /* SpotterFeed in Frameworks */ = {isa = PBXBuildFile; productRef = 5A0000000000000000000015 /* SpotterFeed */; };
 		5A000000000000000000001B /* Storage in Frameworks */ = {isa = PBXBuildFile; productRef = 5A0000000000000000000016 /* Storage */; };
+		5A0000000000000000000152 /* CloudSync in Frameworks */ = {isa = PBXBuildFile; productRef = 5A0000000000000000000153 /* CloudSync */; };
 		5A000000000000000000001C /* AetherEngine in Frameworks */ = {isa = PBXBuildFile; productRef = 5A0000000000000000000017 /* AetherEngine */; };
 		5A000000000000000000002D /* IPTVKit in Frameworks */ = {isa = PBXBuildFile; productRef = 5A000000000000000000002B /* IPTVKit */; };
 		5A000000000000000000002E /* SpotterNetworking in Frameworks */ = {isa = PBXBuildFile; productRef = 5A000000000000000000002C /* SpotterNetworking */; };
@@ -22,6 +23,7 @@
 		5A0000000000000000000111 /* ESPNClient in Frameworks */ = {isa = PBXBuildFile; productRef = 5A0000000000000000000121 /* ESPNClient */; };
 		5A0000000000000000000112 /* SpotterFeed in Frameworks */ = {isa = PBXBuildFile; productRef = 5A0000000000000000000122 /* SpotterFeed */; };
 		5A0000000000000000000113 /* Storage in Frameworks */ = {isa = PBXBuildFile; productRef = 5A0000000000000000000123 /* Storage */; };
+		5A0000000000000000000150 /* CloudSync in Frameworks */ = {isa = PBXBuildFile; productRef = 5A0000000000000000000151 /* CloudSync */; };
 		5A0000000000000000000114 /* AetherEngine in Frameworks */ = {isa = PBXBuildFile; productRef = 5A0000000000000000000124 /* AetherEngine */; };
 		5A0000000000000000000115 /* IPTVKit in Frameworks */ = {isa = PBXBuildFile; productRef = 5A0000000000000000000125 /* IPTVKit */; };
 		5A0000000000000000000116 /* SpotterNetworking in Frameworks */ = {isa = PBXBuildFile; productRef = 5A0000000000000000000126 /* SpotterNetworking */; };
@@ -200,6 +202,14 @@
 				Stores/SourceDraft.swift,
 				Stores/SourceLoading.swift,
 				Stores/SourcesStore.swift,
+				Stores/SyncConsentBox.swift,
+				"Stores/SyncCoordinator+Gate.swift",
+				"Stores/SyncCoordinator+Live.swift",
+				"Stores/SyncCoordinator+Secrets.swift",
+				Stores/SyncCoordinator.swift,
+				Stores/SyncSecretStateFile.swift,
+				Stores/SyncSerialGate.swift,
+				Stores/SyncStampIssuer.swift,
 			);
 			target = 5A0000000000000000000100 /* SpotterTV */;
 		};
@@ -270,6 +280,7 @@
 				5A0000000000000000000031 /* Playback in Frameworks */,
 				5A0000000000000000000033 /* SpotterSearch in Frameworks */,
 				5A0000000000000000000035 /* SpotterAbout in Frameworks */,
+				5A0000000000000000000152 /* CloudSync in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -295,6 +306,7 @@
 				5A0000000000000000000118 /* Playback in Frameworks */,
 				5A0000000000000000000119 /* SpotterSearch in Frameworks */,
 				5A000000000000000000011A /* SpotterAbout in Frameworks */,
+				5A0000000000000000000150 /* CloudSync in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -370,6 +382,7 @@
 				5A0000000000000000000032 /* Playback */,
 				5A0000000000000000000034 /* SpotterSearch */,
 				5A0000000000000000000036 /* SpotterAbout */,
+				5A0000000000000000000153 /* CloudSync */,
 			);
 			productName = Spotter;
 			productReference = 5A0000000000000000000003 /* Spotter.app */;
@@ -426,6 +439,7 @@
 				5A0000000000000000000128 /* Playback */,
 				5A0000000000000000000129 /* SpotterSearch */,
 				5A000000000000000000012A /* SpotterAbout */,
+				5A0000000000000000000151 /* CloudSync */,
 			);
 			productName = SpotterTV;
 			productReference = 5A0000000000000000000101 /* SpotterTV.app */;
@@ -1131,6 +1145,14 @@
 		5A000000000000000000012A /* SpotterAbout */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = SpotterAbout;
+		};
+		5A0000000000000000000151 /* CloudSync */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CloudSync;
+		};
+		5A0000000000000000000153 /* CloudSync */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CloudSync;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

@@ -526,6 +526,39 @@ final class SourcesStore {
         return await drainQueuedSync()
     }
 
+    /// Applies the connection a secrets record was written for (Task 9's `SecretSyncService` applier): the full
+    /// server and the username of `updated`, which the coordinator derived with `SecretPayload.adopting`/`filling`.
+    /// `applySynced` cannot do this (it never overwrites a richer local value, and a same-origin path edit is not
+    /// visible in the wire projection). Only `xtreamServer` and `xtreamUsername` of an existing Xtream source change;
+    /// nothing else is touched, no refresh is started (the caller forces one once the credentials are bound), and
+    /// `onLocalChange` never fires (the synced stamps do not move). Runs as an edit so it never interleaves with a
+    /// user commit or a synced apply. `false` = refused (read-only, not loaded, unknown source) or the save failed
+    /// (rolled back); `true` also when nothing differed.
+    func applyConnection(of updated: Source) async -> Bool {
+        guard !isReadOnly, hasLoaded else { return false }
+        await beginEdit()
+        let result = await performConnectionApply(updated)
+        await endEdit()
+        return result
+    }
+
+    private func performConnectionApply(_ updated: Source) async -> Bool {
+        guard let index = sources.firstIndex(where: { $0.id == updated.id }), sources[index].kind == updated.kind else {
+            return false
+        }
+        let before = sources[index]
+        guard before.xtreamServer != updated.xtreamServer || before.xtreamUsername != updated.xtreamUsername else {
+            return true
+        }
+        sources[index].xtreamServer = updated.xtreamServer
+        sources[index].xtreamUsername = updated.xtreamUsername
+        guard await persist() else {
+            if let current = sources.firstIndex(where: { $0.id == updated.id }) { sources[current] = before }
+            return false
+        }
+        return true
+    }
+
     private func beginEdit() async {
         while let running = syncApplyTask { _ = await running.value }
         editsInFlight += 1
