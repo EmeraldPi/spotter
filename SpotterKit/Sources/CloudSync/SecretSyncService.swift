@@ -16,19 +16,27 @@ import Storage
 ///
 /// ### Binding
 /// The service owns the `CredentialBinding` and exposes `mayRequest(sourceID:)`. The coordinator keeps the
-/// config side current with `setConfig(_:for:)` whenever the synced metadata of a source changes (or is
-/// removed); that is the AUTHORITATIVE current pair. The credential side is satisfied ONLY by (a) explicit local
-/// validation success, `markValidated(_:for:)` (Task 8), or (b) `receive` atomically applying a record whose
+/// config side current with `setConfig(_:for:)` on EVERY connection-affecting change (including path-only server
+/// and email-username edits whose stamps do not move) and whenever the synced metadata changes or is removed; that
+/// is the AUTHORITATIVE current pair, and each call issues a new local fencing generation in the binding. A request
+/// needs the revisions AND the generations to match. The credential side is satisfied ONLY by (a) explicit local
+/// validation, `commitValidated` / `markValidated` (Task 8), or (b) `receive` atomically applying a record whose
 /// pair equals the current one. Uploads, held records and retries never satisfy it.
 ///
-/// ### Generation fence
-/// `receive` takes a snapshot of the metadata (`kvs`). Every explicit local change (`setConfig`, `markValidated`,
-/// `commitValidated`, `remove`) advances a generation. `receive` captures it before its first suspension and
-/// checks it before EVERY mutation (Keychain write, connection apply, binding commit, restore) and after EVERY
-/// await; on a mismatch the WHOLE receive stops with no further mutation (no partial write, no restore, no
-/// binding touch) and the remaining records are `.ignored` (retried later). While a receive is applying a
-/// record, or a local validated write is in flight, `mayRequest` is false for that source, so a request can
-/// never see a password and an endpoint mid-swap.
+/// ### Fences and per-source exclusion
+/// Every explicit local change (`setConfig`, `markValidated`, `commitValidated`, `remove`) advances a generation
+/// and the source's fence. `receive` captures the generation before its first suspension and processes each record
+/// under its source's lock; it checks the generation and the pair before AND after every mutation (Keychain write,
+/// connection apply, rollback, outbox discard, binding commit). Once stale it mutates NOTHING more (no restore over
+/// newer state) and the remaining records are `.ignored`. `commitValidated`, `markValidated` and `remove` take the
+/// same per-source lock (a second caller waits; only the owner's token releases it), so they never interleave with
+/// an apply or with each other; while the lock is held `mayRequest` is false. Stamps issued across an await move
+/// nothing if the source's fence changed meanwhile.
+///
+/// ### Watermark discipline
+/// `state.appliedStamps` (the CloudKit watermark) moves only for a record confirmed in the cloud (read-back stamp
+/// EQUAL to ours) or applied from it. Validation and queued uploads move only `localIntentStamps`, a floor that
+/// keeps older records out and is never treated as evidence that synced state exists.
 ///
 /// ### Atomic apply, same-origin path edits (C2)
 /// A path-only server edit or an email-username edit leaves the KVS pair unchanged, so the pair alone cannot
@@ -40,17 +48,21 @@ import Storage
 /// POINTERS for Task 9 (not implemented here): upload a record on EVERY connection-affecting local edit,
 /// including path-only server edits and email-username edits whose KVS projection is unchanged; apply the KVS
 /// deletion together with a tombstone's removal and pass `kvsTombstones`; pass the `Source` to `remove` and keep
-/// the source's pair (`setConfig`) until the removal is done; persist `state` only after `receive` returns.
-/// Local credential commits (Task 8) go through `commitValidated`, so a stale receive can never overwrite them.
+/// the source's pair (`setConfig`) until the removal is done; persist `state` only after `receive` returns; treat
+/// `.aborted` outcomes as "a newer local change owns the source". A cancelled tombstone
+/// (`RemoveOutcome.deletedTombstoneCancelled`, `SecretsFlushResult.cancelledTombstones`) is final for the secrets;
+/// the metadata merge decides whether the source comes back. Local credential commits (Task 8) go through
+/// `commitValidated`, so a stale receive can never overwrite them.
 
 public actor SecretSyncService {
     public enum PublishOutcome: Sendable, Equatable {
         case skippedSyncOff
         /// An Xtream source with no http(s) server: its secrets stay local, nothing is uploaded or queued.
         case skippedLocalOnly
+        /// Saved and confirmed by read-back (stamp equal to ours): the watermark moved.
         case uploaded
         /// Recorded locally; the transport is unavailable or the stored record is not confirmed yet, the record
-        /// waits in the outbox.
+        /// waits in the outbox. The watermark did not move.
         case queued
         /// The server already held a strictly newer record: nothing of ours was written, our record stays
         /// queued and the winner is returned (apply it with `receive`, which then discards ours). The local
@@ -58,6 +70,9 @@ public actor SecretSyncService {
         case superseded(winner: SecretRecord)
         /// The server's record for this source is unreadable and was kept; ours stays queued.
         case blocked
+        /// A newer local change of the source arrived while the record was being stamped: nothing was queued
+        /// (the newer change publishes its own record).
+        case aborted
     }
 
     public enum RemoveOutcome: Sendable, Equatable {
@@ -65,6 +80,11 @@ public actor SecretSyncService {
         case deletedAndTombstoned
         /// Sync OFF, or a local-only source with no synced state: local delete only; nothing queued.
         case deletedLocalOnly
+        /// Local copies removed; the cloud holds a strictly NEWER live record for the source, so the tombstone was
+        /// cancelled (dropped, not retried). The metadata merge decides whether the source comes back.
+        case deletedTombstoneCancelled
+        /// A newer local change of the source arrived before anything was deleted: nothing was done.
+        case aborted
     }
 
     public enum ConnectionApplyMode: Sendable, Equatable {
@@ -98,11 +118,24 @@ public actor SecretSyncService {
     private let isSyncEnabled: @Sendable () async -> Bool
     private let nextStamp: @Sendable () async -> SyncStamp
     private var binding: CredentialBinding
+    /// The CloudKit watermark: confirmed uploads and applied records only.
     private var applied: [SourceID: SyncStamp]
+    /// Local intents (validated commits, queued uploads, removals): a floor against older records, never sync evidence.
+    private var localIntent: [SourceID: SyncStamp]
     private var current: [SourceID: ConfigStamps] = [:]
+    /// Advanced by every explicit local change of any source; `receive` captures it and stops on any change.
     private var generation = 0
-    private var applying: Set<SourceID> = []
-    private var localWriting: Set<SourceID> = []
+    /// Per source, advanced by every explicit local change of that source (fences validated commits, uploads,
+    /// removals).
+    private var fence: [SourceID: Int] = [:]
+    /// Per-source mutual exclusion: the owner token of the source's lock, and the waiters in arrival order.
+    private var holders: [SourceID: UUID] = [:]
+    private var waiters: [SourceID: [(token: UUID, resume: CheckedContinuation<Void, Never>)]] = [:]
+    /// Internal test seam: runs inside an apply after the outbox discard and before the final freshness check, so
+    /// a test can land a local change in that await window deterministically. Always nil in production.
+    private var probeAfterDiscard: (@Sendable () async -> Void)?
+
+    func setProbeAfterDiscard(_ probe: (@Sendable () async -> Void)?) { probeAfterDiscard = probe }
 
     /// - Parameters:
     ///   - local: this device's secret store (the Keychain; `InMemorySecretStore` in tests).
@@ -120,109 +153,140 @@ public actor SecretSyncService {
         self.nextStamp = nextStamp
         self.binding = state.binding
         self.applied = state.appliedStamps
+        self.localIntent = state.localIntentStamps
     }
 
     /// Only committed facts: the binding and watermarks move after a successful apply, never before.
-    public var state: SecretSyncState { SecretSyncState(binding: binding, appliedStamps: applied) }
+    public var state: SecretSyncState {
+        SecretSyncState(binding: binding, appliedStamps: applied, localIntentStamps: localIntent)
+    }
     public var pendingUploads: Int { get async { await outbox.pendingCount } }
 
-    /// The gate SourcesStore consults before any provider request (Task 8). False while a receive is applying
-    /// to the source or a local validated write is in flight.
+    /// The gate SourcesStore consults before any provider request (Task 8). False while any secrets operation
+    /// holds the source (a receive applying to it, a validated commit, a removal), and whenever the binding's
+    /// revisions or fencing generations differ.
     public func mayRequest(sourceID: SourceID) -> Bool {
-        !applying.contains(sourceID) && !localWriting.contains(sourceID) && binding.mayRequest(sourceID: sourceID)
+        holders[sourceID] == nil && binding.mayRequest(sourceID: sourceID)
     }
 
     /// Records the connection stamps of the source's CURRENT synced metadata (`nil` forgets them). This is the
-    /// authoritative pair `receive` re-checks.
+    /// authoritative pair `receive` re-checks. Call it on EVERY connection-affecting change, including path-only
+    /// server edits and email-username edits whose stamps do not move: each call issues a new fencing generation,
+    /// so requests stay denied until credentials are committed for it (`commitValidated`, `markValidated` or an
+    /// applied record) and any in-flight receive for the source aborts.
     public func setConfig(_ stamps: ConfigStamps?, for id: SourceID) {
-        generation += 1
+        bump(id)
         current[id] = stamps
         binding.setConfig(stamps?.revision, for: id)
     }
 
     /// Explicit local-validation success for credentials already written by the caller: they now belong to
-    /// `stamps`. Ignored unless `stamps` is still the current pair. Returns whether the binding was satisfied.
+    /// `stamps`. Waits for any secrets operation on the source. Ignored unless `stamps` is still the current pair.
+    /// Returns whether the binding was satisfied. Never moves the watermark.
     @discardableResult
-    public func markValidated(_ stamps: ConfigStamps, for id: SourceID) -> Bool {
-        generation += 1
-        guard current[id] == stamps else { return false }
+    public func markValidated(_ stamps: ConfigStamps, for id: SourceID) async -> Bool {
+        let mine = bump(id)
+        let token = await acquire(id)
+        defer { release(id, token) }
+        guard fence[id] == mine, current[id] == stamps else { return false }
         binding.setCredential(stamps.revision, for: id)
         return true
     }
 
     /// The local credential commit (Task 8): writes `secrets`, then marks them validated for `stamps`, fenced
-    /// against `receive`. It waits for an in-flight receive-apply of the same source, so a stale remote record can
-    /// neither interleave with nor follow this write, and it moves the watermark so older records never
-    /// overwrite it. Returns `false` (writing nothing) if `stamps` is not the current pair.
+    /// against `receive` and other commits. It holds the source's lock, so a receive can neither interleave with
+    /// nor follow this write unnoticed (a receive that captured state earlier aborts). Validation never moves the
+    /// CloudKit watermark; it records a local intent stamp so older records cannot overwrite it. Returns `false`
+    /// (no binding change) if `stamps` is not the current pair, or a newer local change arrived meanwhile.
     public func commitValidated(secrets: SourceSecrets, for id: SourceID, stamps: ConfigStamps) async throws -> Bool {
-        generation += 1
-        while applying.contains(id) { await Task.yield() }
-        guard current[id] == stamps else { return false }
-        localWriting.insert(id)
-        defer { localWriting.remove(id) }
+        let mine = bump(id)
+        let token = await acquire(id)
+        defer { release(id, token) }
+        guard fence[id] == mine, current[id] == stamps else { return false }
         try await local.setSourceSecrets(secrets, for: id)
-        generation += 1
-        guard current[id] == stamps else { return false }
+        guard fence[id] == mine, current[id] == stamps else { return false }
         binding.setCredential(stamps.revision, for: id)
         let stamp = await nextStamp()
-        applied[id] = max(applied[id] ?? stamp, stamp)
+        // The floor never moves across a local change that arrived during the stamp await.
+        if fence[id] == mine { localIntent[id] = max(localIntent[id] ?? stamp, stamp) }
         return true
     }
 
     // MARK: Upload
 
-    /// Publishes the source's secrets after a local connection-affecting commit. Never satisfies the binding.
+    /// Publishes the source's secrets after a local connection-affecting commit. Never satisfies the binding; the
+    /// watermark moves only for a confirmed upload.
     public func publish(secrets: SourceSecrets, source: Source, configStamps: ConfigStamps) async -> PublishOutcome {
+        let id = source.id
+        let mine = fence[id]
         guard await isSyncEnabled() else { return .skippedSyncOff }
         guard let payload = SecretPayload.make(secrets: secrets, source: source) else { return .skippedLocalOnly }
         let stamp = await nextStamp()
-        let record = SecretRecord.live(sourceID: source.id, payload: payload, configStamps: configStamps, stamp: stamp)
+        guard fence[id] == mine else { return .aborted }
+        let record = SecretRecord.live(sourceID: id, payload: payload, configStamps: configStamps, stamp: stamp)
         await outbox.enqueue(record)
-        let result = await outbox.flush()
+        localIntent[id] = max(localIntent[id] ?? stamp, stamp)
+        let result = await absorb(outbox.flush())
         // Only THIS source's conflict is reported here; other queued records keep their own winners.
-        if let winner = result.superseded.first(where: { $0.sourceID == source.id }) { return .superseded(winner: winner) }
-        if result.blocked.contains(source.id) { return .blocked }
-        // Local intent is newer than anything applied so far, queued or not.
-        applied[source.id] = max(applied[source.id] ?? stamp, stamp)
-        return result.unavailable || result.unconfirmed.contains(source.id) ? .queued : .uploaded
+        if let winner = result.superseded.first(where: { $0.sourceID == id }) { return .superseded(winner: winner) }
+        if result.blocked.contains(id) { return .blocked }
+        return result.confirmed[id] == stamp ? .uploaded : .queued
     }
 
     /// Deletes the source's local secrets (both Keychain variants with sync ON) and tombstones whatever synced
     /// state exists, carrying the source's current connection pair. With sync OFF the delete is local only:
     /// nothing is uploaded or queued (D3). A source whose secrets stay local (`SecretPayload.staysLocal`) is
-    /// tombstoned only if some synced state exists for it (a known pair, an applied record, or a record in the
-    /// cloud); otherwise a tombstone would delete secrets other devices typed themselves. Pass `source` when known.
+    /// tombstoned only if some synced state exists for it (a known pair, a CONFIRMED record, or a record in the
+    /// cloud); otherwise a tombstone would delete secrets other devices typed themselves. A cloud record strictly
+    /// newer than the tombstone and live cancels the tombstone (see `SecretsOutbox`). Pass `source` when known.
     public func remove(sourceID: SourceID, source: Source? = nil) async throws -> RemoveOutcome {
-        generation += 1
+        let mine = bump(sourceID)
+        let token = await acquire(sourceID)
+        defer { release(sourceID, token) }
         let enabled = await isSyncEnabled()
+        guard fence[sourceID] == mine else { return .aborted }
         let pair = current[sourceID]
+        let staysLocal = source.map(SecretPayload.staysLocal) ?? false
         var hasSyncedState = pair != nil || applied[sourceID] != nil
-        if enabled, !hasSyncedState, source.map(SecretPayload.staysLocal) ?? false {
-            hasSyncedState = ((try? await transport.fetch(sourceID)) ?? nil) != nil
+        var remote: SecretRecord?
+        if enabled, !hasSyncedState, staysLocal {
+            remote = (try? await transport.fetch(sourceID)) ?? nil
+            hasSyncedState = remote != nil
+            guard fence[sourceID] == mine else { return .aborted }
         }
-        let tombstone = enabled && (hasSyncedState || !(source.map(SecretPayload.staysLocal) ?? false))
+        let tombstone = enabled && (hasSyncedState || !staysLocal)
         try await local.setSourceSecrets(nil, for: sourceID)
-        generation += 1
+        guard fence[sourceID] == mine else { return .deletedLocalOnly }
         binding.remove(sourceID)
         current[sourceID] = nil
         guard tombstone else { return .deletedLocalOnly }
         let stamp = await nextStamp()
-        applied[sourceID] = stamp
+        guard fence[sourceID] == mine else { return .deletedLocalOnly }
+        if let remote, !remote.isDeleted, remote.stamp > stamp { return .deletedTombstoneCancelled }
+        localIntent[sourceID] = max(localIntent[sourceID] ?? stamp, stamp)
         await outbox.enqueue(.tombstone(sourceID: sourceID, configStamps: pair, stamp: stamp))
-        _ = await outbox.flush()
-        return .deletedAndTombstoned
+        let result = await absorb(outbox.flush())
+        return result.cancelledTombstones.contains(sourceID) ? .deletedTombstoneCancelled : .deletedAndTombstoned
     }
 
     public func flush() async -> SecretsFlushResult {
         guard await isSyncEnabled() else { return SecretsFlushResult() }
-        return await outbox.flush()
+        return await absorb(outbox.flush())
+    }
+
+    /// Confirmed uploads are the only uploads that move the watermark.
+    private func absorb(_ result: SecretsFlushResult) -> SecretsFlushResult {
+        for (id, stamp) in result.confirmed { applied[id] = max(applied[id] ?? stamp, stamp) }
+        return result
     }
 
     // MARK: Download
 
     /// Applies downloaded records against the metadata snapshot `kvs` (by source) and the sources with an
-    /// explicit KVS tombstone. `setConfig` must have been called with the same pairs. Any change of the
-    /// generation (see the type documentation) ends the whole receive: remaining records are `.ignored`.
+    /// explicit KVS tombstone. `setConfig` must have been called with the same pairs. Each record is processed
+    /// under its source's lock (a concurrent receive, validated commit or removal of the same source waits). Any
+    /// local change (see the type documentation) ends the whole receive with zero further mutations: remaining
+    /// records are `.ignored`.
     public func receive(
         _ records: [SecretRecord], kvs: [SourceID: SourceSyncRecord], kvsTombstones: Set<SourceID> = [],
         applyConnection: ConnectionApplier? = nil
@@ -231,87 +295,131 @@ public actor SecretSyncService {
         let gen = generation
         for (index, record) in records.enumerated() {
             let id = record.sourceID
-            func abort() {
-                for rest in records[index...] where outcomes[rest.sourceID] == nil { outcomes[rest.sourceID] = .ignored }
-            }
             let enabled = await isSyncEnabled()
-            guard generation == gen else { abort(); return outcomes }
-            guard enabled else {
-                outcomes[id] = .syncOff
-                continue
-            }
-            let snapshot = kvs[id]
-            let pair = snapshot.map(ConfigStamps.init)
-            guard current[id] == pair, !localWriting.contains(id) else {
-                outcomes[id] = .ignored
-                continue
-            }
-            let decision = SecretApplier.decide(
-                record: record, kvs: snapshot, kvsTombstoned: kvsTombstones.contains(id), applied: applied[id])
             let outcome: ReceiveOutcome?
-            switch decision {
-            case .ignore: outcome = .ignored
-            case .hold(let reason): outcome = .held(reason)
-            case .remove: outcome = await commitRemoval(record, gen: gen)
-            case .apply: outcome = await commitApply(record, gen: gen, applyConnection: applyConnection)
-            case .fillOnly: outcome = await commitFill(record, gen: gen, applyConnection: applyConnection)
+            if generation != gen {
+                outcome = nil
+            } else if !enabled {
+                outcome = .syncOff
+            } else {
+                outcome = await process(
+                    record, pair: kvs[id].map(ConfigStamps.init), kvs: kvs[id], tombstoned: kvsTombstones.contains(id),
+                    gen: gen, applyConnection: applyConnection)
             }
-            guard let outcome else { abort(); return outcomes }
+            guard let outcome else {
+                for rest in records[index...] where outcomes[rest.sourceID] == nil { outcomes[rest.sourceID] = .ignored }
+                return outcomes
+            }
             outcomes[id] = outcome
         }
         return outcomes
     }
 
-    /// Each commit returns `nil` when the generation changed: the caller aborts the whole receive.
-    private func commitApply(_ record: SecretRecord, gen: Int, applyConnection: ConnectionApplier?) async -> ReceiveOutcome? {
+    /// One record under its source's lock. `nil` = the generation changed: abort the whole receive.
+    private func process(
+        _ record: SecretRecord, pair: ConfigStamps?, kvs: SourceSyncRecord?, tombstoned: Bool, gen: Int,
+        applyConnection: ConnectionApplier?
+    ) async -> ReceiveOutcome? {
+        let id = record.sourceID
+        let token = await acquire(id)
+        defer { release(id, token) }
+        guard generation == gen else { return nil }
+        guard current[id] == pair else { return .ignored }
+        let fresh = { [unowned self] in self.generation == gen && self.current[id] == pair }
+        let floor = [applied[id], localIntent[id]].compactMap { $0 }.max()
+        switch SecretApplier.decide(record: record, kvs: kvs, kvsTombstoned: tombstoned, applied: floor) {
+        case .ignore: return .ignored
+        case .hold(let reason): return .held(reason)
+        case .remove: return await commitRemoval(record, fresh: fresh)
+        case .apply: return await commitApply(record, fresh: fresh, applyConnection: applyConnection)
+        case .fillOnly: return await commitFill(record, fresh: fresh, applyConnection: applyConnection)
+        }
+    }
+
+    // Every commit checks `fresh` before and after each mutation and returns `nil` once it is false: from then on
+    // it mutates NOTHING (no restore over newer state, no binding, watermark or queue touch). The final binding and
+    // watermark commit is synchronous after the last check, so a success is never reported for stale state.
+
+    private func commitApply(_ record: SecretRecord, fresh: () -> Bool, applyConnection: ConnectionApplier?) async -> ReceiveOutcome? {
         let id = record.sourceID
         guard let payload = record.payload, let stamps = record.configStamps else { return .failed }
-        applying.insert(id)  // requests are denied from here until the connection part is applied or we abort
-        defer { applying.remove(id) }
+        guard fresh() else { return nil }
         let prior: SourceSecrets?
-        do { prior = try await local.sourceSecrets(id) } catch { return generation == gen ? .failed : nil }
-        guard generation == gen else { return nil }
-        do { try await local.setSourceSecrets(payload.secrets, for: id) } catch { return generation == gen ? .failed : nil }
-        guard generation == gen else { return nil }  // newer local state: no restore over it
+        do { prior = try await local.sourceSecrets(id) } catch { return fresh() ? .failed : nil }
+        guard fresh() else { return nil }
+        do { try await local.setSourceSecrets(payload.secrets, for: id) } catch { return fresh() ? .failed : nil }
+        guard fresh() else { return nil }
         do {
             try await applyConnection?(id, payload, .adopt)
         } catch {
-            guard generation == gen else { return nil }
-            await restore(prior, for: id)
-            return .failed
+            guard fresh() else { return nil }
+            do { try await local.setSourceSecrets(prior, for: id) } catch {
+                guard fresh() else { return nil }
+                binding.setCredential(nil, for: id)  // credentials unknown: block requests
+                return .failed
+            }
+            return fresh() ? .failed : nil
         }
-        guard generation == gen else { return nil }
+        guard fresh() else { return nil }
+        await outbox.discard(sourceID: id, supersededBy: record.stamp)
+        await probeAfterDiscard?()
+        guard fresh() else { return nil }
         binding.setCredential(stamps.revision, for: id)
         applied[id] = record.stamp
-        await outbox.discard(sourceID: id, supersededBy: record.stamp)
         return .applied(supplements: payload)
     }
 
-    private func commitFill(_ record: SecretRecord, gen: Int, applyConnection: ConnectionApplier?) async -> ReceiveOutcome? {
+    private func commitFill(_ record: SecretRecord, fresh: () -> Bool, applyConnection: ConnectionApplier?) async -> ReceiveOutcome? {
         guard let payload = record.payload, payload.serverURL != nil || payload.username != nil else { return .ignored }
-        guard generation == gen else { return nil }
-        do { try await applyConnection?(record.sourceID, payload, .fillMissing) } catch {
-            return generation == gen ? .failed : nil
-        }
-        return generation == gen ? .filled(supplements: payload) : nil
+        guard fresh() else { return nil }
+        do { try await applyConnection?(record.sourceID, payload, .fillMissing) } catch { return fresh() ? .failed : nil }
+        return fresh() ? .filled(supplements: payload) : nil
     }
 
-    private func commitRemoval(_ record: SecretRecord, gen: Int) async -> ReceiveOutcome? {
+    private func commitRemoval(_ record: SecretRecord, fresh: () -> Bool) async -> ReceiveOutcome? {
         let id = record.sourceID
-        applying.insert(id)
-        defer { applying.remove(id) }
-        guard generation == gen else { return nil }
-        do { try await local.setSourceSecrets(nil, for: id) } catch { return generation == gen ? .failed : nil }
-        guard generation == gen else { return nil }
+        guard fresh() else { return nil }
+        do { try await local.setSourceSecrets(nil, for: id) } catch { return fresh() ? .failed : nil }
+        guard fresh() else { return nil }
+        await outbox.discard(sourceID: id, supersededBy: record.stamp)
+        guard fresh() else { return nil }
         binding.setCredential(nil, for: id)
         applied[id] = record.stamp
-        await outbox.discard(sourceID: id, supersededBy: record.stamp)
         return .removed
     }
 
-    /// Puts the previous secrets back (only called while the generation is unchanged). If even that fails the
-    /// credentials are unknown: block requests.
-    private func restore(_ prior: SourceSecrets?, for id: SourceID) async {
-        do { try await local.setSourceSecrets(prior, for: id) } catch { binding.setCredential(nil, for: id) }
+    // MARK: Fences and locks
+
+    /// Records an explicit local change of `id`; returns the source's new fence value.
+    @discardableResult
+    private func bump(_ id: SourceID) -> Int {
+        generation += 1
+        fence[id] = generation
+        return generation
+    }
+
+    /// Waits until the source is free, then owns it. Waiters are served in arrival order; ownership is handed
+    /// over directly, so nobody can slip in between.
+    private func acquire(_ id: SourceID) async -> UUID {
+        let token = UUID()
+        guard holders[id] != nil else {
+            holders[id] = token
+            return token
+        }
+        await withCheckedContinuation { waiters[id, default: []].append((token, $0)) }
+        return token
+    }
+
+    /// Only the owner's token releases the source.
+    private func release(_ id: SourceID, _ token: UUID) {
+        guard holders[id] == token else { return }
+        guard var queue = waiters[id], !queue.isEmpty else {
+            holders[id] = nil
+            return
+        }
+        let next = queue.removeFirst()
+        waiters[id] = queue.isEmpty ? nil : queue
+        holders[id] = next.token
+        next.resume.resume()
     }
 }

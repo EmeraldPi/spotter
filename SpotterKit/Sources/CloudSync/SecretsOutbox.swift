@@ -6,9 +6,14 @@ import SpotterModels
 /// queued deletes to leak. In memory: after a restart the coordinator re-publishes from the Keychain.
 ///
 /// A record leaves the queue ONLY when it is confirmed: the save was accepted AND a read-back finds a readable
-/// stored record with a stamp no older than ours. A record that lost to a newer one stays queued, with the
-/// winner kept for the caller, until `discard(sourceID:supersededBy:)` (the winner was applied) or a newer local
-/// record replaces it. Another source's publish therefore never drops it.
+/// stored record whose stamp EQUALS ours. A different, newer stored record (at save time or on read-back) is a
+/// conflict: the winner is returned for application and ours stays queued, until
+/// `discard(sourceID:supersededBy:)` (the winner was applied) or a newer local record replaces it. Another
+/// source's publish therefore never drops it.
+///
+/// One exception: a TOMBSTONE that meets a strictly newer LIVE record is cancelled (dropped and reported in
+/// `cancelledTombstones`). The deletion lost by last-writer-wins and can never win a retry; resurrection is the
+/// metadata merge's decision, not the secrets'. An equal, older or absent remote record never cancels it.
 public actor SecretsOutbox {
     private let transport: any SecretsTransport
     private var pending: [SourceID: SecretRecord] = [:]
@@ -44,16 +49,19 @@ public actor SecretsOutbox {
             do {
                 switch try await transport.save(record) {
                 case .saved:
-                    if await confirmed(record) {
+                    switch await readBack(record) {
+                    case .confirmed:
                         // A newer record may have been enqueued while the save was in flight; keep that one.
                         if pending[record.sourceID]?.stamp == record.stamp { pending[record.sourceID] = nil }
                         result.flushed += 1
-                    } else {
+                        result.confirmed[record.sourceID] = max(result.confirmed[record.sourceID] ?? record.stamp, record.stamp)
+                    case .newer(let stored):
+                        conflict(record, winner: stored, into: &result)
+                    case .unconfirmed:
                         result.unconfirmed.append(record.sourceID)
                     }
                 case .stale(let current):
-                    winners[record.sourceID] = current
-                    result.superseded.append(current)
+                    conflict(record, winner: current, into: &result)
                 }
             } catch SecretsTransportError.unreadableExisting {
                 result.blocked.append(record.sourceID)
@@ -65,8 +73,26 @@ public actor SecretsOutbox {
         return result
     }
 
-    private func confirmed(_ record: SecretRecord) async -> Bool {
-        guard let stored = try? await transport.fetch(record.sourceID) else { return false }
-        return stored.stamp >= record.stamp
+    /// `winner` is strictly newer than `record`.
+    private func conflict(_ record: SecretRecord, winner: SecretRecord, into result: inout SecretsFlushResult) {
+        if record.isDeleted, !winner.isDeleted {
+            if pending[record.sourceID]?.stamp == record.stamp { pending[record.sourceID] = nil }
+            result.cancelledTombstones.append(record.sourceID)
+            return
+        }
+        winners[record.sourceID] = winner
+        result.superseded.append(winner)
+    }
+
+    private enum ReadBack {
+        case confirmed
+        case newer(SecretRecord)
+        case unconfirmed
+    }
+
+    private func readBack(_ record: SecretRecord) async -> ReadBack {
+        guard let stored = try? await transport.fetch(record.sourceID) else { return .unconfirmed }
+        if stored.stamp == record.stamp { return .confirmed }
+        return stored.stamp > record.stamp ? .newer(stored) : .unconfirmed
     }
 }

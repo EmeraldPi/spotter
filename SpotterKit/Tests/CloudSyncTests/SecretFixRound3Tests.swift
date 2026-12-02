@@ -98,7 +98,9 @@ import Testing
         #expect(await svc.mayRequest(sourceID: source.id))
         let state = await svc.state
         #expect(state.binding.credential[source.id] == ConfigStamps(new).revision)
-        #expect((state.appliedStamps[source.id] ?? F.st(0)) > F.st(100))  // older records no longer apply
+        // Round 4 (e): validation never moves the CloudKit watermark; the local intent floor keeps older records out.
+        #expect(state.appliedStamps[source.id] == nil)
+        #expect((state.localIntentStamps[source.id] ?? F.st(0)) > F.st(100))
     }
 
     @Test func aLocalValidatedWriteIsNotOverwrittenByALaterOlderRecordWithTheSamePair() async throws {

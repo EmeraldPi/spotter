@@ -8,43 +8,78 @@ import SpotterModels
 /// - `config`: the connection-field revision of the CURRENT local metadata (what the source now points at);
 /// - `credential`: the connection-field revision the stored secrets were written or applied for.
 ///
-/// A request is allowed only when the two are EQUAL, including both absent (a source this gate does not track,
-/// for example one that was never synced). Metadata ahead of the secret, the secret ahead of the metadata, a
-/// concurrent edit, a delete and re-add, an account change and a late arrival all leave the two different, so
-/// the source reads "needs login" and no request carries an old password to a new server.
+/// Each side also carries a LOCAL fencing generation. Every `setConfig` issues a new, never-reused generation for
+/// the source, even when the revision is unchanged (a path-only server edit or an email-username edit leaves the
+/// synced stamps alone). `setCredential` binds the credential to the generation current at that moment. A request
+/// is allowed only when the revisions AND the generations are EQUAL (both absent counts as equal: a source this
+/// gate does not track, for example one that was never synced). So any connection change, visible in the stamps or
+/// not, blocks requests until credentials are committed for it again.
 ///
 /// CONTRACT for the SourcesStore wiring (Task 8): every connection-field commit (server, username, kind, M3U
-/// URL) MUST advance `config` for that source, even with sync OFF (with sync off use a local counter); the
-/// commit sets `credential` to the same revision only when it also wrote the secrets in the same commit. The
-/// gate is checked before every refresh, validation or forced load.
+/// URL) MUST call `setConfig` for that source, even with sync OFF and even when the synced stamps do not move;
+/// the commit sets `credential` only when it also wrote the secrets in the same commit. The gate is checked before
+/// every refresh, validation or forced load. Names are not connection fields.
 ///
 /// The value is `Codable` so it is persisted next to the sync state. Losing it fails closed: config present and
-/// credential absent blocks until the credentials are applied again.
+/// credential absent blocks until the credentials are applied again. Data written before the generations existed
+/// decodes with none, which still compares equal (absent == absent).
 public struct CredentialBinding: Sendable, Equatable, Codable {
     public typealias Revision = String
 
     public private(set) var config: [SourceID: Revision]
     public private(set) var credential: [SourceID: Revision]
+    public private(set) var configGeneration: [SourceID: Int]
+    public private(set) var credentialGeneration: [SourceID: Int]
+    private var nextGeneration: Int
 
     public init(config: [SourceID: Revision] = [:], credential: [SourceID: Revision] = [:]) {
         self.config = config
         self.credential = credential
+        self.configGeneration = [:]
+        self.credentialGeneration = [:]
+        self.nextGeneration = 1
     }
 
+    /// Records the current connection revision and issues a new fencing generation (`nil` forgets the source's
+    /// config side and its generation).
     public mutating func setConfig(_ revision: Revision?, for id: SourceID) {
         config[id] = revision
+        if revision == nil {
+            configGeneration[id] = nil
+        } else {
+            configGeneration[id] = nextGeneration
+            nextGeneration += 1
+        }
     }
 
+    /// Binds the stored credentials to `revision` AND to the current fencing generation.
     public mutating func setCredential(_ revision: Revision?, for id: SourceID) {
         credential[id] = revision
+        credentialGeneration[id] = configGeneration[id]
     }
 
     public mutating func remove(_ id: SourceID) {
         config[id] = nil
         credential[id] = nil
+        configGeneration[id] = nil
+        credentialGeneration[id] = nil
     }
 
     public func mayRequest(sourceID id: SourceID) -> Bool {
-        config[id] == credential[id]
+        config[id] == credential[id] && configGeneration[id] == credentialGeneration[id]
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case config, credential, configGeneration, credentialGeneration, nextGeneration
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        config = try c.decode([SourceID: Revision].self, forKey: .config)
+        credential = try c.decode([SourceID: Revision].self, forKey: .credential)
+        configGeneration = try c.decodeIfPresent([SourceID: Int].self, forKey: .configGeneration) ?? [:]
+        credentialGeneration = try c.decodeIfPresent([SourceID: Int].self, forKey: .credentialGeneration) ?? [:]
+        let highest = (configGeneration.values.max() ?? 0)
+        nextGeneration = max(try c.decodeIfPresent(Int.self, forKey: .nextGeneration) ?? 1, highest + 1)
     }
 }

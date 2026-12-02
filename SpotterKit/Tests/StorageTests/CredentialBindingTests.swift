@@ -71,3 +71,43 @@ import Testing
         #expect(!decoded.mayRequest(sourceID: id))
     }
 }
+
+/// Fix round 4 (b): the local fencing generation.
+@Suite struct CredentialBindingGenerationTests {
+    let id = SourceID.new()
+
+    @Test func aSetConfigWithUnchangedStampsStillBlocksUntilTheCredentialIsCommittedAgain() {
+        var b = CredentialBinding()
+        b.setConfig("r1", for: id)
+        b.setCredential("r1", for: id)
+        #expect(b.mayRequest(sourceID: id))
+        b.setConfig("r1", for: id)  // path-only or email-username edit: same revision, new generation
+        #expect(!b.mayRequest(sourceID: id))
+        b.setCredential("r1", for: id)
+        #expect(b.mayRequest(sourceID: id))
+    }
+
+    @Test func generationsAreNeverReusedAfterForgettingASource() {
+        var b = CredentialBinding()
+        b.setConfig("r1", for: id)
+        b.setCredential("r1", for: id)
+        let issued = b.configGeneration[id]
+        b.setConfig(nil, for: id)
+        b.setConfig("r1", for: id)
+        #expect(b.configGeneration[id] != issued)
+        #expect(!b.mayRequest(sourceID: id))
+    }
+
+    @Test func dataWrittenBeforeGenerationsDecodesAndKeepsIssuingFreshOnes() throws {
+        let legacy = #"{"config":[],"credential":[]}"#
+        var b = try JSONDecoder().decode(CredentialBinding.self, from: Data(legacy.utf8))
+        #expect(b.mayRequest(sourceID: id))
+        b.setConfig("r1", for: id)
+        b.setCredential("r1", for: id)
+        let decoded = try JSONDecoder().decode(CredentialBinding.self, from: JSONEncoder().encode(b))
+        #expect(decoded == b && decoded.mayRequest(sourceID: id))
+        var next = decoded
+        next.setConfig("r1", for: id)
+        #expect(next.configGeneration[id]! > b.configGeneration[id]!)
+    }
+}
