@@ -1,17 +1,18 @@
 import Playback
 import SwiftUI
 
-/// An inline capsule for the AirPlay states: sound is on a receiver while the picture is still here, or the
-/// picture itself is on the receiver (the local surface is blank then). Shown whatever the chrome is doing, and
-/// announced once to VoiceOver. "Show on AirPlay" asks the engine to move the picture (it reloads internally).
+/// An inline capsule for the stays-local AirPlay states: sound is on a receiver while the picture is still here,
+/// with "Show on AirPlay" while the picture can move. Shown whatever the chrome is doing, and announced once to
+/// VoiceOver. The on-receiver message (the receiver shows the video) lives centered in the status overlay instead.
+/// "Show on AirPlay" asks the engine to move the picture (it reloads internally).
 struct PlayerAirPlayNotice: View {
     let controller: PlaybackController
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        if let notice = AirPlayNoticePresentation.make(
-            controller.airPlay, movePending: controller.isReceiverMovePending,
-            externalVideoActive: controller.isExternalVideoActive)
+        if let notice = PlayerAirPlayPlacement.inlineNotice(
+            airPlay: controller.airPlay, movePending: controller.isReceiverMovePending,
+            isExternalVideoActive: controller.isExternalVideoActive)
         {
             // Beside each other normally; stacked at accessibility sizes, where a side-by-side button breaks words.
             let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))

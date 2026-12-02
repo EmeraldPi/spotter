@@ -54,17 +54,28 @@ import Playback
         single?.showVideoOnReceiver()
         await settle()
         #expect(single?.airPlay == PlaybackAirPlayState.none)
-        #expect(AirPlayNoticePresentation.make(single?.airPlay ?? .none) == nil)
-        // A replacement load (retry) must not stall on "Moving…": the staged consent applies to the new engine.
+        // The receiver shows the video: the centered overlay owns the on-receiver message, not the inline notice.
+        #expect(single?.isExternalVideoActive == true)
+        #expect(
+            PlayerAirPlayPlacement.overlayNotice(isExternalVideoActive: single?.isExternalVideoActive ?? false)?.message
+                == "This video is playing on AirPlay.")
+        #expect(
+            PlayerAirPlayPlacement.inlineNotice(
+                airPlay: single?.airPlay ?? .none, movePending: single?.isReceiverMovePending ?? true,
+                isExternalVideoActive: single?.isExternalVideoActive ?? true) == nil)
+        // A replacement load (retry) must not stall on "Moving…": the staged consent applies to the new engine,
+        // and the receiver still shows the video.
         single?.retry()
         await settle(200)
         #expect(single?.airPlay == PlaybackAirPlayState.none)
+        #expect(single?.isExternalVideoActive == true)
         #expect(single?.isReceiverMovePending == false)
-        // The shared default (TV) keeps `.standard`: the tap never reaches the engine.
+        // The shared default (TV) keeps `.standard`: the tap never reaches the engine, and nothing is external.
         let tv = PlaybackCoordinator.preview(scenario: .airplayMovable)
         await tv.play(PlaybackPreviewData.request(.single))
         await settle()
         tv.singlePlayer?.showVideoOnReceiver()
         #expect(tv.singlePlayer?.airPlay.pictureCanMoveToReceiver == true)
+        #expect(tv.singlePlayer?.isExternalVideoActive == false)
     }
 }

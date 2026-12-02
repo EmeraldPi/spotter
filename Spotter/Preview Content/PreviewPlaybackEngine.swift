@@ -41,8 +41,14 @@ final class PreviewPlaybackEngine: PlaybackEngineDriving {
             onEvent?(attemptID, .airPlay(PlaybackAirPlayState(pictureStaysLocal: true, pictureCanMoveToReceiver: false)))
         case .airPlayMovable:
             onEvent?(attemptID, .status(autoplay ? .playing : .paused))
-            onEvent?(attemptID, .airPlay(receiverShowsVideo
-                ? .none : PlaybackAirPlayState(pictureStaysLocal: true, pictureCanMoveToReceiver: true)))
+            if receiverShowsVideo {
+                // The staged choice survived the reload: the receiver still shows the video, so the centered
+                // on-receiver message stays up.
+                onEvent?(attemptID, .airPlay(.none))
+                onEvent?(attemptID, .externalVideo(true))
+            } else {
+                onEvent?(attemptID, .airPlay(PlaybackAirPlayState(pictureStaysLocal: true, pictureCanMoveToReceiver: true)))
+            }
         case .reconnects: throw PlaybackProblem.unavailable
         case .fails(let problem): throw problem
         }
@@ -53,6 +59,7 @@ final class PreviewPlaybackEngine: PlaybackEngineDriving {
         receiverShowsVideo = shows
         guard shows, let attemptID else { return }
         onEvent?(attemptID, .airPlay(.none))
+        onEvent?(attemptID, .externalVideo(true))
     }
 
     func selectSubtitleTrack(id: Int?) {

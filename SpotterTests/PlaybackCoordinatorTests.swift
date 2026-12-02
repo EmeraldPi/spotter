@@ -224,6 +224,49 @@ import Testing
         #expect(env.hub.liveCount == 1)
     }
 
+    @Test func backgroundedExternalVideoSingleKeepsItsEngine() async throws {
+        let env = PlaybackEnv(singlePolicy: .pictureInPicture)
+        env.ready()
+        await env.coordinator.play(F.request("s1"))
+        await settle()
+        env.coordinator.start()
+        let engine = try #require(env.hub.engines.last)
+        engine.emit(.externalVideo(true))
+        await settle()
+        env.context(.games, .background)
+        await settle()
+        #expect(env.hub.liveCount == 1)
+        #expect(engine.stopCount == 0)
+    }
+
+    @Test func backgroundedLocalSingleStillSuspends() async throws {
+        let env = PlaybackEnv(singlePolicy: .pictureInPicture)
+        env.ready()
+        await env.coordinator.play(F.request("s1"))
+        await settle()
+        env.coordinator.start()
+        env.context(.games, .background)
+        await settle()
+        #expect(env.hub.liveCount == 0)
+    }
+
+    @Test func externalVideoLostWhileBackgroundedSuspends() async throws {
+        let env = PlaybackEnv(singlePolicy: .pictureInPicture)
+        env.ready()
+        await env.coordinator.play(F.request("s1"))
+        await settle()
+        env.coordinator.start()
+        let engine = try #require(env.hub.engines.last)
+        engine.emit(.externalVideo(true))
+        await settle()
+        env.context(.games, .background)
+        await settle()
+        #expect(env.hub.liveCount == 1)
+        engine.emit(.externalVideo(false))
+        await settle()
+        #expect(env.hub.liveCount == 0)
+    }
+
     @Test func otherTabStopsDriversKeepsAssignmentsAndRestoreRespectsPause() async {
         let env = PlaybackEnv()
         env.ready()
