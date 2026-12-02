@@ -1,14 +1,14 @@
-# iCloud sync — verification record (Tasks 0–10)
+# iCloud sync — verification record (Tasks 0–12 + final-review fix wave)
 
-Status: implementation complete through Task 10 on branch `icloud-sync` (not merged); Tasks 11–12 (Settings UI) and the final-review fix wave pending. **Verification pending owner checks.** Gate run on base `726516b` + the Task 10 working tree (committed as `chore(sync): iCloud KVS and CloudKit entitlements, privacy policy, gate checks`).
+Status: implementation complete on branch `icloud-sync` (not merged). **Verification pending owner checks + owner device checklist below.** Final gate run on final code SHA `3bded7c` (fix wave) unless noted; docs-only commits after it change no product code.
 
 ## Gate results (automated)
 
 | Gate | Result |
 |---|---|
-| `swift test --package-path SpotterKit` | exit 0; 11 runs, **1260** tests (95+28+14+49+27+11+323+83+158+105+367) |
-| `scripts/test.sh` | hosted **671 tests / 88 suites** passed (`TEST SUCCEEDED`); exit **148** = tests passed, mirroring to the owner iPhone failed ("Invalid device", documented environment limit) |
-| `SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test-tv.sh` | exit **0**; tv-unit 71 functions / 92 executions; tv-ui 78 / 78; spike, loopback, assistive NOT RUN (gated) |
+| `swift test --package-path SpotterKit` | exit 0; 11 runs, **1272** tests (95+28+14+49+27+11+323+83+158+105+379) |
+| `scripts/test.sh` | hosted **681 tests / 90 suites** passed (`TEST SUCCEEDED`); exit **148** = tests passed, mirroring to the owner iPhone failed ("Invalid device", documented environment limit) |
+| `SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test-tv.sh` | exit **0**; tv-unit 77 functions / 98 executions; tv-ui 85 / 85; spike, loopback, assistive NOT RUN (gated) |
 | `scripts/release-check.sh "$(mktemp -d)"` | exit 0; **17 PASS** (9 iOS + 6 tv + `entitlements-files` + `entitlements-build-settings`) |
 | `scripts/rules-check.sh` | exit 0; **22 PASS + 1 INFO** (+ `kvs-single-adapter`, `ck-single-adapter`, `keychain-sync-scope`, `no-userdefaults`) |
 
@@ -25,7 +25,7 @@ Deviation: `keychain-sync-scope` also allowlists `SecurityKeychainBackend.swift`
 | Effective entitlements on a signed build, matching profiles | — | Owner check 7 (Xcode Cloud archive) | Simulator builds carry entitlements as simulated only |
 | `PrivacyInfo.xcprivacy` unchanged; no `UserDefaults` | manifest tests, `no-userdefaults`, grep of `@AppStorage`/`@SceneStorage` empty | — | — |
 | KVS / CloudKit / Keychain-sync confined to their adapters | `kvs-single-adapter`, `ck-single-adapter`, `keychain-sync-scope` | — | — |
-| No demo flag leaks into Release | `demo-strings`, `tv-demo-strings` (`-SpotterSyncDemo` in pattern; the flag itself arrives with Tasks 11–12) | — | — |
+| No demo flag leaks into Release | `demo-strings`, `tv-demo-strings` (`-SpotterSyncDemo` in pattern AND implemented by Tasks 11–12; Release build verified clean) | — | — |
 | `PRIVACY.md` D2 text (what syncs incl. credentials in the user's own iCloud, ADP caveat, off per device, local vs already-synced copies), Effective 2026-12-02 | review of text | Owner accepts text + App Store privacy disclosure | — |
 | Merge, clock, engine, secrets, store hooks, coordinator behavior | package + hosted suites above | Items 1–6 below | Real KVS latency/throttling, real quota, real account switch, clock skew (D6/R1), blind-blind silent convergence (pinned as deterministic LWW), legitimate cross-account tombstone propagation (accepted LWW), keyless-initial-sync posting behavior on a real device |
 
