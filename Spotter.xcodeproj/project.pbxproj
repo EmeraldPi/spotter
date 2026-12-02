@@ -207,6 +207,7 @@
 				"Stores/SyncCoordinator+Live.swift",
 				"Stores/SyncCoordinator+Secrets.swift",
 				Stores/SyncCoordinator.swift,
+				Stores/SyncRebase.swift,
 				Stores/SyncSecretStateFile.swift,
 				Stores/SyncSerialGate.swift,
 				Stores/SyncStampIssuer.swift,

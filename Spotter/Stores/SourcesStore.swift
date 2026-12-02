@@ -532,12 +532,24 @@ final class SourcesStore {
     /// visible in the wire projection). Only `xtreamServer` and `xtreamUsername` of an existing Xtream source change;
     /// nothing else is touched, no refresh is started (the caller forces one once the credentials are bound), and
     /// `onLocalChange` never fires (the synced stamps do not move). Runs as an edit so it never interleaves with a
-    /// user commit or a synced apply. `false` = refused (read-only, not loaded, unknown source) or the save failed
-    /// (rolled back); `true` also when nothing differed.
-    func applyConnection(of updated: Source) async -> Bool {
+    /// user commit or a synced apply. `false` = refused (read-only, not loaded, unknown source, failed binding
+    /// check) or the save failed (rolled back); `true` also when nothing differed.
+    ///
+    /// TRUST BOUNDARY: this method replaces a source's endpoint, so it must never run on a caller's say-so alone.
+    /// `binding` is evaluated INSIDE the edit, after any user commit or synced apply ahead of it finished and
+    /// immediately before the write; it must re-verify that the record being adopted still belongs to the source's
+    /// CURRENT synced connection (the coordinator compares the record's pair with the current KVS projection pair).
+    /// A `false` answer writes nothing and returns `false`. The default accepts everything and exists only for
+    /// stores with no sync wiring (tests); the coordinator always passes a real check.
+    func applyConnection(of updated: Source, verifying binding: @MainActor () async -> Bool = { true }) async -> Bool {
         guard !isReadOnly, hasLoaded else { return false }
         await beginEdit()
-        let result = await performConnectionApply(updated)
+        let result: Bool
+        if await binding() {
+            result = await performConnectionApply(updated)
+        } else {
+            result = false
+        }
         await endEdit()
         return result
     }

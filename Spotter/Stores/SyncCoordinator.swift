@@ -85,6 +85,13 @@ final class SyncCoordinator: SourceCredentialGating {
     @ObservationIgnored var pendingDeleted: Set<SourceID> = []
     @ObservationIgnored var lastProvidedDeleted: Set<SourceID> = []
     @ObservationIgnored var pendingApply: PendingApply?
+    /// Bumped by every local edit (`onLocalChange`); compared with `providedGeneration` before an outcome is applied.
+    @ObservationIgnored var localGeneration = 0
+    /// `localGeneration` at the moment the engine read the local snapshot, and that snapshot.
+    @ObservationIgnored var providedGeneration = 0
+    @ObservationIgnored var passBase: SyncSnapshot?
+    /// Test seam: runs right after the engine read the snapshot (an edit made here lands "mid-pass").
+    @ObservationIgnored var afterSnapshotForTesting: (@MainActor () -> Void)?
     /// Remote changes that arrived while a synced list had not landed; replayed once it does.
     @ObservationIgnored var deferredChanges: [KeyValueSyncChange] = []
     @ObservationIgnored var debounceTask: Task<Void, Never>?
@@ -214,6 +221,11 @@ final class SyncCoordinator: SourceCredentialGating {
     }
 
     /// Turns sync on or off. A flag that cannot be written changes nothing.
+    ///
+    /// NOTE for the Task 10/11/12 UI: the `guard` below silently ignores a request that equals the current state,
+    /// and a failed flag write silently reverts (`isEnabled` stays as it was). A toggle must therefore bind to
+    /// `isEnabled` (and read it back), not to its own optimistic state, and must not show "turned on" from the call
+    /// returning.
     func setEnabled(_ enabled: Bool) async {
         guard !isInert, started, enabled != isEnabled else { return }
         await gate.run {
@@ -269,7 +281,9 @@ final class SyncCoordinator: SourceCredentialGating {
         listenTasks = []
     }
 
-    /// Test seam: resolves once the background credential refreshes started so far have finished.
+    /// Test seam: resolves once the background credential refreshes and uploads started so far have finished.
+    /// `refreshTasks` is bookkeeping for those fire-and-forget tasks only: it is NOT a sync-complete signal, and
+    /// Task 10's UI must keep it (and `waitForRefreshes()`) out of any user-facing "synced" or "up to date" state.
     func waitForRefreshes() async {
         while let task = refreshTasks.first {
             refreshTasks.removeFirst()
@@ -307,6 +321,7 @@ final class SyncCoordinator: SourceCredentialGating {
 
     /// Debounced: the latest edit restarts the 1 s timer, so a burst becomes one pass.
     func scheduleLocalFlush() {
+        localGeneration += 1
         dirty = true
         debounceTask?.cancel()
         let wait = debounce
@@ -338,15 +353,22 @@ final class SyncCoordinator: SourceCredentialGating {
     /// `remoteChanged` would silently baseline an unreported edit away), so EVERY engine call in this class is
     /// preceded by this one.
     func publishLocalLocked(rebind: Bool) async {
-        guard await prepareEngineCall() else {
-            dirty = true
-            return
+        var attempts = 0
+        var again = true
+        while again, attempts < 3 {
+            attempts += 1
+            again = false
+            guard await prepareEngineCall() else {
+                dirty = true
+                return
+            }
+            dirty = false
+            let outcome = await engine.localChanged(snapshotProvider)
+            if outcome != nil { pendingDeleted.subtract(lastProvidedDeleted) }
+            // A rebased outcome means the user edited mid-pass: report that edit with a fresh pass.
+            again = await apply(outcome, rebind: rebind)
+            if outcome == nil { dirty = true }
         }
-        dirty = false
-        let outcome = await engine.localChanged(snapshotProvider)
-        if outcome != nil { pendingDeleted.subtract(lastProvidedDeleted) }
-        await apply(outcome, rebind: rebind)
-        if outcome == nil { dirty = true }
         await replayDeferredLocked()
     }
 
@@ -373,13 +395,17 @@ final class SyncCoordinator: SourceCredentialGating {
             deferredChanges.append(change)
             return
         }
-        await apply(await engine.remoteChanged(change, local: snapshotProvider), rebind: true)
+        if await apply(await engine.remoteChanged(change, local: snapshotProvider), rebind: true) {
+            await publishLocalLocked(rebind: true)
+        }
     }
 
     func refreshLocked() async {
         await publishLocalLocked(rebind: true)
         guard isDeliveredOrNone else { return }
-        await apply(await engine.refresh(local: snapshotProvider), rebind: true)
+        if await apply(await engine.refresh(local: snapshotProvider), rebind: true) {
+            await publishLocalLocked(rebind: true)
+        }
     }
 
     // MARK: Snapshots
@@ -387,9 +413,13 @@ final class SyncCoordinator: SourceCredentialGating {
     var snapshotProvider: SyncSnapshotProvider {
         { [self] in
             lastProvidedDeleted = pendingDeleted
-            return SyncSnapshot(
+            let snapshot = SyncSnapshot(
                 preferences: preferences.preferences, sources: effectiveSources(), deletedSources: pendingDeleted,
                 overrides: matches.overrides)
+            passBase = snapshot
+            providedGeneration = localGeneration
+            afterSnapshotForTesting?()
+            return snapshot
         }
     }
 
@@ -417,16 +447,41 @@ final class SyncCoordinator: SourceCredentialGating {
     // MARK: Applying outcomes
 
     /// Applies one engine outcome: `nil` and stale outcomes are retried on the next trigger, never applied.
-    func apply(_ outcome: SyncEngineOutcome?, rebind: Bool) async {
+    ///
+    /// A local edit that landed AFTER the engine read its snapshot (`localGeneration` moved) is never overwritten
+    /// by preferences or overrides: those domains are replaced wholesale, so such an outcome is REBASED onto the
+    /// live store instead (`SyncRebase`: remote changes kept, the edit kept), the edit stays dirty and a fresh
+    /// pass records it. Returns `true` when a rebase happened (the caller runs that fresh pass). The sources
+    /// domain needs no rebase: `applySynced` only applies fields that really differ and queues behind commits.
+    @discardableResult
+    func apply(_ outcome: SyncEngineOutcome?, rebind: Bool) async -> Bool {
         refreshPublished()
         guard let outcome, outcome.generation == engine.generation else {
             needsRetry = true
-            return
+            return false
         }
         needsRetry = false
+        let raced = localGeneration != providedGeneration
+        let base = passBase
         await reconcilePairs(rebind: rebind)
-        if let applied = outcome.preferences { preferences.applySynced(applied) }
-        if let applied = outcome.overrides { matches.applySynced(applied) }
+        var rebased = false
+        if let applied = outcome.preferences {
+            if raced, let base, preferences.preferences != base.preferences {
+                preferences.applySynced(SyncRebase.preferences(base: base.preferences, theirs: applied, mine: preferences.preferences))
+                rebased = true
+            } else {
+                preferences.applySynced(applied)
+            }
+        }
+        if let applied = outcome.overrides {
+            if raced, let base, matches.overrides != base.overrides {
+                matches.applySynced(SyncRebase.overrides(base: base.overrides, theirs: applied, mine: matches.overrides))
+                rebased = true
+            } else {
+                matches.applySynced(applied)
+            }
+        }
+        if raced { dirty = true }
         if let list = outcome.sources {
             let effects = Self.applyEffects(outcome.sourceEffects)
             let combined = pendingApply.map { $0.effects.union(effects) } ?? effects
@@ -436,6 +491,7 @@ final class SyncCoordinator: SourceCredentialGating {
         refreshPublished()
         await persistSecretState()
         await refreshAwaiting()
+        return rebased
     }
 
     /// Hands the pending synced list to the store; re-delivered on every trigger until it lands.

@@ -28,7 +28,10 @@ extension SyncCoordinator {
         } else if let existing = await service.state.configPairs[source.id], existing.isLocalPlaceholder {
             pair = existing
         }
-        await service.setConfig(pair, for: source.id, localEdit: true)
+        // Stamp-VISIBLE edit: the binding follows the KVS stamps (no generation bump). Only an edit the stamps
+        // cannot show (path-only server, email username, ...) fences a new generation. Uploads do not depend on
+        // this flag: every connection-affecting edit publishes in `commitValidated`.
+        await service.setConfig(pair, for: source.id, localEdit: stampInvisible)
         await persistSecretState()
     }
 

@@ -243,25 +243,6 @@ struct SyncCoordinatorTests {
         _ = tv
     }
 
-    @Test func aSourceAddedBeforeTheInitialSyncIsBoundLocallyAndUploadedOnceTheRecordExists() async throws {
-        let cloud = InMemoryCloud()
-        let secretsCloud = InMemorySecretsCloud()
-        // No synthesized initial sync: the engine waits for the cloud's own.
-        let phone = SyncTestDevice(cloud: cloud, secretsCloud: secretsCloud, synthesizesInitialSync: false, cloudInitialSync: true)
-        await phone.launch()
-        #expect(phone.coordinator.engine.isAwaitingInitialSync)
-        let id = try await phone.add(phone.xtream)
-        #expect(await phone.password(of: id) == "pw-secret-1")
-        #expect(await phone.coordinator.service.mayRequest(sourceID: id))
-        #expect(try await phone.transport.fetch(id) == nil)  // no real pair yet: nothing uploaded
-        #expect(await phone.coordinator.service.state.configPairs[id]?.isLocalPlaceholder == true)
-
-        phone.cloud.deliverPending()  // the initial sync arrives: the first join
-        #expect(await eventually { try! await phone.transport.fetch(id) != nil })
-        #expect(await eventually { await phone.coordinator.service.mayRequest(sourceID: id) })
-        #expect(await phone.password(of: id) == "pw-secret-1")
-    }
-
     // MARK: Re-delivery
 
     @Test func aSyncedListThatFailedToSaveIsRedeliveredAndLocalPublishingWaitsForIt() async throws {

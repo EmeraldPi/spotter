@@ -108,12 +108,21 @@ extension SyncCoordinator {
     }
 
     /// The connection part of a record: the full server and username of a NEWER record (`adopt`), or only what an
-    /// older one fills in (`fillMissing`). Declines when the source is not in the store yet (retried later).
-    func applyConnection(_ id: SourceID, payload: SecretPayload, mode: SecretSyncService.ConnectionApplyMode) async -> Bool {
+    /// older one fills in (`fillMissing`). Declines when the source is not in the store yet (retried later) or when
+    /// the record's pair (`expecting`, default: the pair the record carried when it was decided) no longer equals
+    /// the CURRENT KVS projection pair of the source: the store re-checks that inside its own edit.
+    func applyConnection(
+        _ id: SourceID, payload: SecretPayload, mode: SecretSyncService.ConnectionApplyMode, expecting pair: ConfigStamps? = nil
+    ) async -> Bool {
         guard let local = sources.sources.first(where: { $0.id == id }),
               let record = await currentDocument()?.records[id] else { return false }
+        let expected = pair ?? ConfigStamps(record)
         let updated = mode == .adopt ? payload.adopting(local, kvs: record) : payload.filling(local)
-        return await sources.applyConnection(of: updated)
+        return await sources.applyConnection(of: updated, verifying: { [self] in
+            guard let document = await currentDocument(), let current = document.records[id],
+                  Self.isLive(current, in: document) else { return false }
+            return ConfigStamps(current) == expected
+        })
     }
 
     func flushSecrets() async {
