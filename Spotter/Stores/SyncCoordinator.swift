@@ -92,6 +92,11 @@ final class SyncCoordinator: SourceCredentialGating {
     @ObservationIgnored var passBase: SyncSnapshot?
     /// Test seam: runs right after the engine read the snapshot (an edit made here lands "mid-pass").
     @ObservationIgnored var afterSnapshotForTesting: (@MainActor () -> Void)?
+    /// TEST-ONLY seams (nil in production, so awaiting them never suspends): `beforeApplyForTesting` runs when an
+    /// outcome is about to be applied (an edit made here lands "mid-pass", after the engine read its snapshot);
+    /// `beforeWriteForTesting` runs between computing what to write and writing it (the apply's own await window).
+    @ObservationIgnored var beforeApplyForTesting: (@MainActor (SyncEngineOutcome) async -> Void)?
+    @ObservationIgnored var beforeWriteForTesting: (@MainActor () async -> Void)?
     /// Remote changes that arrived while a synced list had not landed; replayed once it does.
     @ObservationIgnored var deferredChanges: [KeyValueSyncChange] = []
     @ObservationIgnored var debounceTask: Task<Void, Never>?
@@ -110,6 +115,8 @@ final class SyncCoordinator: SourceCredentialGating {
         /// `applySynced` accepted the job (applied, or queued behind a user commit). `false` = refused or its save
         /// failed: local snapshots stay unpublished until a re-delivery succeeds.
         var delivered: Bool
+        /// What the engine saw when it computed `sources` (minus not-yet-landed adds): the base of every rebase.
+        var base: [Source] = []
         /// Added sources seen present locally at least once: a later absence is a user deletion, not a gap.
         var seen: Set<SourceID> = []
     }
@@ -448,11 +455,17 @@ final class SyncCoordinator: SourceCredentialGating {
 
     /// Applies one engine outcome: `nil` and stale outcomes are retried on the next trigger, never applied.
     ///
-    /// A local edit that landed AFTER the engine read its snapshot (`localGeneration` moved) is never overwritten
-    /// by preferences or overrides: those domains are replaced wholesale, so such an outcome is REBASED onto the
-    /// live store instead (`SyncRebase`: remote changes kept, the edit kept), the edit stays dirty and a fresh
-    /// pass records it. Returns `true` when a rebase happened (the caller runs that fresh pass). The sources
-    /// domain needs no rebase: `applySynced` only applies fields that really differ and queues behind commits.
+    /// A local edit that landed AFTER the engine read its snapshot (`localGeneration` moved) is never overwritten:
+    /// preferences, overrides and the source list are REBASED onto the live stores (`SyncRebase`: remote changes
+    /// kept, the user's edit kept and winning on conflict), the edit stays dirty and a fresh pass records it (the
+    /// engine's baseline stays the remote value, so the pass diffs exactly the edit). Returns `true` when a rebase
+    /// changed what was applied (the caller runs that fresh pass).
+    ///
+    /// Preferences and overrides are written together, synchronously, right after the plan is computed; the plan
+    /// is recomputed (up to 3 times) if an edit lands in the await window between them (the test-only
+    /// `beforeWriteForTesting` seam is that window), and the last attempt computes and writes with no await at all.
+    /// The source list is rebased again on every delivery (`deliverPending`), so an edit that lands while the
+    /// store holds the job back is preserved too.
     @discardableResult
     func apply(_ outcome: SyncEngineOutcome?, rebind: Bool) async -> Bool {
         refreshPublished()
@@ -461,31 +474,59 @@ final class SyncCoordinator: SourceCredentialGating {
             return false
         }
         needsRetry = false
-        let raced = localGeneration != providedGeneration
-        let base = passBase
+        await beforeApplyForTesting?(outcome)
         await reconcilePairs(rebind: rebind)
         var rebased = false
-        if let applied = outcome.preferences {
-            if raced, let base, preferences.preferences != base.preferences {
-                preferences.applySynced(SyncRebase.preferences(base: base.preferences, theirs: applied, mine: preferences.preferences))
-                rebased = true
-            } else {
-                preferences.applySynced(applied)
+        var attempts = 0
+        while true {
+            let stamp = localGeneration
+            let raced = localGeneration != providedGeneration
+            let base = passBase
+            var preferencesPlan: Preferences?
+            var overridesPlan: MatchOverrides?
+            var edited = false
+            if let applied = outcome.preferences {
+                if raced, let base, preferences.preferences != base.preferences {
+                    preferencesPlan = SyncRebase.preferences(base: base.preferences, theirs: applied, mine: preferences.preferences)
+                    edited = true
+                } else {
+                    preferencesPlan = applied
+                }
             }
-        }
-        if let applied = outcome.overrides {
-            if raced, let base, matches.overrides != base.overrides {
-                matches.applySynced(SyncRebase.overrides(base: base.overrides, theirs: applied, mine: matches.overrides))
-                rebased = true
-            } else {
-                matches.applySynced(applied)
+            if let applied = outcome.overrides {
+                if raced, let base, matches.overrides != base.overrides {
+                    overridesPlan = SyncRebase.overrides(base: base.overrides, theirs: applied, mine: matches.overrides)
+                    edited = true
+                } else {
+                    overridesPlan = applied
+                }
             }
+            if attempts < 3 {
+                await beforeWriteForTesting?()
+                if localGeneration != stamp {
+                    attempts += 1
+                    continue  // an edit landed in the await window: abort this write and plan again
+                }
+            }
+            if let plan = preferencesPlan { preferences.applySynced(plan) }
+            if let plan = overridesPlan { matches.applySynced(plan) }
+            rebased = edited
+            break
         }
-        if raced { dirty = true }
+        if localGeneration != providedGeneration { dirty = true }
         if let list = outcome.sources {
             let effects = Self.applyEffects(outcome.sourceEffects)
-            let combined = pendingApply.map { $0.effects.union(effects) } ?? effects
-            pendingApply = PendingApply(sources: list, effects: combined, delivered: false, seen: pendingApply?.seen ?? [])
+            let previous = pendingApply
+            let combined = previous.map { $0.effects.union(effects) } ?? effects
+            let present = Set(sources.sources.map(\.id))
+            // The engine's view, minus sources it only believes were added (not landed yet: not user removals).
+            let base = (passBase?.sources ?? []).filter { present.contains($0.id) || !(previous?.effects.added.contains($0.id) ?? false) }
+            if localGeneration != providedGeneration,
+               SyncRebase.sources(base: base, theirs: list, mine: sources.sources) != list {
+                rebased = true
+            }
+            pendingApply = PendingApply(
+                sources: list, effects: combined, delivered: false, base: base, seen: previous?.seen ?? [])
             await deliverPending()
         }
         refreshPublished()
@@ -503,7 +544,9 @@ final class SyncCoordinator: SourceCredentialGating {
             pendingApply = nil
             return
         }
-        pending.delivered = await sources.applySynced(pending.sources, effects: pending.effects)
+        // Rebased on every delivery: an edit made since the engine computed the list is never written over.
+        let list = SyncRebase.sources(base: pending.base, theirs: pending.sources, mine: sources.sources)
+        pending.delivered = await sources.applySynced(list, effects: pending.effects)
         pendingApply = pending
     }
 

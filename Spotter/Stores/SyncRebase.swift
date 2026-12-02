@@ -54,4 +54,40 @@ enum SyncRebase {
         }
         return MatchOverrides(pins: pins, exclusions: exclusions)
     }
+
+    /// The synced source list rebased onto the live store. `theirs` is the outcome's full list, `base` what the
+    /// engine saw (without sources the engine only believes were added and the store has not applied yet), `mine`
+    /// the store now. A source the user REMOVED since `base` is dropped (never re-added); a field the user changed
+    /// since `base` keeps the user's value, even when the remote changed it too (same-source conflict: the edit
+    /// wins, the engine's baseline stays the remote value, so the next pass diffs and records exactly the edit);
+    /// a user move keeps the user's order. Remote adds, renames and flips of fields the user did not touch pass
+    /// through. Sources the user added locally are not in `theirs` and are never touched by the store's apply.
+    static func sources(base: [Source], theirs: [Source], mine: [Source]) -> [Source] {
+        let baseByID = Dictionary(base.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let mineByID = Dictionary(mine.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var result: [Source] = []
+        for var source in theirs {
+            guard let before = baseByID[source.id] else {
+                result.append(source)  // a remote add
+                continue
+            }
+            guard let now = mineByID[source.id] else { continue }  // the user removed it
+            if now.name != before.name { source.name = now.name }
+            if now.kind != before.kind { source.kind = now.kind }
+            if now.xtreamServer != before.xtreamServer { source.xtreamServer = now.xtreamServer }
+            if now.xtreamUsername != before.xtreamUsername { source.xtreamUsername = now.xtreamUsername }
+            if now.hasGuideOverride != before.hasGuideOverride { source.hasGuideOverride = now.hasGuideOverride }
+            if now.isEnabled != before.isEnabled { source.isEnabled = now.isEnabled }
+            result.append(source)
+        }
+        let baseIDs = Set(base.map(\.id)), mineIDs = Set(mine.map(\.id))
+        let kept = base.map(\.id).filter(mineIDs.contains)
+        if kept != mine.map(\.id).filter(baseIDs.contains) {  // the user moved sources
+            let order = mine.map(\.id)
+            let userOrdered = result.filter { order.contains($0.id) }
+                .sorted { order.firstIndex(of: $0.id)! < order.firstIndex(of: $1.id)! }
+            result = userOrdered + result.filter { !order.contains($0.id) }
+        }
+        return result
+    }
 }

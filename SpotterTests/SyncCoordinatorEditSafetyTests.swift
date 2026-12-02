@@ -193,4 +193,80 @@ struct SyncCoordinatorEditSafetyTests {
         #expect(await phone.coordinator.service.mayRequest(sourceID: id))
         #expect(await phone.coordinator.service.state.configPairs[id]?.isLocalPlaceholder == false)
     }
+
+    // MARK: Sources: add, remove and rename landing mid-pass
+
+    @Test func aSourceAddRemoveAndRenameLandingMidPassAreKeptWhileTheRemoteChangesApply() async throws {
+        let (phone, tv) = await pair()
+        func draft(_ name: String, _ token: String) -> SourceDraft {
+            SourceDraft(name: name, kind: .m3u, m3uURL: "http://example.com/\(token).m3u?token=\(token)")
+        }
+        let a = try await phone.add(draft("A", "a"))
+        let b = try await phone.add(draft("B", "b"))
+        let e = try await phone.add(draft("E", "e"))
+        await phone.flush()
+        await phone.deliver([phone, tv])
+        #expect(await eventually { Set(tv.sources.sources.map(\.id)) == [a, b, e] })
+
+        // Remote changes: a new source C, A renamed, and E renamed (the same source the TV user edits).
+        let c = try await phone.add(draft("C", "c"))
+        for (id, name) in [(a, "PhoneA"), (e, "PhoneE")] {
+            var edit = try #require(await phone.sources.draft(for: id))
+            edit.name = name
+            try await phone.sources.update(id, with: edit)
+        }
+        await phone.flush()
+
+        // The TV user edits AFTER the engine read its snapshot and BEFORE the outcome is applied.
+        var fired = false
+        var finished = false
+        var addedLocally: SourceID?
+        tv.coordinator.beforeApplyForTesting = { outcome in
+            guard !fired, outcome.sources != nil else { return }
+            fired = true
+            let gate = tv.sources.credentialGate
+            tv.sources.credentialGate = nil  // a gated add would wait for this very pass
+            addedLocally = try? await tv.sources.add(draft("D", "d"))
+            tv.sources.credentialGate = gate
+            if var edit = await tv.sources.draft(for: e) {
+                edit.name = "TVE"
+                try? await tv.sources.update(e, with: edit)
+            }
+            await tv.sources.delete(b)
+            finished = true
+        }
+        await phone.deliver([phone, tv])
+        #expect(await eventually { finished })
+        let d = try #require(addedLocally)
+        func names(_ device: SyncTestDevice) -> [String: String] {
+            Dictionary(device.sources.sources.map { ($0.id.rawValue.uuidString, $0.name) }, uniquingKeysWith: { first, _ in first })
+        }
+        let expected = [a: "PhoneA", c: "C", d: "D", e: "TVE"].reduce(into: [String: String]()) { $0[$1.key.rawValue.uuidString] = $1.value }
+        #expect(await eventually { names(tv) == expected })  // remote add/rename applied; local add, rename, remove kept
+
+        await tv.flush()
+        await tv.deliver([phone, tv])
+        await phone.deliver([phone, tv])
+        #expect(await eventually { names(phone) == expected })  // and the edits reached the other device
+    }
+
+    // MARK: The apply's own await window
+
+    @Test func anEditInjectedBetweenComputeAndWriteIsNotOverwritten() async throws {
+        let (phone, tv) = await pair()
+        phone.toggleFavorite("REMOTE")
+        await phone.flush()
+        var fired = false
+        tv.coordinator.beforeWriteForTesting = {
+            guard !fired else { return }
+            fired = true
+            tv.toggleFavorite("WINDOW")  // lands after the plan was computed, before anything is written
+        }
+        await phone.deliver([phone, tv])
+        #expect(await eventually { tv.favorites == ["REMOTE", "WINDOW"] })
+        #expect(fired)
+        await tv.flush()
+        await tv.deliver([phone, tv])
+        #expect(await eventually { phone.favorites == ["REMOTE", "WINDOW"] })
+    }
 }

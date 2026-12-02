@@ -143,7 +143,7 @@ struct SyncCoordinatorTests {
         let local = try #require(tv.sources.sources.first)
         #expect(local.xtreamUsername == "user")
         #expect(await tv.coordinator.service.mayRequest(sourceID: id))
-        #expect(tv.coordinator.awaitingCredentials.isEmpty)
+        #expect(await eventually { tv.coordinator.awaitingCredentials.isEmpty })  // recomputed once the record applied
         // Nothing secret travelled through the key-value store.
         for text in [phone.wireText, phone.syncFilesText, tv.syncFilesText] {
             #expect(!text.contains("pw-secret-1"))
