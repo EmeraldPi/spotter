@@ -268,7 +268,39 @@ public struct CredentialBinding: Sendable, Equatable // binding = KVS (server,us
 - [ ] **Step 3: Owner device checklist (non-gating, same Apple ID)** — (1) iPhone adds source → iPad AND TV show it playable with NO manual entry (CloudKit secrets arrival; TV writes its local Keychain); manual TV entry kept as fallback and must not duplicate the row; (2) offline rename both sides → one conflict row, resolution converges; (3) delete with sync ON removes everywhere incl. secrets; with sync OFF removes locally only; (4) sign-out works locally, sign-in resumes pull-only-then-edit (D4); (5) upgrade keeps every source playable (migration report); (6) TV purge/reinstall restores list + secrets + re-downloads; (7) Xcode Cloud TestFlight build signs with KVS + CloudKit entitlements (re-check on signed archive). (8) **Owner (before release): deploy the CloudKit schema Development → Production** in the CloudKit Dashboard — record type `SpotterSourceSecret`, encrypted `payload` field, and a queryable index on `sourceID` — then verify secret delivery (iPhone → TV) on a production-signed (TestFlight) build; the Development schema is NOT what TestFlight/App Store builds use.
 - [ ] **Step 4: Cleanup + commit** — delete all temp derived-data folders, scratchpads, throwaway worktrees (subagent cleanup rule). `docs: iCloud sync verification record and AGENTS update`. **Stop — no merge to `main` without owner order.**
 
+### Task 11: iOS Settings — sync toggle, status, conflict rows
+
+**Files:**
+- Create: `Spotter/Features/Settings/SyncSettingsSection.swift`, `Spotter/Features/Settings/SyncConflictRow.swift`, `Spotter/Features/Settings/SyncStatusPresentation.swift` (pure, shared with TV — no UIKit, no `#if os(`), `Spotter/App/SyncDemoArgument.swift` (DEBUG `-SpotterSyncDemo` parser), `Spotter/Preview Content/SyncPreviewData.swift` (DEBUG demo seeding).
+- Modify: `SettingsView.swift` (iCloud section between Refresh Intervals and About), `SpotterApp.swift` (environment).
+- Test: `SpotterTests/SyncStatusPresentationTests.swift`, `SpotterTests/SyncDemoArgumentTests.swift`.
+
+**Interfaces:**
+- Consumes: SyncCoordinator (isEnabled/setEnabled(_:)/availability/conflicts/resolve(_:useOther:)/dismiss(_:)).
+- Produces: `SyncStatusPresentation.footer(availability:) -> String` — "Syncing…", "Up to date · <relative time>" (FormatStyle), "iCloud isn't available. Changes are saved on this device and sync when iCloud is back.", "iCloud storage for Spotter is full. Sync is paused.", "A newer Spotter version synced data this version can't read. Update Spotter on this device.", "Off on this device."; conflict row copy: "‘<kept>’ was kept for <source>. Another device changed the <field> to ‘<other>’." + bordered "Use ‘<other>’" / "Keep" buttons mirrored as accessibility actions (server display = host only, never paths/queries). Toggle with accessibility value On/Off. No alerts anywhere. All copy marked owner-copy-review.
+
+**DEBUG demo:** `-SpotterSyncDemo <conflict|unavailable|quota|off>` (needs `-SpotterDemoContent`); seeds `SyncCoordinator.disabled` with an InMemoryCloud state. Parser returns nil without DEBUG and has no flag literals in Release (same pattern as `InitialPhase5Argument`).
+
+- [ ] **Step 1: Write failing tests** — presentation strings per availability; conflict text per SyncConflictField (host-only server); DEBUG parser cases incl. non-DEBUG nil; `#Preview`s inside `#if DEBUG`.
+- [ ] **Step 2–4: Fail → implement → pass.**
+- [ ] **Step 5: Captures + gates.** `scripts/agent-capture.sh` (agent sim ONLY, clean install per launch) for `conflict`, `unavailable`, `off` + AX5 for `conflict`; `scripts/ax-audit.py --bounds` clean at both sizes; store in `docs/screenshots/icloud-sync/`. Full gate: `scripts/test.sh`, `scripts/release-check.sh "$(mktemp -d)"` (Release build — no demo strings leak), `scripts/rules-check.sh` (22 PASS + 1 INFO).
+- [ ] **Step 6: Commit.** `feat(settings): iCloud sync toggle, status and conflict rows (iOS)`
+
+### Task 12: tvOS Settings — sync section and conflict rows
+
+**Files:**
+- Create: `SpotterTV/Features/Settings/TVSyncSection.swift`, `SpotterTV/Features/Settings/TVSyncConflictRow.swift`.
+- Modify: `SpotterTV` settings view + pbxproj exception set (`SyncStatusPresentation.swift`, `SyncDemoArgument.swift`, `SyncPreviewData.swift` are shared — no TV-specific forks of pure logic).
+- Test: `SpotterTVTests/TVSyncSectionTests.swift`, `SpotterTVUITests/TVSyncSettingsUITests.swift`.
+
+**Interfaces:** Same presentation/motor as Task 11 through the shared files. tvOS rules (Phase 7 findings — binding): the toggle is a focusable bordered button "Sync with iCloud" with value On/Off (click flips, focus never does — record `TVChoiceButtons` focus-jump finding as the anti-pattern); the footer is a focusable row (plain text rows are not focus stops); each conflict is a full-width `.focusSection()` with bordered "Use ‘…’" / "Keep" buttons (one focus stop each); do NOT use `LabeledContent` (it prefixes child accessibility labels); keep one view per button and switch label text, not view branches (avoids the focus-jump finding).
+
+- [ ] **Step 1: Write failing tests + hosted tests** (section reads coordinator state; toggle click flips On→Off with focus staying on the toggle).
+- [ ] **Step 2–4: Fail → implement → pass.**
+- [ ] **Step 5: UI tests + gates.** UI tests under `-SpotterDemoContent -SpotterSyncDemo conflict`: Down reaches toggle; click flips value, focus stays; both conflict buttons reachable; "Use ‘…’" removes the row, focus moves to the next control; add the section to the `TVAudit.check` set (expected-controls list + label sweep). tvOS captures: NO `--describe/--appearance/--content-size` (unsupported on tvOS sims — Task 3 gotcha); default-appearance captures via `scripts/agent-capture.sh --tv` for the section states where feasible, else UI-test attachments. Full gate: `SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test-tv.sh` (update expected unit/UI counts in the same commit; fails on zero/skipped), `scripts/release-check.sh "$(mktemp -d)"` (tv-* PASS), `scripts/rules-check.sh`.
+- [ ] **Step 6: Commit.** `feat(tv): iCloud sync section and conflict rows`
+
 ## Execution
 
-- Method: subagent-driven-development. Planner `claude-agent/opus` (done), plan reviewer `openai/gpt-6.2-astra` (done — REJECT as drafted, addressed above: D1–D6 + B1–B10 folded into Tasks 0–10). Coding subagents `claude-agent/sonnet`, implementation reviewers `openai/gpt-6.2-sol#max`, research `opencode-go/muse-spark-1.3-contributor` per AGENTS.md. Each task: coder → reviewer → next; whole-branch review at the end.
+- Method: subagent-driven-development. Planner `claude-agent/opus` (done), plan reviewer `openai/gpt-6.2-astra` (done — REJECT as drafted, addressed above: D1–D6 + B1–B10 folded into Tasks 0–10; Tasks 11–12 added 2026-12-02 to cover the D2/D5-required Settings UI omitted from the final plan). Coding subagents `claude-agent/sonnet`; implementation reviewers `openai/gpt-6.2-sol#max` (owner-ordered cost substitution: `opencode-go/muse-spark-1.3-contributor` for all reviews from Task 8 re-review onward until the owner says otherwise); research `opencode-go/muse-spark-1.3-contributor` per AGENTS.md. Each task: coder → reviewer → next; whole-branch review at the end.
 - All owner decisions recorded 2026-12-01: D1 CloudKit private-DB secrets transport (manual TV entry fallback only); D2 default ON with same-release privacy/disclosure update; D3 local-only deletes while off; D4 pull-only account switch; D5 connection-fields-only conflict rows; D6 accept clock skew. Remaining assumptions: 90-day tombstones / 30-day quota compaction; no content dedupe of duplicate providers; KVS guarantee is best-effort convergence; CloudKit secrets records LWW with tombstones, same best-effort bar.
