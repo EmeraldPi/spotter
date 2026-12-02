@@ -21,13 +21,15 @@ public struct KeyValueSyncChange: Sendable, Equatable {
         self.keys = keys
     }
 
-    /// Keeps only allowlisted keys. A change left with no keys is dropped, except account changes and quota
-    /// violations, which matter even with no keys (a quota violation bypasses key filtering entirely).
+    /// Keeps only allowlisted keys. A change left with no keys is dropped, except account changes, initial syncs
+    /// (the readiness signal, even for an empty account) and quota violations, which matter even with no keys (a quota violation bypasses key filtering entirely).
     public func allowlisted() -> KeyValueSyncChange? {
         // A quota notification is store-wide: it passes through whatever keys it names (or none).
         if reason == .quotaViolation { return self }
         let kept = keys.filter(SyncKeys.isAllowed)
-        if kept.isEmpty, reason != .accountChange { return nil }
+        // An initial sync is the readiness signal, so it survives with no keys (an empty account); the
+        // allowlist only governs which keys it may name.
+        if kept.isEmpty, reason != .accountChange, reason != .initialSync { return nil }
         return KeyValueSyncChange(reason: reason, keys: kept)
     }
 

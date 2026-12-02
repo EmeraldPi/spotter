@@ -220,4 +220,42 @@ struct KeyValueFakeTests {
                 == KeyValueSyncChange(reason: .quotaViolation, keys: ["evil"]))
         #expect(KeyValueSyncChange(reasonCode: 2, keys: [])?.allowlisted()?.reason == .quotaViolation)
     }
+
+    @Test func aKeylessInitialSyncIsAReadinessSignalAndPassesTheAllowlist() {
+        let keyless = KeyValueSyncChange(reason: .initialSync, keys: [])
+        #expect(keyless.allowlisted() == keyless)
+        #expect(KeyValueSyncChange(reasonCode: 1, keys: [])?.allowlisted() == keyless)
+        // Foreign keys are still stripped from an initial sync, but the event itself survives.
+        #expect(KeyValueSyncChange(reason: .initialSync, keys: ["evil"]).allowlisted() == keyless)
+        #expect(KeyValueSyncChange(reason: .initialSync, keys: ["evil", SyncKeys.sources]).allowlisted()
+                == KeyValueSyncChange(reason: .initialSync, keys: [SyncKeys.sources]))
+        // A keyless server change is still data-less noise and is dropped.
+        #expect(KeyValueSyncChange(reason: .serverChange, keys: []).allowlisted() == nil)
+    }
+
+    @Test func anEmptyAccountStillDeliversAKeylessInitialSyncOnce() {
+        let cloud = InMemoryCloud()
+        let a = cloud.device(startsWithInitialSync: true)
+        cloud.deliverPending()
+        #expect(Self.drain(a) == [KeyValueSyncChange(reason: .initialSync, keys: [])])
+        cloud.deliverPending()
+        #expect(Self.drain(a).isEmpty)
+    }
+
+    @Test func anEmptyAccountInitialSyncStillCarriesLaterWritesAsOneEvent() {
+        let cloud = InMemoryCloud()
+        let a = cloud.device()
+        let b = cloud.device(startsWithInitialSync: true)
+        a.set(Data("x".utf8), forKey: SyncKeys.sources)
+        cloud.deliverPending()
+        #expect(Self.drain(b) == [KeyValueSyncChange(reason: .initialSync, keys: [SyncKeys.sources])])
+        #expect(b.data(forKey: SyncKeys.sources) == Data("x".utf8))
+    }
+
+    @Test func aDeviceOnAnEmptyCloudGetsNoInitialSyncUnlessAsked() {
+        let cloud = InMemoryCloud()
+        let a = cloud.device()
+        cloud.deliverPending()
+        #expect(Self.drain(a).isEmpty)
+    }
 }

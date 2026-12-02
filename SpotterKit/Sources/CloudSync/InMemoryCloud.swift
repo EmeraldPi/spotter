@@ -15,9 +15,15 @@ public final class InMemoryCloud {
 
     public init() {}
 
-    public func device() -> InMemoryKeyValueSyncStore {
+    /// A new device always gets an `.initialSync` when the cloud already holds data. Pass
+    /// `startsWithInitialSync: true` to also get one (with no keys) from an empty cloud, as a real first
+    /// sync of an empty account does.
+    public func device(startsWithInitialSync: Bool = false) -> InMemoryKeyValueSyncStore {
         let device = InMemoryKeyValueSyncStore(cloud: self)
-        if !server.isEmpty { device.pending.initial = Set(server.keys) }
+        if startsWithInitialSync || !server.isEmpty {
+            device.pending.initialSyncPending = true
+            device.pending.initial = Set(server.keys)
+        }
         devices.append(device)
         return device
     }

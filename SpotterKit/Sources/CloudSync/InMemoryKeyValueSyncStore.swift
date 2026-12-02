@@ -4,6 +4,8 @@ import Foundation
 @MainActor
 public final class InMemoryKeyValueSyncStore: KeyValueSyncStoring {
     struct Pending {
+        /// The first sync has not been delivered yet. It is delivered even when no key exists (an empty account).
+        var initialSyncPending = false
         var initial: Set<String> = []
         var server: Set<String> = []
         var quota: Set<String> = []
@@ -12,7 +14,7 @@ public final class InMemoryKeyValueSyncStore: KeyValueSyncStoring {
 
         mutating func noteServerChange(_ key: String) {
             // A device that has not completed its first sync gets everything as one initial sync.
-            if initial.isEmpty { server.insert(key) } else { initial.insert(key) }
+            if initialSyncPending { initial.insert(key) } else { server.insert(key) }
         }
     }
 
@@ -75,10 +77,11 @@ public final class InMemoryKeyValueSyncStore: KeyValueSyncStoring {
             emit(.accountChange, keys)
             pending.account = nil
         }
-        if !pending.initial.isEmpty {
+        if pending.initialSyncPending {
             apply(pending.initial, from: server)
             emit(.initialSync, pending.initial)
             pending.initial = []
+            pending.initialSyncPending = false
         }
         if !pending.server.isEmpty {
             apply(pending.server, from: server)
@@ -94,6 +97,7 @@ public final class InMemoryKeyValueSyncStore: KeyValueSyncStoring {
     func resetForAccountSwitch(previousServerKeys: Set<String>) {
         pending.account = previousServerKeys.union(local.keys)
         pending.initial = []
+        pending.initialSyncPending = false
         pending.server = []
         // A quota failure belongs to the old account's store; it must not surface on the new one.
         pending.quota = []
