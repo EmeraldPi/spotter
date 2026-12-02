@@ -108,18 +108,21 @@ final class MatchStore {
     }
 
     func pin(_ match: StreamMatch, to network: NetworkRef) {
+        let previous = overrides
         overrides.pin(match.channel.id, sourceID: match.channel.sourceID, networkKey: network.key)
-        changed()
+        changed(from: previous)
     }
 
     func unpin(_ network: NetworkRef, sourceID: SourceID) {
+        let previous = overrides
         overrides.unpin(networkKey: network.key, sourceID: sourceID)
-        changed()
+        changed(from: previous)
     }
 
     func markWrongGame(_ channelID: ChannelID, gameID: String) {
+        let previous = overrides
         overrides.exclude(channelID, gameID: gameID, now: now())
-        changed()
+        changed(from: previous)
     }
 
     /// Resolves once every save started so far has finished.
@@ -127,9 +130,22 @@ final class MatchStore {
         await saveTask?.value
     }
 
-    private func changed() {
+    /// Fired once per accepted user edit that changed the overrides (never for `load()` or `applySynced`).
+    @ObservationIgnored var onLocalChange: (@MainActor (MatchOverrides) -> Void)?
+
+    /// Applies overrides merged by sync: guarded (equal publishes and saves nothing), bumps the revision so the
+    /// matching driver rematches, saves, and never fires `onLocalChange`.
+    func applySynced(_ synced: MatchOverrides) {
+        guard synced != overrides else { return }
+        overrides = synced
         overridesRevision += 1
         save()
+    }
+
+    private func changed(from previous: MatchOverrides) {
+        overridesRevision += 1
+        save()
+        if overrides != previous { onLocalChange?(overrides) }
     }
 
     /// Serialized saves: each task waits for the previous one, then writes the *latest* overrides.
