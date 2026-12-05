@@ -34,19 +34,19 @@ final class PreferencesStore {
 
     func toggleFavorite(_ team: FavoriteTeam) {
         preferences.toggleFavorite(team)
-        save()
+        changed()
     }
 
     func setHidden(_ hidden: Bool, leagueID: String) {
         guard preferences.hiddenLeagueIDs.contains(leagueID) != hidden else { return }
         preferences.setHidden(hidden, leagueID: leagueID)
-        save()
+        changed()
     }
 
     func removeFavorite(_ key: TeamKey) {
         guard preferences.isFavorite(key) else { return }
         preferences.removeFavorite(key)
-        save()
+        changed()
     }
 
     func reorderFavorites(_ keys: [TeamKey]) {
@@ -60,13 +60,13 @@ final class PreferencesStore {
     func setAppearance(_ value: AppearancePreference) {
         guard preferences.appearance != value else { return }
         preferences.appearance = value
-        save()
+        changed()
     }
 
     func setRefreshIntervals(_ value: SourceRefreshIntervals) {
         guard preferences.refreshIntervals != value else { return }
         preferences.refreshIntervals = value
-        save()
+        changed()
     }
 
     /// Invalid hours default this field only (never clamped); the guide value is kept.
@@ -87,7 +87,24 @@ final class PreferencesStore {
         change(&copy)
         guard copy != preferences else { return }
         preferences = copy
+        changed()
+    }
+
+    /// Fired once per accepted user edit (never for `load()` or `applySynced`), after the in-memory change.
+    @ObservationIgnored var onLocalChange: (@MainActor (Preferences) -> Void)?
+
+    /// Applies preferences merged by sync. Task 9 must wire the coordinator only AFTER `load()` finishes: an
+    /// earlier apply would be overwritten by the loaded file. Guarded: an equal value publishes and saves nothing. Never fires
+    /// `onLocalChange`, so a synced apply cannot echo back.
+    func applySynced(_ synced: Preferences) {
+        guard synced != preferences else { return }
+        preferences = synced
         save()
+    }
+
+    private func changed() {
+        save()
+        onLocalChange?(preferences)
     }
 
     /// Resolves once every save started so far has finished.

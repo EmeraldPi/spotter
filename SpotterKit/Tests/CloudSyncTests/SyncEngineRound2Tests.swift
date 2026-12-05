@@ -1,0 +1,180 @@
+import Foundation
+import SpotterModels
+import Testing
+
+@testable import CloudSync
+
+/// Regressions for review round 2: readiness gate, pre-join deletions, outcome generations, blind races.
+@MainActor
+struct SyncEngineRound2Tests {
+    typealias F = SyncFixtures
+
+    private static func populatedCloud() async -> (InMemoryCloud, ClockBox, SyncTestDevice) {
+        let cloud = InMemoryCloud(), clock = ClockBox()
+        let b = SyncTestDevice(
+            cloud: cloud, id: F.devB, clock: clock, local: F.snapshot(favorites: [F.team("nba", "9")], sources: [F.source("Theirs")]))
+        await b.start()
+        return (cloud, clock, b)
+    }
+
+    // MARK: 1. The gate opens only on `.initialSync`
+
+    @Test func aCachedValueAloneNeverOpensTheGate() async {
+        let (cloud, clock, b) = await Self.populatedCloud()
+        let a = SyncTestDevice(cloud: cloud, id: F.devA, clock: clock, local: F.snapshot(sources: [F.source("Mine")]))
+        cloud.deliverPending()  // A's store now holds B's Sources value; A has not processed any event
+        #expect(a.kvs.peek(SyncKeys.sources) != nil)
+        let before = SyncKeys.all.map { b.kvs.peek($0) }
+        await a.start(awaitInitialSync: false)
+        await a.engine.refresh(local: { a.local })
+        #expect(a.kvs.writes == 0)
+        #expect(a.engine.isAwaitingInitialSync)
+        #expect(SyncKeys.all.map { b.kvs.peek($0) } == before)
+    }
+
+    @Test func noReasonOtherThanInitialSyncOpensTheGate() async {
+        let (cloud, clock, _) = await Self.populatedCloud()
+        let a = SyncTestDevice(cloud: cloud, id: F.devA, clock: clock, local: F.snapshot(sources: [F.source("Mine")]))
+        cloud.deliverPending()
+        await a.start(awaitInitialSync: false)
+        for reason in [KeyValueSyncChange.Reason.serverChange, .quotaViolation] {
+            await a.deliver(KeyValueSyncChange(reason: reason, keys: SyncKeys.all))
+            #expect(a.kvs.writes == 0, "\(reason)")
+            #expect(a.engine.isAwaitingInitialSync, "\(reason)")
+        }
+        await a.deliver(KeyValueSyncChange(reason: .initialSync, keys: SyncKeys.all))
+        #expect(!a.engine.isAwaitingInitialSync)
+        #expect(a.kvs.writes > 0)
+    }
+
+    @Test func anAccountSwitchResetsAPreviouslyOpenGate() async {
+        let (cloud, clock, _) = await Self.populatedCloud()
+        let a = SyncTestDevice(cloud: cloud, id: F.devA, clock: clock, local: F.snapshot(favorites: [F.team("nba", "1")]))
+        cloud.deliverPending()
+        await a.start()
+        #expect(!a.engine.isAwaitingInitialSync)
+        await a.deliver(KeyValueSyncChange(reason: .accountChange, keys: []))
+        #expect(a.engine.isAwaitingInitialSync)
+        let writes = a.kvs.writes
+        clock.advance(5)
+        await a.edit { $0.preferences.favoriteTeams.append(F.team("nba", "2")) }
+        #expect(a.kvs.writes == writes)
+        await a.deliver(KeyValueSyncChange(reason: .initialSync, keys: []))
+        #expect(!a.engine.isAwaitingInitialSync)
+    }
+
+    // MARK: 2. Deletions made before the first join
+
+    @Test func aDeletionMadeBeforeTheFirstJoinKeepsTheSourceAndItsPinDeleted() async throws {
+        let cloud = InMemoryCloud(), clock = ClockBox()
+        let s = F.source("S"), keep = F.source("Keep")
+        let b = SyncTestDevice(
+            cloud: cloud, id: F.devB, clock: clock, local: F.snapshot(sources: [s, keep], pins: [F.pin("espn", s.id, "x")]))
+        await b.start()
+        // A: fresh state, the same library locally (never synced), cloud populated but not yet read.
+        let a = SyncTestDevice(
+            cloud: cloud, id: F.devA, clock: clock, local: F.snapshot(sources: [s, keep], pins: [F.pin("espn", s.id, "x")]))
+        cloud.deliverPending()
+        await a.start(awaitInitialSync: false)
+        clock.advance(5)
+        await a.edit {
+            $0.sources.removeAll { $0.id == s.id }  // the pin is left behind in the snapshot, as a caller may
+            $0.deletedSources = [s.id]
+        }
+        #expect(a.kvs.writes == 0)  // still waiting for the initial sync
+        await a.deliver(KeyValueSyncChange(reason: .initialSync, keys: SyncKeys.all))  // first join
+        let sources = try #require(a.sourcesDoc)
+        #expect(sources.tombstones[s.id] != nil)
+        #expect(sources.sources.map(\.id) == [keep.id])
+        let overrides = try #require(a.overridesDoc)
+        #expect(overrides.pins.live.isEmpty)
+        #expect(overrides.pins.tombstones.count == 1)
+        #expect(a.local.sources.map(\.id) == [keep.id])
+        #expect(a.local.overrides.pins.isEmpty)
+        await SyncTestDevice.settle(cloud, [a, b])
+        #expect(b.local.sources.map(\.id) == [keep.id])
+        #expect(b.local.overrides.pins.isEmpty)
+        #expect(a.engine.documents == b.engine.documents)
+    }
+
+    // MARK: 3. Outcomes are stamped with the START generation; a mid-pass switch yields nil
+
+    @Test func anAccountSwitchInsideAPassYieldsNoOutcomeAndNeverReplaysOldAccountNews() async throws {
+        let cloud = InMemoryCloud(), clock = ClockBox()
+        let s = F.source("S")
+        let a = SyncTestDevice(cloud: cloud, id: F.devA, clock: clock, local: F.snapshot(sources: [s]))
+        let b = SyncTestDevice(cloud: cloud, id: F.devB, clock: clock)
+        await a.start()
+        cloud.deliverPending()
+        await b.start()
+        await SyncTestDevice.settle(cloud, [a, b])
+        clock.advance(5)
+        await b.edit {
+            $0.sources.removeAll()
+            $0.deletedSources = [s.id]
+        }
+        cloud.deliverPending()  // B's deletion is readable by A, notification still queued
+        let started = a.engine.generation
+        // The account moves while A's pass is about to push: the new account's cloud is empty.
+        a.engine.beforePushForTesting = {
+            cloud.switchAccount()
+            a.probe.state = .available(fingerprint: Data(repeating: 7, count: 32))
+        }
+        a.local.preferences.favoriteTeams.append(F.team("nba", "1"))  // something to push, so the fence is reached
+        clock.advance(5)
+        let outcome = await a.engine.localChanged({ a.local })
+        #expect(outcome == nil)  // nothing from the old account's pass may be applied
+        #expect(a.engine.generation > started)
+        #expect(a.local.sources.map(\.id) == [s.id])  // the old account's deletion was NOT delivered
+        if case .upToDate = a.engine.availability { Issue.record("a fenced pass must not be upToDate") }
+        // After the new account's initial sync the old account's deletion is gone for good, not replayed.
+        a.engine.beforePushForTesting = nil
+        let retried = try #require(await a.engine.remoteChanged(KeyValueSyncChange(reason: .initialSync, keys: []), local: { a.local }))
+        #expect(retried.sourceEffects.deleted.isEmpty)
+        #expect(a.local.sources.map(\.id) == [s.id])
+        #expect(retried.generation == a.engine.generation)
+        // A post-switch local edit emits normally (and lifts the hold).
+        let writes = a.kvs.writes
+        clock.advance(5)
+        let edit = try #require(await a.engine.localChanged({
+            var snapshot = a.local
+            snapshot.sources.append(F.source("New"))
+            return snapshot
+        }))
+        #expect(edit.generation == a.engine.generation)
+        #expect(a.kvs.writes > writes)
+    }
+
+    // MARK: 4. Blind-blind races converge by newer-wins with no rows (accepted behavior)
+
+    @Test func blindRenamesConvergeOnTheNewerStampWithZeroRowsInEitherOrder() async throws {
+        for aFirst in [true, false] {
+            let cloud = InMemoryCloud(), clock = ClockBox()
+            let base = clock.date
+            let s = F.source("Original")
+            let a = SyncTestDevice(cloud: cloud, id: F.devA, clock: clock, local: F.snapshot(sources: [s]))
+            let b = SyncTestDevice(cloud: cloud, id: F.devB, clock: clock)
+            await a.start()
+            cloud.deliverPending()
+            await b.start()
+            await SyncTestDevice.settle(cloud, [a, b])
+            // A's edit is stamped at base+10, B's at base+5; neither device reads the other's push before its own.
+            func editA() async {
+                clock.date = base.addingTimeInterval(10)
+                await a.edit { $0.sources[0].name = "From A" }
+            }
+            func editB() async {
+                clock.date = base.addingTimeInterval(5)
+                await b.edit { $0.sources[0].name = "From B" }
+            }
+            if aFirst { await editA(); await editB() } else { await editB(); await editA() }
+            await SyncTestDevice.settle(cloud, [a, b])
+            #expect(a.local.sources[0].name == "From A", "aFirst=\(aFirst)")  // the @10 edit wins
+            #expect(b.local.sources[0].name == "From A", "aFirst=\(aFirst)")
+            #expect(a.engine.conflicts.isEmpty && b.engine.conflicts.isEmpty, "aFirst=\(aFirst)")
+            for key in SyncKeys.all { #expect(a.kvs.peek(key) == b.kvs.peek(key)) }
+            #expect(a.local == b.local)
+            #expect(a.engine.documents == b.engine.documents)
+        }
+    }
+}

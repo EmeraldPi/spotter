@@ -22,6 +22,9 @@ final class SourcesStore {
 
     /// True once `start()` has read sources.json (success or failure).
     private(set) var hasLoaded = false
+    /// Where the list loaded by `start()` came from: `.missing` when there was no file at all, `.file` when one
+    /// was read. `nil` before `start()` and when the file was unreadable (it is neither: it is protected).
+    private(set) var loadOrigin: SourcesLoadOrigin?
 
     var hasSources: Bool { !sources.isEmpty }
     var hasEnabledSources: Bool { sources.contains(where: \.isEnabled) }
@@ -52,6 +55,22 @@ final class SourcesStore {
     /// The one in-memory copy of enabled sources' channels and guide data, valid for `contentCacheRevision`.
     @ObservationIgnored private var contentCache: [SourceContent] = []
     @ObservationIgnored private var contentCacheRevision = -1
+    /// Fired once per accepted user commit (add, update, enable/disable, delete, reorder) with the resulting list
+    /// and the ids that commit deleted, after the commit is accepted and saved; never on rollback, never for a
+    /// synced apply.
+    @ObservationIgnored var onLocalChange: (@MainActor ([Source], Set<SourceID>) -> Void)?
+    /// The config-to-credential gate (sync). `nil` = sync not wired: the store behaves as it did before sync.
+    @ObservationIgnored var credentialGate: (any SourceCredentialGating)?
+    /// User commits (add/update/enable/delete/move) in flight; a synced apply waits for zero.
+    @ObservationIgnored private var editsInFlight = 0
+    /// The latest synced snapshot not applied yet, with the effects of every snapshot it superseded.
+    @ObservationIgnored /// `baseline` is the live list when the OLDEST unapplied snapshot was delivered: any field the live store has
+    /// moved off it since is a newer local edit, which the drain preserves.
+    @ObservationIgnored private var queuedSync: (sources: [Source], effects: SourcesApplyEffects, baseline: [Source])?
+    /// The running synced apply; user commits wait for it so the two never interleave.
+    @ObservationIgnored private var syncApplyTask: Task<Bool, Never>?
+    /// Sources whose connection commit is in progress: no refresh may start for them (old secrets, new server).
+    @ObservationIgnored private var connectionEditing: Set<SourceID> = []
 
     init(
         library: SourceLibrary,
@@ -75,6 +94,7 @@ final class SourcesStore {
             sources = loaded.sources
             statuses = loaded.statuses
             pendingDeletions = loaded.pendingDeletions
+            loadOrigin = loaded.origin
             for source in sources where statuses[source.id] == nil { statuses[source.id] = .empty }
             libraryProblem = nil
             contentRevision += 1
@@ -88,6 +108,7 @@ final class SourcesStore {
             sources = []
             statuses = [:]
             pendingDeletions = []
+            loadOrigin = nil
             libraryProblem = .storage
         }
         hasLoaded = true
@@ -119,6 +140,18 @@ final class SourcesStore {
 
     func add(_ draft: SourceDraft) async throws -> SourceID {
         guard !isReadOnly else { throw SourceProblem.storage }
+        await beginEdit()
+        do {
+            let id = try await performAdd(draft)
+            await endEdit()
+            return id
+        } catch {
+            await endEdit()
+            throw error
+        }
+    }
+
+    private func performAdd(_ draft: SourceDraft) async throws -> SourceID {
         let parsed = try Self.parse(draft, existing: nil)
         let id = SourceID.new()
         let checkToken = beginCheck()
@@ -133,12 +166,24 @@ final class SourcesStore {
         // Past this point cancellation no longer applies: the commit is a separate task that always finishes.
         let secrets = parsed.secrets
         try await Task { try await self.commitNew(source, secrets: secrets, load: load) }.value
+        onLocalChange?(sources, [])
         _ = startRefresh(id, forceChannels: false, forceGuide: true)
         return id
     }
 
     func update(_ id: SourceID, with draft: SourceDraft) async throws {
         guard !isReadOnly else { throw SourceProblem.storage }
+        await beginEdit()
+        do {
+            try await performUpdate(id, with: draft)
+            await endEdit()
+        } catch {
+            await endEdit()
+            throw error
+        }
+    }
+
+    private func performUpdate(_ id: SourceID, with draft: SourceDraft) async throws {
         guard let old = sources.first(where: { $0.id == id }) else { return }
         // Taken before the first await, so `cancelCheck()` invalidates this update from the start.
         let checkToken = beginCheck()
@@ -172,11 +217,16 @@ final class SourcesStore {
 
         // Same as `add`: the commit runs to completion and rolls back as a whole.
         let secrets = parsed.secrets
+        let connectionEdit = connectionChanged || overrideChanged
         let committed = try await Task {
             try await self.commitUpdate(
-                id, old: old, oldSecrets: oldSecrets, parsed: parsed, secrets: secrets, load: load)
+                id, old: old, oldSecrets: oldSecrets, parsed: parsed, secrets: secrets, load: load,
+                connectionEdit: connectionEdit)
         }.value
-        if committed, connectionChanged || overrideChanged {
+        if committed, let updated = sources.first(where: { $0.id == id }), updated != old || connectionEdit {
+            onLocalChange?(sources, [])
+        }
+        if committed, connectionEdit {
             _ = startRefresh(id, forceChannels: false, forceGuide: true)
         }
     }
@@ -184,10 +234,20 @@ final class SourcesStore {
     /// Writes secrets, channel cache and `sources.json` for a new source; undoes all of it on failure.
     private func commitNew(_ source: Source, secrets: SourceSecrets, load: ChannelLoad) async throws {
         let id = source.id
+        connectionEditing.insert(id)
+        defer { connectionEditing.remove(id) }
         do {
-            try await library.setSecrets(secrets, for: id)
-            sources.append(source)
-            statuses[id] = .empty
+            if let gate = credentialGate {
+                // The fenced path: the gate sees the accepted source first, then writes and binds the secrets.
+                sources.append(source)
+                statuses[id] = .empty
+                await gate.connectionEdited(source, stampInvisible: false)
+                guard try await gate.commitValidated(secrets: secrets, for: source) else { throw SourceProblem.storage }
+            } else {
+                try await library.setSecrets(secrets, for: id)
+                sources.append(source)
+                statuses[id] = .empty
+            }
             try await commitChannels(id: id, load: load, token: nil)
             guard await persist() else { throw SourceProblem.storage }
         } catch {
@@ -204,9 +264,12 @@ final class SourcesStore {
     /// `false` when the source disappeared meanwhile (nothing to refresh).
     private func commitUpdate(
         _ id: SourceID, old: Source, oldSecrets: SourceSecrets?, parsed: Parsed, secrets: SourceSecrets,
-        load: ChannelLoad?
+        load: ChannelLoad?, connectionEdit: Bool
     ) async throws -> Bool {
         guard sources.contains(where: { $0.id == id }) else { return false }
+        if connectionEdit { connectionEditing.insert(id) }
+        defer { connectionEditing.remove(id) }
+        let gate = credentialGate
         let oldStatus = statuses[id]
         // The old state must be readable before anything is written, or the update can't be undone.
         let oldCache: SourceCache?
@@ -216,14 +279,22 @@ final class SourcesStore {
             throw SourceProblem.storage
         }
         do {
-            try await library.setSecrets(secrets, for: id)
-            guard let index = sources.firstIndex(where: { $0.id == id }) else { return false }
-            if sources[index].name != parsed.name { bumpIfEnabled(id) }
-            sources[index].name = parsed.name
-            sources[index].kind = parsed.kind
-            sources[index].xtreamServer = parsed.server
-            sources[index].xtreamUsername = parsed.username
-            sources[index].hasGuideOverride = secrets.guideOverrideURL != nil
+            if let gate {
+                guard let index = sources.firstIndex(where: { $0.id == id }) else { return false }
+                applyEdit(at: index, parsed: parsed, secrets: secrets)
+                if connectionEdit {
+                    let updated = sources[index]
+                    await gate.connectionEdited(
+                        updated, stampInvisible: Self.isStampInvisible(old: old, new: updated))
+                    guard try await gate.commitValidated(secrets: secrets, for: updated) else {
+                        throw SourceProblem.storage
+                    }
+                }
+            } else {
+                try await library.setSecrets(secrets, for: id)
+                guard let index = sources.firstIndex(where: { $0.id == id }) else { return false }
+                applyEdit(at: index, parsed: parsed, secrets: secrets)
+            }
             if let load { try await commitChannels(id: id, load: load, token: nil) }
             guard sources.contains(where: { $0.id == id }) else { return false }
             guard await persist() else { throw SourceProblem.storage }
@@ -231,7 +302,23 @@ final class SourcesStore {
         } catch {
             // Every step is attempted; any failure is surfaced, the original error is rethrown.
             var rollbackFailed = false
-            do { try await library.setSecrets(oldSecrets, for: id) } catch { rollbackFailed = true }
+            if let gate {
+                // Source first, so the gate derives its state from the restored connection; secrets only
+                // through the fenced path (without old secrets the binding simply stays unsatisfied).
+                restoreSource(old, status: oldStatus)
+                if connectionEdit {
+                    await gate.connectionEdited(old, stampInvisible: true)
+                    if let oldSecrets {
+                        do {
+                            if !(try await gate.commitValidated(secrets: oldSecrets, for: old)) { rollbackFailed = true }
+                        } catch { rollbackFailed = true }
+                    } else {
+                        rollbackFailed = true
+                    }
+                }
+            } else {
+                do { try await library.setSecrets(oldSecrets, for: id) } catch { rollbackFailed = true }
+            }
             if load != nil {
                 do {
                     if let cache = oldCache {
@@ -242,15 +329,44 @@ final class SourcesStore {
                     }
                 } catch { rollbackFailed = true }
             }
-            if let current = sources.firstIndex(where: { $0.id == id }) {
-                sources[current] = old
-                statuses[id] = oldStatus
-                bumpIfEnabled(id)
-            }
+            if gate == nil { restoreSource(old, status: oldStatus) }
             if !(await persist()) { rollbackFailed = true }
             if rollbackFailed { libraryProblem = .storage }
             throw (error as? SourceProblem) ?? SourceProblem.storage
         }
+    }
+
+    private func applyEdit(at index: Int, parsed: Parsed, secrets: SourceSecrets) {
+        let id = sources[index].id
+        if sources[index].name != parsed.name { bumpIfEnabled(id) }
+        sources[index].name = parsed.name
+        sources[index].kind = parsed.kind
+        sources[index].xtreamServer = parsed.server
+        sources[index].xtreamUsername = parsed.username
+        sources[index].hasGuideOverride = secrets.guideOverrideURL != nil
+    }
+
+    private func restoreSource(_ old: Source, status: SourceStatus?) {
+        if let current = sources.firstIndex(where: { $0.id == old.id }) {
+            sources[current] = old
+            statuses[old.id] = status
+            bumpIfEnabled(old.id)
+        }
+    }
+
+    /// True when a connection edit cannot show in the synced stamps (the stamps cover the server origin and a
+    /// non-email username): a path-only server edit, an email username, a password, an M3U URL, a guide override.
+    /// Conservative: when in doubt this says true, which only costs an extra fencing generation.
+    private static func isStampInvisible(old: Source, new: Source) -> Bool {
+        func origin(_ url: URL?) -> String? {
+            guard let url, let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+                  let scheme = parts.scheme?.lowercased(), let host = parts.host?.lowercased() else { return nil }
+            return "\(scheme)://\(host):\(parts.port.map(String.init) ?? "")"
+        }
+        let emailShaped = (old.xtreamUsername?.contains("@") ?? false) || (new.xtreamUsername?.contains("@") ?? false)
+        let serverMoved = origin(old.xtreamServer) != origin(new.xtreamServer)
+        let usernameMoved = old.xtreamUsername != new.xtreamUsername && !emailShaped
+        return !(serverMoved || usernameMoved)
     }
 
     /// The source as editable fields. The password is never returned.
@@ -281,6 +397,12 @@ final class SourcesStore {
 
     func setEnabled(_ enabled: Bool, id: SourceID) async {
         guard !isReadOnly else { return }
+        await beginEdit()
+        await performSetEnabled(enabled, id: id)
+        await endEdit()
+    }
+
+    private func performSetEnabled(_ enabled: Bool, id: SourceID) async {
         guard let index = sources.firstIndex(where: { $0.id == id }), sources[index].isEnabled != enabled else { return }
         sources[index].isEnabled = enabled
         // Stop the refresh and its progress now: nothing may land while the save is in flight.
@@ -294,6 +416,7 @@ final class SourcesStore {
             return
         }
         contentRevision += 1
+        onLocalChange?(sources, [])
         if enabled { _ = startRefresh(id, forceChannels: false, forceGuide: false) }
     }
 
@@ -301,6 +424,12 @@ final class SourcesStore {
     /// Cleanup then runs; if it fails the id stays pending and is retried at the next launch.
     func delete(_ id: SourceID) async {
         guard !isReadOnly else { return }
+        await beginEdit()
+        await performDelete(id)
+        await endEdit()
+    }
+
+    private func performDelete(_ id: SourceID) async {
         guard let index = sources.firstIndex(where: { $0.id == id }) else { return }
         let removed = sources[index]
         let removedStatus = statuses[id]
@@ -318,6 +447,8 @@ final class SourcesStore {
             return
         }
         contentRevision += 1
+        await credentialGate?.sourceRemoved(removed, byLocalUser: true)
+        onLocalChange?(sources, [id])
         if !(await finishDeletion(id)) { libraryProblem = .storage }
     }
 
@@ -342,6 +473,12 @@ final class SourcesStore {
 
     func move(fromOffsets: IndexSet, toOffset: Int) async {
         guard !isReadOnly else { return }
+        await beginEdit()
+        await performMove(fromOffsets: fromOffsets, toOffset: toOffset)
+        await endEdit()
+    }
+
+    private func performMove(fromOffsets: IndexSet, toOffset: Int) async {
         let previousOrder = sources.map(\.id)
         sources.move(fromOffsets: fromOffsets, toOffset: toOffset)
         let producedOrder = sources.map(\.id)
@@ -355,6 +492,298 @@ final class SourcesStore {
             return
         }
         contentRevision += 1
+        if producedOrder != previousOrder { onLocalChange?(sources, []) }
+    }
+
+    // MARK: Sync
+
+    /// Applies the source list the sync engine merged. `true` = applied, queued behind a user commit, or nothing
+    /// to do; `false` = refused (not loaded yet, or read-only: an unreadable `sources.json` stays protected and the
+    /// coordinator retries next launch) or the save failed (everything is rolled back).
+    ///
+    /// The incoming list is the wire projection (origin-only servers, maybe an empty name, maybe no username) and
+    /// NEVER overwrites a richer local value: only fields whose projected value really differs are applied.
+    /// An empty name, a missing username, or a server whose origin equals the local one (so a local subpath
+    /// stays) change nothing; a source the engine did not mark `added` is never created; deletes only come from
+    /// `effects.deleted`. A no-op apply publishes and saves nothing. It never calls `onLocalChange`.
+    ///
+    /// While a user add/update/enable/delete/move is in flight the snapshot is queued (the latest wins, effects
+    /// accumulate) and applied right after it ends; user commits in turn wait for a running apply.
+    ///
+    /// A snapshot whose save fails is RE-QUEUED (a newer arrival replaces its snapshot and inherits its effects),
+    /// because the engine already baselined that merge: the next drain (the next `applySynced` or the end of the
+    /// next user commit) retries it. Nothing is persisted: after a restart the engine's rolled-back pre-pass
+    /// state re-merges with identical effects.
+    ///
+    /// TASK 9 POINTER: the coordinator must not publish local snapshots to the engine while an apply is
+    /// pending or failed. On `false`, re-deliver the apply first, then resume local publishing.
+    ///
+    /// Starvation: user commits wait for a running apply and an apply waits for in-flight commits, so a steady
+    /// stream of sync passes could delay a user edit. Accepted as unlikely (each apply is one short save).
+    @discardableResult
+    func applySynced(_ synced: [Source], effects: SourcesApplyEffects) async -> Bool {
+        guard !isReadOnly, hasLoaded else { return false }
+        queuedSync = (
+            synced, queuedSync.map { $0.effects.union(effects) } ?? effects, queuedSync?.baseline ?? sources)
+        guard editsInFlight == 0 else { return true }
+        return await drainQueuedSync()
+    }
+
+    /// Applies the connection a secrets record was written for (Task 9's `SecretSyncService` applier): the full
+    /// server and the username of `updated`, which the coordinator derived with `SecretPayload.adopting`/`filling`.
+    /// `applySynced` cannot do this (it never overwrites a richer local value, and a same-origin path edit is not
+    /// visible in the wire projection). Only `xtreamServer` and `xtreamUsername` of an existing Xtream source change;
+    /// nothing else is touched, no refresh is started (the caller forces one once the credentials are bound), and
+    /// `onLocalChange` never fires (the synced stamps do not move). Runs as an edit so it never interleaves with a
+    /// user commit or a synced apply. `false` = refused (read-only, not loaded, unknown source, failed binding
+    /// check) or the save failed (rolled back); `true` also when nothing differed.
+    ///
+    /// TRUST BOUNDARY: this method replaces a source's endpoint, so it must never run on a caller's say-so alone.
+    /// `binding` is evaluated INSIDE the edit, after any user commit or synced apply ahead of it finished and
+    /// immediately before the write; it must re-verify that the record being adopted still belongs to the source's
+    /// CURRENT synced connection (the coordinator compares the record's pair with the current KVS projection pair).
+    /// A `false` answer writes nothing and returns `false`. The default accepts everything and exists only for
+    /// stores with no sync wiring (tests); the coordinator always passes a real check.
+    func applyConnection(of updated: Source, verifying binding: @MainActor () async -> Bool = { true }) async -> Bool {
+        guard !isReadOnly, hasLoaded else { return false }
+        await beginEdit()
+        let result: Bool
+        if await binding() {
+            result = await performConnectionApply(updated)
+        } else {
+            result = false
+        }
+        await endEdit()
+        return result
+    }
+
+    private func performConnectionApply(_ updated: Source) async -> Bool {
+        guard let index = sources.firstIndex(where: { $0.id == updated.id }), sources[index].kind == updated.kind else {
+            return false
+        }
+        let before = sources[index]
+        guard before.xtreamServer != updated.xtreamServer || before.xtreamUsername != updated.xtreamUsername else {
+            return true
+        }
+        sources[index].xtreamServer = updated.xtreamServer
+        sources[index].xtreamUsername = updated.xtreamUsername
+        guard await persist() else {
+            if let current = sources.firstIndex(where: { $0.id == updated.id }) { sources[current] = before }
+            return false
+        }
+        return true
+    }
+
+    private func beginEdit() async {
+        while let running = syncApplyTask { _ = await running.value }
+        editsInFlight += 1
+    }
+
+    private func endEdit() async {
+        editsInFlight -= 1
+        await drainQueuedSync()
+    }
+
+    @discardableResult
+    private func drainQueuedSync() async -> Bool {
+        if let running = syncApplyTask { return await running.value }
+        guard queuedSync != nil, editsInFlight == 0 else { return true }
+        let task = Task { () -> Bool in
+            var applied = true
+            while self.editsInFlight == 0, let job = self.queuedSync {
+                self.queuedSync = nil
+                applied = await self.performSynced(job.sources, effects: job.effects, baseline: job.baseline)
+                if !applied, !self.isReadOnly {
+                    // The save failed and was rolled back: keep the job for the next drain (latest snapshot
+                    // wins, effects accumulate) instead of dropping a merge the engine already baselined.
+                    self.queuedSync = (
+                        self.queuedSync?.sources ?? job.sources,
+                        self.queuedSync.map { job.effects.union($0.effects) } ?? job.effects,
+                        job.baseline)
+                    break
+                }
+            }
+            self.syncApplyTask = nil
+            return applied
+        }
+        syncApplyTask = task
+        return await task.value
+    }
+
+    private func performSynced(
+        _ synced: [Source], effects: SourcesApplyEffects, baseline: [Source]
+    ) async -> Bool {
+        guard !isReadOnly else { return false }
+        let beforeSources = sources
+        let beforeStatuses = statuses
+        let beforePending = pendingDeletions
+        let baselineByID = Dictionary(baseline.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        // The snapshot was computed before any newer local edit: rebase it on the LIVE store. A field the live
+        // source moved off the delivery baseline keeps its live value (the edit publishes and wins through its
+        // own stamp); a source the user added since is untouched; remote changes to everything else still land.
+        let liveByID = Dictionary(sources.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let remoteByID = Dictionary(
+            synced.map { remote in
+                (remote.id, Self.rebased(remote, onto: liveByID[remote.id], baseline: baselineByID[remote.id]))
+            },
+            uniquingKeysWith: { first, _ in first })
+
+        var newSources = sources
+        var newStatuses = statuses
+        var newPending = pendingDeletions
+        var removed: [Source] = []
+        var added: [SourceID] = []
+        var connectionTouched: Set<SourceID> = []
+        var disabled: Set<SourceID> = []
+        var enabled: Set<SourceID> = []
+        var contentChanged = false
+
+        for id in effects.deleted.sorted(by: { $0.rawValue.uuidString < $1.rawValue.uuidString }) {
+            guard let index = newSources.firstIndex(where: { $0.id == id }) else { continue }
+            removed.append(newSources.remove(at: index))
+            newStatuses[id] = nil
+            if !newPending.contains(id) { newPending.append(id) }
+            contentChanged = true
+        }
+
+        for index in newSources.indices {
+            guard let remote = remoteByID[newSources[index].id] else { continue }
+            let diff = Self.applyProjectedDiff(of: remote, to: &newSources[index])
+            let local = newSources[index]
+            if diff.connection { connectionTouched.insert(local.id) }
+            if diff.enabled {
+                if local.isEnabled { enabled.insert(local.id) } else { disabled.insert(local.id) }
+                contentChanged = true
+            }
+            if diff.name, local.isEnabled { contentChanged = true }
+        }
+
+        for remote in synced
+        where effects.added.contains(remote.id) && !effects.deleted.contains(remote.id)
+            && !newPending.contains(remote.id) && !newSources.contains(where: { $0.id == remote.id }) {
+            var source = remote
+            if source.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                source.name = source.xtreamServer?.host() ?? (source.kind == .m3u ? "Playlist" : "Xtream")
+            }
+            newSources.append(source)
+            newStatuses[source.id] = .empty
+            added.append(source.id)
+            if source.isEnabled { contentChanged = true }
+        }
+
+        // A reorder is applied only while the user has not moved the sources since delivery.
+        let baselineOrder = baseline.map(\.id).filter { liveByID[$0] != nil }
+        let userMoved = sources.map(\.id).filter { baselineByID[$0] != nil } != baselineOrder
+        if (effects.reordered && !userMoved) || (!added.isEmpty && !userMoved) {
+            let position = Dictionary(synced.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let known = newSources.filter { position[$0.id] != nil }.sorted { position[$0.id]! < position[$1.id]! }
+            let reordered = known + newSources.filter { position[$0.id] == nil }
+            if reordered.map(\.id) != newSources.map(\.id) {
+                newSources = reordered
+                contentChanged = true
+            }
+        }
+
+        guard newSources != sources || newStatuses != statuses || newPending != pendingDeletions else { return true }
+
+        // Nothing may land for a source that is going away or being switched off while the save is in flight.
+        let wasRefreshing = Set((removed.map(\.id) + Array(disabled)).filter { refreshTasks[$0] != nil })
+        for id in removed.map(\.id) + Array(disabled) { cancelRefresh(id) }
+        sources = newSources
+        statuses = newStatuses
+        pendingDeletions = newPending
+
+        guard await persist() else {
+            // Only this apply's own changes are undone; statuses a refresh wrote meanwhile stay.
+            sources = beforeSources
+            pendingDeletions = beforePending
+            for source in removed { statuses[source.id] = beforeStatuses[source.id] }
+            for id in added { statuses[id] = nil }
+            contentRevision += 1
+            for id in wasRefreshing where sources.first(where: { $0.id == id })?.isEnabled == true {
+                _ = startRefresh(id, forceChannels: true, forceGuide: true)
+            }
+            return false
+        }
+        if contentChanged { contentRevision += 1 }
+
+        for source in removed {
+            await credentialGate?.sourceRemoved(source, byLocalUser: false)
+            if !(await finishDeletion(source.id)) { libraryProblem = .storage }
+        }
+
+        // A new or connection-changed source loads once, forced, only while enabled AND the gate allows it
+        // (credentials that belong to its connection are present). Newly enabled ones get the normal pass.
+        for id in added + connectionTouched.sorted(by: { $0.rawValue.uuidString < $1.rawValue.uuidString })
+        where sources.first(where: { $0.id == id })?.isEnabled == true {
+            if await isGateDenied(id) { continue }
+            _ = startRefresh(id, forceChannels: true, forceGuide: true)
+        }
+        for id in enabled.subtracting(added).subtracting(connectionTouched) {
+            _ = startRefresh(id, forceChannels: false, forceGuide: false)
+        }
+        return true
+    }
+
+    /// `remote` with every field the live source has changed since the delivery baseline replaced by the live
+    /// value (so the projection diff sees nothing there). A source with no baseline is the user's own: all live.
+    private static func rebased(_ remote: Source, onto live: Source?, baseline: Source?) -> Source {
+        guard let live else { return remote }
+        guard let baseline else { return live }
+        var result = remote
+        if live.name != baseline.name { result.name = live.name }
+        if live.kind != baseline.kind { result.kind = live.kind }
+        if live.xtreamServer != baseline.xtreamServer { result.xtreamServer = live.xtreamServer }
+        if live.xtreamUsername != baseline.xtreamUsername { result.xtreamUsername = live.xtreamUsername }
+        if live.hasGuideOverride != baseline.hasGuideOverride { result.hasGuideOverride = live.hasGuideOverride }
+        if live.isEnabled != baseline.isEnabled { result.isEnabled = live.isEnabled }
+        return result
+    }
+
+    /// Applies to `local` only the fields of the projected `remote` that really differ and cannot be a projection
+    /// artifact: a non-empty name, the kind, a server whose origin differs, a username the remote has, the
+    /// guide-override flag, and the enabled flag.
+    private static func applyProjectedDiff(
+        of remote: Source, to local: inout Source
+    ) -> (name: Bool, connection: Bool, enabled: Bool) {
+        var name = false, connection = false, enabled = false
+        if !remote.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, remote.name != local.name {
+            local.name = remote.name
+            name = true
+        }
+        if remote.kind != local.kind {
+            local.kind = remote.kind
+            connection = true
+            if remote.kind == .m3u {
+                local.xtreamServer = nil
+                local.xtreamUsername = nil
+            }
+        }
+        if local.kind == .xtream {
+            if let server = remote.xtreamServer, origin(of: server) != origin(of: local.xtreamServer) {
+                local.xtreamServer = server
+                connection = true
+            }
+            if let username = remote.xtreamUsername, !username.isEmpty, username != local.xtreamUsername {
+                local.xtreamUsername = username
+                connection = true
+            }
+        }
+        if remote.hasGuideOverride != local.hasGuideOverride {
+            local.hasGuideOverride = remote.hasGuideOverride
+            connection = true
+        }
+        if remote.isEnabled != local.isEnabled {
+            local.isEnabled = remote.isEnabled
+            enabled = true
+        }
+        return (name, connection, enabled)
+    }
+
+    private static func origin(of url: URL?) -> String? {
+        guard let url, let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let scheme = parts.scheme?.lowercased(), let host = parts.host?.lowercased() else { return nil }
+        return "\(scheme)://\(host):\(parts.port.map(String.init) ?? "")"
     }
 
     // MARK: Refreshing
@@ -405,6 +834,7 @@ final class SourcesStore {
 
     private func startRefresh(_ id: SourceID, forceChannels: Bool, forceGuide: Bool) -> Task<Void, Never>? {
         if let existing = refreshTasks[id] { return existing.task }
+        guard !connectionEditing.contains(id) else { return nil }
         guard sources.first(where: { $0.id == id })?.isEnabled == true else { return nil }
         let status = statuses[id] ?? .empty
         let intervals = refreshIntervals()
@@ -475,6 +905,15 @@ final class SourcesStore {
             await persistIfLive(id, token)
             return
         }
+        // The gate is the last thing asked before the request: credentials that don't belong to the source's
+        // current connection never reach the provider.
+        if await isGateDenied(id) {
+            guard isLive(id, token) else { return }
+            setProblem(id) { $0.channelsProblem = .credentialsMissing }
+            await persistIfLive(id, token)
+            return
+        }
+        guard isLive(id, token) else { return }
         let load: ChannelLoad
         let loadToken = UUID()
         refreshLoadTokens[id] = loadToken
@@ -544,6 +983,14 @@ final class SourcesStore {
                 return
             }
 
+            if await isGateDenied(id) {
+                guard isLive(id, token) else { return }
+                setProblem(id) { $0.guideProblem = .credentialsMissing }
+                await persistIfLive(id, token)
+                return
+            }
+            guard isLive(id, token) else { return }
+
             let load = try await loading.loadGuide(urls: urls, window: GuideWindow.around(now: now(), calendar: calendar))
             guard isLive(id, token) else { return }
             let relinked = GuideLinker.link(cache?.channels ?? [], to: load.guide.channels)
@@ -611,6 +1058,11 @@ final class SourcesStore {
             $0.channelsProblem = nil
         }
         bumpIfEnabled(id)
+    }
+
+    private func isGateDenied(_ id: SourceID) async -> Bool {
+        guard let gate = credentialGate else { return false }
+        return !(await gate.mayRequest(sourceID: id))
     }
 
     private func setProblem(_ id: SourceID, _ change: (inout SourceStatus) -> Void) {

@@ -17,7 +17,7 @@ pass() { echo "PASS $1"; }
 fail() { echo "FAIL $1${2:+ ($2)}"; FAILED=1; }
 
 
-DEMO_PATTERN='SpotterDemoContent|SpotterUnitTestHost|SpotterInitialTab|SpotterInitialDay|SpotterOpenGame|SpotterOpenSourceEditor|SpotterInitialStreamKind|SpotterPhase5Demo|SpotterPlaybackDemo|SpotterMultiviewDemo|SpotterProgressDemo|SpotterChromeRevealDemo|Phase5PreviewData|GhostGuardPreview|SpotterSurfaceSpike|SpotterSurfaceSpikeTiles|TVSurfaceSpike|SpotterEmptyLibrary|SpotterOfflineSchedule|SpotterNoLogos'
+DEMO_PATTERN='SpotterDemoContent|SpotterUnitTestHost|SpotterInitialTab|SpotterInitialDay|SpotterOpenGame|SpotterOpenSourceEditor|SpotterInitialStreamKind|SpotterPhase5Demo|SpotterPlaybackDemo|SpotterMultiviewDemo|SpotterProgressDemo|SpotterChromeRevealDemo|Phase5PreviewData|GhostGuardPreview|SpotterSurfaceSpike|SpotterSurfaceSpikeTiles|TVSurfaceSpike|SpotterEmptyLibrary|SpotterOfflineSchedule|SpotterNoLogos|SpotterSyncDemo|SyncPreviewData'
 EXPECTED_FW="AetherLibavcodec.framework
 AetherLibavfilter.framework
 AetherLibavformat.framework
@@ -63,11 +63,41 @@ check_tv_plist() {
   if [ "$ok" = 1 ]; then pass "$2"; else fail "$2"; fi
 }
 
+check_entitlements_files() { # <label> <entitlements file>...  — each file holds EXACTLY the four sync keys (no more, no fewer)
+  local label="$1"; shift
+  if python3 -I - "$@" <<'PY2'
+import plistlib, sys
+want = {
+    "com.apple.developer.ubiquity-kvstore-identifier": "$(TeamIdentifierPrefix)com.emeraldpi.spotter",
+    "com.apple.developer.icloud-container-identifiers": ["iCloud.com.emeraldpi.spotter"],
+    "com.apple.developer.icloud-services": ["CloudKit"],
+    "keychain-access-groups": ["$(AppIdentifierPrefix)com.emeraldpi.spotter"],
+}
+for path in sys.argv[1:]:
+    with open(path, "rb") as f:
+        got = plistlib.load(f)
+    assert got == want, "%s: %r" % (path, got)
+PY2
+  then pass "$label"; else fail "$label"; fi
+}
+check_entitlements_build_settings() { # <label> — both app targets point CODE_SIGN_ENTITLEMENTS at their file in Debug AND Release
+  local ok=1 t want c
+  for t in Spotter:Spotter/Spotter.entitlements SpotterTV:SpotterTV/SpotterTV.entitlements; do
+    want="${t#*:}"
+    for c in Debug Release; do
+      [ "$(xcodebuild -project Spotter.xcodeproj -scheme "${t%%:*}" -configuration "$c" -showBuildSettings 2>/dev/null \
+          | sed -n 's/^ *CODE_SIGN_ENTITLEMENTS = //p' | sort -u)" = "$want" ] || ok=0
+    done
+  done
+  if [ "$ok" = 1 ]; then pass "$1"; else fail "$1"; fi
+}
+
 # Probe hook for negative tests (no build): SPOTTER_RELEASE_CHECK_PROBE="demo-strings <app> <binary>"
 if [ -n "${SPOTTER_RELEASE_CHECK_PROBE:-}" ]; then
   read -r kind probe_app probe_bin <<<"$SPOTTER_RELEASE_CHECK_PROBE"
   case "$kind" in
     demo-strings) check_demo_strings "$probe_app" "$probe_bin" "probe-demo-strings" ;;
+    entitlements-files) check_entitlements_files "probe-entitlements-files" "$probe_app" "$probe_bin" ;;
     *) echo "unknown probe '$kind'" >&2; exit 2 ;;
   esac
   exit "$FAILED"
@@ -164,5 +194,10 @@ check_demo_strings "$TVAPP" SpotterTV tv-demo-strings
 check_ffmpeg "$TVAPP" tv-ffmpeg-set
 check_licenses "$TVAPP" tv-licenses
 check_tv_plist "$TVAPP" tv-plist
+
+# iCloud sync (Task 10). Simulator builds carry entitlements only as simulated, so the SIGNED-archive check (effective KVS
+# identifier + CloudKit container on both targets, matching Cloud-managed profiles) is an owner check on the Xcode Cloud build.
+check_entitlements_files entitlements-files Spotter/Spotter.entitlements SpotterTV/SpotterTV.entitlements
+check_entitlements_build_settings entitlements-build-settings
 
 exit "$FAILED"

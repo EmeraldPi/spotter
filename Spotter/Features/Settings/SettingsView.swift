@@ -11,8 +11,19 @@ struct SettingsView: View {
     }
     #endif
 
+    private var demoSync: SyncSettingsSnapshot? {
+        #if DEBUG
+        SyncDemoArgument.value.map(SyncPreviewData.snapshot(for:))
+        #else
+        nil
+        #endif
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
+            // The proxy exists only for the DEBUG sync demo (scrolls the iCloud section into view at launch); in
+            // Release nothing uses it, and the reader adds no behavior.
+            ScrollViewReader { proxy in
             List {
                 Section("Games") {
                     NavigationLink(value: SettingsRoute.favorites) {
@@ -27,6 +38,8 @@ struct SettingsView: View {
                 }
                 AppearanceSettingsSection()
                 RefreshIntervalsSettingsSection()
+                SyncSettingsSection(demo: demoSync)
+                    .id("icloud")
                 Section {
                     NavigationLink(value: SettingsRoute.about) {
                         Label("About", systemImage: "info.circle")
@@ -40,6 +53,10 @@ struct SettingsView: View {
                         Text(problem).foregroundStyle(.red)
                     }
                 }
+            }
+            #if DEBUG
+            .onAppear { if SyncDemoArgument.value != nil { proxy.scrollTo("icloud", anchor: .top) } }
+            #endif
             }
             .navigationTitle("Settings")
             .navigationDestination(for: SettingsRoute.self) { route in

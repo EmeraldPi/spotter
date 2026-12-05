@@ -150,6 +150,18 @@ import XCTest
             reach: ["Dark", "Increase channel refresh interval", "Diagnostics"], sweepMinimum: 6)
     }
 
+    /// The iCloud section (conflict demo): toggle, both conflict buttons and the footer, audited with the section on screen.
+    func testAuditSyncSettings() throws {
+        let app = TVUI.launch(["-SpotterSyncDemo", "conflict", "-SpotterInitialTab", "settings"])
+        XCTAssertTrue(app.tabBars.buttons["Settings"].waitForExistence(timeout: 10))
+        settle()
+        XCTAssertNotNil(TVUI.focusLabel(app, "Sync with iCloud", groups: [(.down, 16)]), "the toggle never took focus")
+        XCTAssertNotNil(TVUI.focusLabel(app, "Keep", groups: [(.down, 2), (.right, 2)]), "Keep never took focus")
+        TVAudit.check(
+            self, app, screen: "sync-settings", controls: ["Sync with iCloud", "Use ‘panel.example.com’", "Keep", "sync-footer"],
+            reach: ["Sync with iCloud", "Keep"], sweepMinimum: 3)
+    }
+
     func testAuditFavorites() throws {
         let app = TVUI.launch(["-SpotterPhase5Demo", "favorites", "-SpotterInitialTab", "settings"])
         XCTAssertTrue(TVUI.element(app, "favorite-row.1").waitForExistence(timeout: 10))

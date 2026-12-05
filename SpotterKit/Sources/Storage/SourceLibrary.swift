@@ -77,14 +77,16 @@ public actor SourceLibrary {
         self.keyProvider = CacheKeyProvider(store: secrets)
     }
 
+    /// `origin` is `.missing` only when there is no file at all; an unreadable file throws.
     public func load() async throws -> (
-        sources: [Source], statuses: [SourceID: SourceStatus], pendingDeletions: [SourceID]
+        sources: [Source], statuses: [SourceID: SourceStatus], pendingDeletions: [SourceID],
+        origin: SourcesLoadOrigin
     ) {
-        guard let data = try await sourcesFileStore.loadData() else { return ([], [:], []) }
+        guard let data = try await sourcesFileStore.loadData() else { return ([], [:], [], .missing) }
         let file = try SourcesFileCoding.makeDecoder().decode(SourcesFile.self, from: data)
         var statuses: [SourceID: SourceStatus] = [:]
         for entry in file.statuses { statuses[entry.id] = entry.status }
-        return (file.sources, statuses, file.pendingDeletions)
+        return (file.sources, statuses, file.pendingDeletions, .file)
     }
 
     /// Moves an unreadable `sources.json` aside to `sources.unreadable.json` (replacing an older copy)
