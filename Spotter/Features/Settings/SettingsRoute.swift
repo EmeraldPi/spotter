@@ -8,6 +8,7 @@ enum SettingsRoute: Hashable {
     case leagueOrder
     case about
     case diagnostics
+    case syncDiagnostics
     case disclosure(id: String)
     case license(resource: LicenseResource)
 }

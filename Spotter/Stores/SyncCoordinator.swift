@@ -70,6 +70,7 @@ final class SyncCoordinator: SourceCredentialGating {
     @ObservationIgnored let synthesizesInitialSync: Bool
     @ObservationIgnored let debounce: Duration
     @ObservationIgnored let sleep: @Sendable (Duration) async throws -> Void
+    @ObservationIgnored let now: @Sendable () -> Date
     @ObservationIgnored let consent = SyncConsentBox()
     @ObservationIgnored let issuer: SyncStampIssuer
     @ObservationIgnored let secretFile: SyncSecretStateFile
@@ -107,6 +108,9 @@ final class SyncCoordinator: SourceCredentialGating {
     @ObservationIgnored var secretsCycleRunning = false
     @ObservationIgnored var secretsCycleRerun = false
     @ObservationIgnored private var keychainMigrationDone = false
+    /// Redacted outcomes of the last secrets-transport calls (diagnostics only; recording never changes behavior).
+    @ObservationIgnored var lastFetchReport: SyncCloudCallReport?
+    @ObservationIgnored var lastSubscribeReport: SyncCloudCallReport?
 
     /// The last synced source list the engine produced and how far its delivery got.
     struct PendingApply {
@@ -148,6 +152,7 @@ final class SyncCoordinator: SourceCredentialGating {
         self.synthesizesInitialSync = synthesizesInitialSync
         self.debounce = debounce
         self.sleep = sleep
+        self.now = now
         self.isInert = inert
         let box = consent
         let issuer = SyncStampIssuer(now: now)
@@ -204,7 +209,7 @@ final class SyncCoordinator: SourceCredentialGating {
         } else {
             await refreshLocked()
         }
-        if enabled { try? await transport.subscribe() }
+        if enabled { await subscribeForPush() }
         // 4. Secrets.
         await secretsCycle()
         ready = true
@@ -256,7 +261,7 @@ final class SyncCoordinator: SourceCredentialGating {
             }
         }
         if enabled {
-            try? await transport.subscribe()
+            await subscribeForPush()
             await secretsCycle()
         }
     }

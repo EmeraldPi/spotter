@@ -47,6 +47,9 @@ struct SettingsView: View {
                     NavigationLink(value: SettingsRoute.diagnostics) {
                         Label("Diagnostics", systemImage: "waveform.path.ecg")
                     }
+                    NavigationLink(value: SettingsRoute.syncDiagnostics) {
+                        Label("Sync Diagnostics", systemImage: "arrow.triangle.2.circlepath")
+                    }
                 }
                 if let problem = preferencesStore.saveProblem {
                     Section {
@@ -66,6 +69,7 @@ struct SettingsView: View {
                 case .leagueOrder: LeagueOrderSettingsView()
                 case .about: AboutView()
                 case .diagnostics: ScheduleDiagnosticsView()
+                case .syncDiagnostics: SyncDiagnosticsView()
                 case .disclosure(let id): DisclosureRouteView(id: id)
                 case .license(let resource): LicenseTextView(resource: resource)
                 }

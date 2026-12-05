@@ -76,9 +76,16 @@ extension SyncCoordinator {
     func pullSecrets() async {
         guard consent.isEnabled else { return }
         // An unavailable transport is not an error: the sources keep reading "needs login" and the next
-        // trigger (`.active`, a remote change, a push) tries again.
-        guard let records = try? await transport.fetchAll() else { return }
-        await receiveSecrets(records)
+        // trigger (`.active`, a remote change, a push) tries again. The redacted outcome feeds diagnostics only.
+        do {
+            let records = try await transport.fetchAll()
+            noteFetch(.fetched(count: records.count, at: now()))
+            await receiveSecrets(records)
+        } catch let error as SecretsTransportError {
+            noteFetch(.failed(reason: Self.transportReason(of: error), at: now()))
+        } catch {
+            noteFetch(.failed(reason: .other, at: now()))
+        }
     }
 
     func receiveSecrets(_ records: [SecretRecord]) async {

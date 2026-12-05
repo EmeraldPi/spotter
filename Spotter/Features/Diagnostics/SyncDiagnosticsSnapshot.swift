@@ -1,0 +1,24 @@
+import CloudSync
+import Foundation
+
+/// Everything the Sync diagnostics screen shows, as plain redacted values: counts, key names, reason classes and
+/// timestamps. No record, secret, URL or Error ever reaches this type.
+struct SyncDiagnosticsSnapshot: Equatable {
+    var isEnabled: Bool
+    var availability: SyncAvailability
+    var accountSignedIn: Bool
+    var initialSyncSeen: Bool
+    var pushHeld: Bool
+    var lastSyncedAt: Date?
+    /// The subset of `SyncKeys.all` currently present locally (key names are fixed constants, never content).
+    var kvsKeysPresent: [String]
+    var localChangesPending: Bool
+    var deferredRemoteChanges: Int
+    var sourcesAwaitingCredentials: Int
+    var uploadsWaiting: Int
+    var syncedListPendingDelivery: Bool
+    var lastFetch: SyncCloudCallReport?
+    var lastSubscribe: SyncCloudCallReport?
+    var restoredFromCloud: Bool
+    var openConflicts: Int
+}

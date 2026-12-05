@@ -1,0 +1,114 @@
+import CloudSync
+import Foundation
+
+/// Pure projection of a redacted sync snapshot into display sections. Only counts, fixed key names, reason classes
+/// and timestamps are used; no record, secret, URL or Error is ever interpolated.
+///
+/// OWNER COPY REVIEW: every string in this file is new, unreviewed copy.
+enum SyncDiagnosticsPresentation {
+    static let screenTitle = "Sync Diagnostics"
+    static let statusTitle = "Status"
+    static let localStateTitle = "Local state"
+    static let keyValueTitle = "iCloud Key-Value Store"
+    static let transportTitle = "Secrets transport"
+    static let noKeysText = "None present yet."
+    static let neverText = "Never"
+    static let yesText = "Yes"
+    static let noText = "No"
+    static let signedInText = "Signed in to iCloud"
+    static let signedOutText = "Not signed in"
+    static let handshakeSeenText = "Seen"
+    static let handshakeWaitingText = "Not seen yet — waiting for iCloud's first sync"
+    static let containerText = "Container iCloud.com.emeraldpi.spotter"
+    static let environmentText =
+        "TestFlight and App Store builds use the production CloudKit environment. Development builds use development."
+    static let waitingFooter =
+        "Sync is waiting for iCloud's first key-value sync. If this persists, check that this device is signed in to iCloud with iCloud Drive on, has a working network path to Apple (no VPN or content filter blocking it), then relaunch Spotter. Your data stays on this device meanwhile."
+
+    static func sections(for snapshot: SyncDiagnosticsSnapshot, locale: Locale, timeZone: TimeZone) -> [SyncDiagnosticsSection] {
+        [
+            SyncDiagnosticsSection(
+                title: statusTitle,
+                rows: [
+                    row("Sync with iCloud", snapshot.isEnabled ? "On" : "Off"),
+                    row("Status", SyncStatusPresentation.footer(availability: snapshot.availability)),
+                    row("iCloud account", snapshot.accountSignedIn ? signedInText : signedOutText),
+                    row(
+                        "First iCloud handshake",
+                        snapshot.initialSyncSeen ? handshakeSeenText : handshakeWaitingText),
+                    row("Last synced", lastSyncedText(snapshot.lastSyncedAt, locale: locale, timeZone: timeZone)),
+                ],
+                footer: showsWaitingHelp(snapshot) ? waitingFooter : nil),
+            SyncDiagnosticsSection(
+                title: localStateTitle,
+                rows: [
+                    row("Local changes pending", snapshot.localChangesPending ? yesText : noText),
+                    row("Deferred remote changes", "\(snapshot.deferredRemoteChanges)"),
+                    row("Synced list waiting to land", snapshot.syncedListPendingDelivery ? yesText : noText),
+                    row("Sources waiting for credentials", "\(snapshot.sourcesAwaitingCredentials)"),
+                    row("Secret uploads waiting", "\(snapshot.uploadsWaiting)"),
+                    row("Open conflicts", "\(snapshot.openConflicts)"),
+                    row("Restored from cloud at launch", snapshot.restoredFromCloud ? yesText : noText),
+                    row("Push held after account switch", snapshot.pushHeld ? yesText : noText),
+                ],
+                footer: nil),
+            SyncDiagnosticsSection(
+                title: keyValueTitle,
+                rows: [row("Keys present locally", keysText(snapshot.kvsKeysPresent))],
+                footer: nil),
+            SyncDiagnosticsSection(
+                title: transportTitle,
+                rows: [
+                    row("Last secrets fetch", callText(snapshot.lastFetch, locale: locale, timeZone: timeZone)),
+                    row("Last push subscription", callText(snapshot.lastSubscribe, locale: locale, timeZone: timeZone)),
+                    row("CloudKit container", containerText),
+                    row("CloudKit environment", environmentText),
+                ],
+                footer: nil),
+        ]
+    }
+
+    static func showsWaitingHelp(_ snapshot: SyncDiagnosticsSnapshot) -> Bool {
+        snapshot.isEnabled && !snapshot.initialSyncSeen && snapshot.accountSignedIn
+    }
+
+    private static func row(_ title: String, _ detail: String) -> SyncDiagnosticsRow {
+        SyncDiagnosticsRow(title: title, detail: detail)
+    }
+
+    private static func lastSyncedText(_ date: Date?, locale: Locale, timeZone: TimeZone) -> String {
+        guard let date else { return neverText }
+        return "Up to date · " + date.formatted(
+            Date.RelativeFormatStyle(presentation: .named, unitsStyle: .wide).locale(locale))
+    }
+
+    private static func keysText(_ keys: [String]) -> String {
+        guard !keys.isEmpty else { return noKeysText }
+        return "\(keys.count) of \(SyncKeys.all.count) present: " + keys.sorted().joined(separator: ", ")
+    }
+
+    private static func callText(_ report: SyncCloudCallReport?, locale: Locale, timeZone: TimeZone) -> String {
+        switch report {
+        case .none: return neverText
+        case .fetched(let count, let at):
+            return "\(count) records · " + timestampText(at, locale: locale, timeZone: timeZone)
+        case .subscribed(let at):
+            return "Registered · " + timestampText(at, locale: locale, timeZone: timeZone)
+        case .failed(let reason, let at):
+            return reasonText(reason) + " · " + timestampText(at, locale: locale, timeZone: timeZone)
+        }
+    }
+
+    private static func reasonText(_ reason: SecretsTransportError.Reason) -> String {
+        switch reason {
+        case .noAccount: "No iCloud account"
+        case .quotaExceeded: "iCloud storage full"
+        case .network: "Network or service unavailable"
+        case .other: "Failed"
+        }
+    }
+
+    private static func timestampText(_ date: Date, locale: Locale, timeZone: TimeZone) -> String {
+        date.formatted(Date.FormatStyle(date: .abbreviated, time: .standard, locale: locale, timeZone: timeZone))
+    }
+}

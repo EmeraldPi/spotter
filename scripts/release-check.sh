@@ -63,20 +63,27 @@ check_tv_plist() {
   if [ "$ok" = 1 ]; then pass "$2"; else fail "$2"; fi
 }
 
-check_entitlements_files() { # <label> <entitlements file>...  — each file holds EXACTLY the four sync keys (no more, no fewer)
+check_entitlements_files() { # <label> <ios entitlements> <tvos entitlements> — iOS holds EXACTLY the four
+  # sync keys (no more, no fewer); tvOS holds those plus aps-environment, which tvOS App Store validation
+  # requires on any app containing icloud-services (CloudKit needs it internally; the app registers no push).
   local label="$1"; shift
   if python3 -I - "$@" <<'PY2'
 import plistlib, sys
-want = {
+base = {
     "com.apple.developer.ubiquity-kvstore-identifier": "$(TeamIdentifierPrefix)com.emeraldpi.spotter",
     "com.apple.developer.icloud-container-identifiers": ["iCloud.com.emeraldpi.spotter"],
     "com.apple.developer.icloud-services": ["CloudKit"],
     "keychain-access-groups": ["$(AppIdentifierPrefix)com.emeraldpi.spotter"],
 }
-for path in sys.argv[1:]:
-    with open(path, "rb") as f:
-        got = plistlib.load(f)
-    assert got == want, "%s: %r" % (path, got)
+want_tv = dict(base)
+want_tv["aps-environment"] = "development"
+ios, tvos = sys.argv[1], sys.argv[2]
+with open(ios, "rb") as f:
+    got_ios = plistlib.load(f)
+with open(tvos, "rb") as f:
+    got_tv = plistlib.load(f)
+assert got_ios == base, "%s: %r" % (ios, got_ios)
+assert got_tv == want_tv, "%s: %r" % (tvos, got_tv)
 PY2
   then pass "$label"; else fail "$label"; fi
 }

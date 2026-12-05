@@ -65,6 +65,12 @@ public final class SyncEngine {
     public var conflicts: [SyncConflict] { state.conflicts }
     /// True until the initial key-value sync has been observed (the engine neither seeds nor pushes meanwhile).
     public var isAwaitingInitialSync: Bool { started && !initialSyncSeen }
+    /// True once the initial key-value sync has been observed (diagnostics only; the pass gate reads `isAwaitingInitialSync`).
+    public var hasSeenInitialSync: Bool { initialSyncSeen }
+    /// The last time a pass finished cleanly, if any (diagnostics only; the Settings footer reads `availability`).
+    public var lastSyncedAt: Date? { state.lastSyncedAt }
+    /// The current iCloud account state (diagnostics only).
+    public var accountState: CloudAccountState { account.current() }
     /// True while pushes are held after an account switch, until the next explicit local edit.
     public var isPushHeld: Bool { state.bases[SyncEngineStateKeys.pushHold] != nil }
     /// The canonical document bodies this device holds, by KVS key (for convergence checks).

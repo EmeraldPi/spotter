@@ -26,14 +26,17 @@ import Testing
     /// Every way an entitlements dictionary can differ from the one the sync design allows: exactly the KVS identifier
     /// (explicit team-prefixed id, so iOS and tvOS share ONE store), the one CloudKit container with the CloudKit service
     /// only (no Drive/Documents), and today's default keychain group. Anything extra or different is a violation.
-    static func entitlementViolations(_ plist: [String: Any]) -> [String] {
+    /// tvOS additionally allows `aps-environment = development`: tvOS App Store validation requires the push
+    /// entitlement on any app containing icloud-services (iOS must not carry it).
+    static func entitlementViolations(_ plist: [String: Any], allowingPush: Bool = false) -> [String] {
         var out: [String] = []
-        let want: [String: Any] = [
+        var want: [String: Any] = [
             "com.apple.developer.ubiquity-kvstore-identifier": "$(TeamIdentifierPrefix)com.emeraldpi.spotter",
             "com.apple.developer.icloud-container-identifiers": ["iCloud.com.emeraldpi.spotter"],
             "com.apple.developer.icloud-services": ["CloudKit"],
             "keychain-access-groups": ["$(AppIdentifierPrefix)com.emeraldpi.spotter"],
         ]
+        if allowingPush { want["aps-environment"] = "development" }
         for key in plist.keys.sorted() where want[key] == nil { out.append("unexpected key \(key)") }
         for (key, value) in want.sorted(by: { $0.key < $1.key }) {
             guard let got = plist[key] else { out.append("missing \(key)"); continue }
@@ -50,7 +53,7 @@ import Testing
 
     @Test func bothAppTargetsPinExactlyTheSyncEntitlements() throws {
         #expect(Self.entitlementViolations(try entitlements("Spotter/Spotter.entitlements")) == [])
-        #expect(Self.entitlementViolations(try entitlements("SpotterTV/SpotterTV.entitlements")) == [])
+        #expect(Self.entitlementViolations(try entitlements("SpotterTV/SpotterTV.entitlements"), allowingPush: true) == [])
     }
 
     @Test func entitlementPinRejectsEveryDeviation() throws {
@@ -67,6 +70,13 @@ import Testing
         var missing = good
         missing["keychain-access-groups"] = nil
         #expect(Self.entitlementViolations(missing) == ["missing keychain-access-groups"])
+        var iosPush = good
+        iosPush["aps-environment"] = "development"
+        #expect(Self.entitlementViolations(iosPush) == ["unexpected key aps-environment"])
+        var tvWrongPush = good
+        tvWrongPush["aps-environment"] = "production"
+        #expect(
+            Self.entitlementViolations(tvWrongPush, allowingPush: true) == ["wrong aps-environment"])
     }
 
     @Test func manifestStillDeclaresNoCollectedDataAfterSync() throws {

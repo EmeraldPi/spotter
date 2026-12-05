@@ -1,0 +1,95 @@
+import CloudSync
+import Foundation
+import SpotterModels
+import Storage
+import Testing
+@testable import Spotter
+
+/// Pins for the Sync diagnostics screen: the stuck-first-handshake state from the owner device, the joined state,
+/// redacted transport outcomes, and the no-secrets invariant over every formatted string.
+@MainActor
+struct SyncDiagnosticsTests {
+    private func strings(_ snapshot: SyncDiagnosticsSnapshot) -> [String] {
+        SyncDiagnosticsPresentation.sections(for: snapshot, locale: Locale(identifier: "en_US"), timeZone: .gmt)
+            .flatMap { [$0.title, $0.footer].compactMap { $0 } + $0.rows.flatMap { [$0.title, $0.detail] } }
+    }
+
+    @Test func waitingOnTheFirstHandshakeReadsAsSyncingWithHelp() async {
+        let cloud = InMemoryCloud()
+        let device = SyncTestDevice(
+            cloud: cloud, secretsCloud: InMemorySecretsCloud(),
+            synthesizesInitialSync: false, cloudInitialSync: false)
+        await device.launch()
+        await device.coordinator.setEnabled(true)
+
+        let snapshot = await device.coordinator.diagnosticsSnapshot()
+        #expect(snapshot.isEnabled)
+        #expect(snapshot.availability == .syncing)
+        #expect(snapshot.accountSignedIn)
+        #expect(!snapshot.initialSyncSeen)
+        #expect(snapshot.lastSyncedAt == nil)
+        #expect(SyncDiagnosticsPresentation.showsWaitingHelp(snapshot))
+        let text = strings(snapshot).joined(separator: "\n")
+        #expect(text.contains(SyncDiagnosticsPresentation.handshakeWaitingText))
+        #expect(text.contains(SyncDiagnosticsPresentation.waitingFooter))
+    }
+
+    @Test func aJoinedDeviceReadsAsUpToDate() async {
+        let cloud = InMemoryCloud()
+        let device = SyncTestDevice(cloud: cloud, secretsCloud: InMemorySecretsCloud())
+        await device.launch()
+        await device.coordinator.setEnabled(true)
+
+        let snapshot = await device.coordinator.diagnosticsSnapshot()
+        #expect(snapshot.isEnabled)
+        #expect(snapshot.initialSyncSeen)
+        #expect(snapshot.lastSyncedAt != nil)
+        if case .upToDate = snapshot.availability {} else { Issue.record("expected up-to-date, got \(snapshot.availability)") }
+        #expect(!SyncDiagnosticsPresentation.showsWaitingHelp(snapshot))
+        #expect(snapshot.lastFetch != nil)
+        #expect(snapshot.lastSubscribe != nil)
+    }
+
+    @Test func anOfflineTransportRecordsRedactedFetchAndSubscribeFailures() async {
+        let cloud = InMemoryCloud()
+        let device = SyncTestDevice(cloud: cloud, secretsCloud: InMemorySecretsCloud())
+        device.transport.setCondition(.offline)
+        await device.launch()
+
+        let snapshot = await device.coordinator.diagnosticsSnapshot()
+        if case .failed(let fetchReason, _) = snapshot.lastFetch {
+            #expect(fetchReason == .network)
+        } else {
+            Issue.record("expected a failed fetch, got \(String(describing: snapshot.lastFetch))")
+        }
+        if case .failed(let subscribeReason, _) = snapshot.lastSubscribe {
+            #expect(subscribeReason == .network)
+        } else {
+            Issue.record("expected a failed subscribe, got \(String(describing: snapshot.lastSubscribe))")
+        }
+        let text = strings(snapshot).joined(separator: "\n")
+        #expect(text.contains("Network or service unavailable"))
+    }
+
+    @Test func transportReasonsMapToRedactedClasses() {
+        #expect(SyncCoordinator.transportReason(of: .unavailable(.noAccount)) == .noAccount)
+        #expect(SyncCoordinator.transportReason(of: .unavailable(.network)) == .network)
+        #expect(SyncCoordinator.transportReason(of: .unavailable(.quotaExceeded)) == .quotaExceeded)
+        #expect(SyncCoordinator.transportReason(of: .unreadableExisting) == .other)
+    }
+
+    @Test func noFormattedStringEverCarriesASecret() async throws {
+        let cloud = InMemoryCloud()
+        let device = SyncTestDevice(cloud: cloud, secretsCloud: InMemorySecretsCloud())
+        await device.launch()
+        await device.coordinator.setEnabled(true)
+        _ = try await device.add(device.xtream)
+        _ = try await device.add(device.m3u)
+        await device.flush()
+
+        let snapshot = await device.coordinator.diagnosticsSnapshot()
+        let text = strings(snapshot).joined(separator: "\n")
+        #expect(!text.contains("pw-secret-1"))
+        #expect(!text.contains("tok-secret-2"))
+    }
+}

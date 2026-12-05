@@ -15,6 +15,52 @@ enum SyncPreviewData {
     /// The demo's fixed instant (never the wall clock), so captures and tests read the same on every run.
     static let demoInstant = Date(timeIntervalSince1970: 1_800_000_000)
 
+    enum SyncDiagnosticsScenario {
+        /// The stuck phone: enabled, signed in, still waiting for iCloud's first handshake.
+        case syncing
+        case upToDate
+        case unavailable
+        case fetchFailed
+    }
+
+    static func diagnosticsSnapshot(for scenario: SyncDiagnosticsScenario) -> SyncDiagnosticsSnapshot {
+        switch scenario {
+        case .syncing:
+            SyncDiagnosticsSnapshot(
+                isEnabled: true, availability: .syncing, accountSignedIn: true, initialSyncSeen: false,
+                pushHeld: false, lastSyncedAt: nil, kvsKeysPresent: [], localChangesPending: false,
+                deferredRemoteChanges: 0, sourcesAwaitingCredentials: 0, uploadsWaiting: 0,
+                syncedListPendingDelivery: false, lastFetch: nil, lastSubscribe: nil,
+                restoredFromCloud: false, openConflicts: 0)
+        case .upToDate:
+            SyncDiagnosticsSnapshot(
+                isEnabled: true, availability: .upToDate(demoInstant), accountSignedIn: true, initialSyncSeen: true,
+                pushHeld: false, lastSyncedAt: demoInstant, kvsKeysPresent: SyncKeys.all,
+                localChangesPending: false, deferredRemoteChanges: 0, sourcesAwaitingCredentials: 0,
+                uploadsWaiting: 0, syncedListPendingDelivery: false,
+                lastFetch: .fetched(count: 3, at: demoInstant),
+                lastSubscribe: .subscribed(at: demoInstant),
+                restoredFromCloud: false, openConflicts: 0)
+        case .unavailable:
+            SyncDiagnosticsSnapshot(
+                isEnabled: true, availability: .unavailable, accountSignedIn: false, initialSyncSeen: false,
+                pushHeld: false, lastSyncedAt: nil, kvsKeysPresent: [], localChangesPending: true,
+                deferredRemoteChanges: 0, sourcesAwaitingCredentials: 0, uploadsWaiting: 0,
+                syncedListPendingDelivery: false, lastFetch: nil, lastSubscribe: nil,
+                restoredFromCloud: false, openConflicts: 0)
+        case .fetchFailed:
+            SyncDiagnosticsSnapshot(
+                isEnabled: true, availability: .syncing, accountSignedIn: true, initialSyncSeen: true,
+                pushHeld: false, lastSyncedAt: demoInstant.addingTimeInterval(-3600),
+                kvsKeysPresent: [SyncKeys.preferences], localChangesPending: true,
+                deferredRemoteChanges: 1, sourcesAwaitingCredentials: 2, uploadsWaiting: 1,
+                syncedListPendingDelivery: true,
+                lastFetch: .failed(reason: .network, at: demoInstant),
+                lastSubscribe: .subscribed(at: demoInstant.addingTimeInterval(-3600)),
+                restoredFromCloud: false, openConflicts: 0)
+        }
+    }
+
     static func snapshot(for scenario: SyncDemoArgument.Scenario) -> SyncSettingsSnapshot {
         switch scenario {
         case .conflict:
