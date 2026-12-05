@@ -26,6 +26,7 @@ extension SyncCoordinator {
     func requestSynchronize() -> Bool {
         let accepted = store.synchronize()
         lastSynchronizeAccepted = accepted
+        lastSynchronizeAt = now()
         return accepted
     }
 
@@ -55,6 +56,8 @@ extension SyncCoordinator {
             pushHeld: engine.isPushHeld,
             lastSyncedAt: engine.lastSyncedAt,
             kvsKeysPresent: SyncKeys.all.filter { store.data(forKey: $0) != nil },
+            lastKVSNotification: store.lastRawNotification,
+            lastSynchronizeAt: lastSynchronizeAt,
             localChangesPending: dirty || pendingApply != nil,
             deferredRemoteChanges: deferredChanges.count,
             sourcesAwaitingCredentials: awaitingCredentials.count,

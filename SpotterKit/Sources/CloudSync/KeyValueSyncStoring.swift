@@ -17,4 +17,12 @@ public protocol KeyValueSyncStoring: AnyObject {
     var rejectedKeys: Set<String> { get }
     /// Single-consumer stream of changes reported to this device.
     var changes: AsyncStream<KeyValueSyncChange> { get }
+    /// The last raw notification the store received, before allowlist filtering (diagnostics only). `nil` when
+    /// none has arrived yet. Counts and codes only, never key names or values.
+    var lastRawNotification: KVSNotificationRecord? { get }
+}
+
+extension KeyValueSyncStoring {
+    /// Fakes that never see a system notification report none.
+    public var lastRawNotification: KVSNotificationRecord? { nil }
 }

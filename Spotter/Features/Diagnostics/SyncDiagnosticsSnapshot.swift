@@ -13,6 +13,11 @@ struct SyncDiagnosticsSnapshot: Equatable {
     var lastSyncedAt: Date?
     /// The subset of `SyncKeys.all` currently present locally (key names are fixed constants, never content).
     var kvsKeysPresent: [String]
+    /// The last raw key-value notification the store received, or `nil` when none has arrived yet. Counts and
+    /// codes only — the direct answer to "is the system talking to us at all?".
+    var lastKVSNotification: KVSNotificationRecord?
+    /// When the last sync request was made, if any.
+    var lastSynchronizeAt: Date?
     var localChangesPending: Bool
     var deferredRemoteChanges: Int
     var sourcesAwaitingCredentials: Int

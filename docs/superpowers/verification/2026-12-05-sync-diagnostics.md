@@ -62,6 +62,16 @@ in the app could say which gate was stuck. This record covers the diagnostics sc
   join test, release-check 17 PASS incl. final TV compile of the renamed probe, rules-check 22 + 1). The full tvOS
   UI suite was not re-run for v2/v3: the only TV-visible deltas are added rows rendered through the already-audited
   path, and disk pressure (see below) made a second 85-test run unsafe; next Xcode Cloud build covers it.
+- v4 (same session): two rows added to the Key-Value Store section — "Last key-value signal" (the last raw system
+  notification: reason name or `Unrecognized signal (code N)` / `No signal received yet`, key count, timestamp) and
+  "Last sync request" (`Yes/No · timestamp`, `Not attempted yet`). Seams: `KVSNotificationRecord` (new, pure),
+  `KeyValueSyncStoring.lastRawNotification` (default `nil`; real store records every notification pre-filter under
+  a lock, in-memory fake records every emission), coordinator stamps `lastSynchronizeAt`, snapshot carries both,
+  views render generically (no iOS/tvOS view change). Pins: stuck device shows request-stamped + no signal;
+  joined device shows neither raw signal (synthesis bypasses the store); a delivered server change reads
+  `server change · N keys`. Re-verified: package 382/29, hosted 696/92, release-check 17 PASS, rules-check 22 + 1.
+  tvOS UI suite not re-run (same reasoning as v2/v3: rows only, audited path). Rejected alternative: `Logger`/
+  `os_log` instrumentation — banned by `rules-check no-logging`, so the evidence surfaces in-app instead.
 
 ## Environment note (2026-12-05)
 

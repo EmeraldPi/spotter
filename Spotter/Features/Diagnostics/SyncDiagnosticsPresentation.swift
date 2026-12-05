@@ -58,6 +58,14 @@ enum SyncDiagnosticsPresentation {
                 rows: [
                     row("Keys present locally", keysText(snapshot.kvsKeysPresent)),
                     row("System accepted sync requests", acceptedText(snapshot.kvsSynchronizeAccepted)),
+                    row(
+                        "Last key-value signal",
+                        signalText(snapshot.lastKVSNotification, locale: locale, timeZone: timeZone)),
+                    row(
+                        "Last sync request",
+                        syncRequestText(
+                            snapshot.kvsSynchronizeAccepted, at: snapshot.lastSynchronizeAt,
+                            locale: locale, timeZone: timeZone)),
                 ],
                 footer: nil),
             SyncDiagnosticsSection(
@@ -94,6 +102,19 @@ enum SyncDiagnosticsPresentation {
     private static func acceptedText(_ accepted: Bool?) -> String {
         guard let accepted else { return notAttemptedText }
         return accepted ? yesText : noText
+    }
+
+    private static func signalText(_ record: KVSNotificationRecord?, locale: Locale, timeZone: TimeZone) -> String {
+        guard let record else { return "No signal received yet" }
+        let kind = KVSNotificationRecord.reasonName(for: record.reasonCode)
+            ?? "Unrecognized signal (code \(record.reasonCode.map(String.init(describing:)) ?? "missing"))"
+        return "\(kind) · \(record.keyCount) keys · " + timestampText(record.at, locale: locale, timeZone: timeZone)
+    }
+
+    private static func syncRequestText(_ accepted: Bool?, at date: Date?, locale: Locale, timeZone: TimeZone) -> String {
+        guard let accepted else { return notAttemptedText }
+        guard let date else { return accepted ? yesText : noText }
+        return (accepted ? yesText : noText) + " · " + timestampText(date, locale: locale, timeZone: timeZone)
     }
 
     private static func callText(_ report: SyncCloudCallReport?, locale: Locale, timeZone: TimeZone) -> String {

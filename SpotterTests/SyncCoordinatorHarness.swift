@@ -23,6 +23,7 @@ final class CountingKeyValueStore: KeyValueSyncStoring {
     @discardableResult func synchronize() -> Bool { base.synchronize() }
     var rejectedKeys: Set<String> { base.rejectedKeys }
     var changes: AsyncStream<KeyValueSyncChange> { base.changes }
+    var lastRawNotification: KVSNotificationRecord? { base.lastRawNotification }
 }
 
 /// Holds the coordinator's debounce timer until the test fires it.

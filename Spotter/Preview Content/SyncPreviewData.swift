@@ -29,7 +29,7 @@ enum SyncPreviewData {
             SyncDiagnosticsSnapshot(
                 isEnabled: true, availability: .syncing, accountSignedIn: true, initialSyncSeen: false,
                 kvsSynchronizeAccepted: true, pushHeld: false, lastSyncedAt: nil, kvsKeysPresent: [],
-                localChangesPending: false,
+                lastKVSNotification: nil, lastSynchronizeAt: demoInstant, localChangesPending: false,
                 deferredRemoteChanges: 0, sourcesAwaitingCredentials: 0, uploadsWaiting: 0,
                 syncedListPendingDelivery: false, lastFetch: nil, lastSubscribe: nil,
                 restoredFromCloud: false, openConflicts: 0)
@@ -37,6 +37,8 @@ enum SyncPreviewData {
             SyncDiagnosticsSnapshot(
                 isEnabled: true, availability: .upToDate(demoInstant), accountSignedIn: true, initialSyncSeen: true,
                 kvsSynchronizeAccepted: true, pushHeld: false, lastSyncedAt: demoInstant, kvsKeysPresent: SyncKeys.all,
+                lastKVSNotification: KVSNotificationRecord(reasonCode: 1, keyCount: 3, at: demoInstant),
+                lastSynchronizeAt: demoInstant,
                 localChangesPending: false, deferredRemoteChanges: 0, sourcesAwaitingCredentials: 0,
                 uploadsWaiting: 0, syncedListPendingDelivery: false,
                 lastFetch: .fetched(count: 3, at: demoInstant),
@@ -46,7 +48,7 @@ enum SyncPreviewData {
             SyncDiagnosticsSnapshot(
                 isEnabled: true, availability: .unavailable, accountSignedIn: false, initialSyncSeen: false,
                 kvsSynchronizeAccepted: true, pushHeld: false, lastSyncedAt: nil, kvsKeysPresent: [],
-                localChangesPending: true,
+                lastKVSNotification: nil, lastSynchronizeAt: nil, localChangesPending: true,
                 deferredRemoteChanges: 0, sourcesAwaitingCredentials: 0, uploadsWaiting: 0,
                 syncedListPendingDelivery: false, lastFetch: nil, lastSubscribe: nil,
                 restoredFromCloud: false, openConflicts: 0)
@@ -54,7 +56,9 @@ enum SyncPreviewData {
             SyncDiagnosticsSnapshot(
                 isEnabled: true, availability: .syncing, accountSignedIn: true, initialSyncSeen: true,
                 kvsSynchronizeAccepted: true, pushHeld: false, lastSyncedAt: demoInstant.addingTimeInterval(-3600),
-                kvsKeysPresent: [SyncKeys.preferences], localChangesPending: true,
+                kvsKeysPresent: [SyncKeys.preferences],
+                lastKVSNotification: KVSNotificationRecord(reasonCode: 0, keyCount: 1, at: demoInstant),
+                lastSynchronizeAt: demoInstant, localChangesPending: true,
                 deferredRemoteChanges: 1, sourcesAwaitingCredentials: 2, uploadsWaiting: 1,
                 syncedListPendingDelivery: true,
                 lastFetch: .failed(reason: .network, code: "CKError networkFailure", at: demoInstant),

@@ -113,6 +113,8 @@ final class SyncCoordinator: SourceCredentialGating {
     @ObservationIgnored var lastSubscribeReport: SyncCloudCallReport?
     /// Whether the system key-value store accepted the last sync request (diagnostics only).
     @ObservationIgnored var lastSynchronizeAccepted: Bool?
+    /// When the last sync request was made (diagnostics only).
+    @ObservationIgnored var lastSynchronizeAt: Date?
 
     /// The last synced source list the engine produced and how far its delivery got.
     struct PendingApply {

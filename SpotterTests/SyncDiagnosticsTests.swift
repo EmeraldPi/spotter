@@ -28,10 +28,31 @@ struct SyncDiagnosticsTests {
         #expect(snapshot.accountSignedIn)
         #expect(!snapshot.initialSyncSeen)
         #expect(snapshot.lastSyncedAt == nil)
+        // Nothing ever arrived from the system, but the request went out: the exact stuck-phone shape.
+        #expect(snapshot.lastKVSNotification == nil)
+        #expect(snapshot.lastSynchronizeAt != nil)
         #expect(SyncDiagnosticsPresentation.showsWaitingHelp(snapshot))
         let text = strings(snapshot).joined(separator: "\n")
         #expect(text.contains(SyncDiagnosticsPresentation.handshakeWaitingText))
         #expect(text.contains(SyncDiagnosticsPresentation.waitingFooter))
+        #expect(text.contains("No signal received yet"))
+    }
+
+    @Test func aDeliveredServerChangeShowsAsTheLastSignal() async throws {
+        let cloud = InMemoryCloud()
+        let a = SyncTestDevice(cloud: cloud, secretsCloud: InMemorySecretsCloud())
+        let b = SyncTestDevice(cloud: cloud, secretsCloud: InMemorySecretsCloud())
+        await a.launch()
+        await b.launch()
+        try await a.add(a.m3u)
+        await a.deliver([a, b])
+
+        let snapshot = await b.coordinator.diagnosticsSnapshot()
+        #expect(snapshot.lastKVSNotification?.reasonCode == 0)
+        #expect((snapshot.lastKVSNotification?.keyCount ?? 0) > 0)
+        #expect(snapshot.lastKVSNotification?.at != nil)
+        let text = strings(snapshot).joined(separator: "\n")
+        #expect(text.contains("server change"))
     }
 
     @Test func aJoinedDeviceReadsAsUpToDate() async {
@@ -49,6 +70,11 @@ struct SyncDiagnosticsTests {
         #expect(snapshot.lastFetch != nil)
         #expect(snapshot.lastSubscribe != nil)
         #expect(snapshot.kvsSynchronizeAccepted == true)
+        #expect(snapshot.lastSynchronizeAt != nil)
+        // The fake path synthesizes the handshake above the store, so no raw signal was observed.
+        #expect(snapshot.lastKVSNotification == nil)
+        let text = strings(snapshot).joined(separator: "\n")
+        #expect(text.contains("No signal received yet"))
     }
 
     @Test func aDeviceWithoutATokenButWithCloudKitJoins() async {

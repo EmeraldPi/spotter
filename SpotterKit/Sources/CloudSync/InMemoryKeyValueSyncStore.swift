@@ -22,6 +22,9 @@ public final class InMemoryKeyValueSyncStore: KeyValueSyncStoring {
     /// How many times `synchronize()` was called.
     public private(set) var synchronizeCount = 0
     public private(set) var rejectedKeys: Set<String> = []
+    /// The last change emitted through the stream (diagnostics only): the fake's stand-in for a system
+    /// notification. Counts and codes only.
+    public private(set) var lastRawNotification: KVSNotificationRecord?
 
     private let continuation: AsyncStream<KeyValueSyncChange>.Continuation
     private weak var cloud: InMemoryCloud?
@@ -111,6 +114,16 @@ public final class InMemoryKeyValueSyncStore: KeyValueSyncStoring {
     private func emit(_ reason: KeyValueSyncChange.Reason, _ keys: Set<String>) {
         let change = KeyValueSyncChange(reason: reason, keys: keys.sorted())
         delivered.append(change)
+        lastRawNotification = KVSNotificationRecord(reasonCode: reasonCode(for: reason), keyCount: keys.count, at: Date())
         continuation.yield(change)
+    }
+
+    private func reasonCode(for reason: KeyValueSyncChange.Reason) -> Int {
+        switch reason {
+        case .serverChange: 0
+        case .initialSync: 1
+        case .quotaViolation: 2
+        case .accountChange: 3
+        }
     }
 }
