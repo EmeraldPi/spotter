@@ -1,6 +1,6 @@
 # iCloud sync — verification record (Tasks 0–12 + final-review fix wave)
 
-Status: implementation complete on branch `icloud-sync` (not merged). **Verification pending owner checks + owner device checklist below.** Final gate run on final code SHA `3bded7c` (fix wave) unless noted; docs-only commits after it change no product code.
+Status: implementation complete on branch `icloud-sync`, merged to `main` alongside the AirPlay follow-up. **Verification pending owner checks + owner device checklist below.** Final gate run on final code SHA `3bded7c` (fix wave) unless noted; docs-only commits after it change no product code.
 
 ## Gate results (automated)
 

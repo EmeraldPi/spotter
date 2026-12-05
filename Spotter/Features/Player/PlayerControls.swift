@@ -12,7 +12,7 @@ struct PlayerControls: View {
     var onInteract: () -> Void = {}
     /// The Picture in Picture binding; nil in previews and before the view has appeared.
     var pip: PlayerPiPController?
-    /// Whether the two control rows are showing. The notice between them is always shown.
+    /// Whether the two control rows are showing. The stays-local AirPlay notice between them is always shown.
     var isShown = true
     /// The player's own window scene; Rotate acts on it alone.
     var sceneID: String?
