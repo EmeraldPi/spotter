@@ -69,8 +69,8 @@ public final class SyncEngine {
     public var hasSeenInitialSync: Bool { initialSyncSeen }
     /// The last time a pass finished cleanly, if any (diagnostics only; the Settings footer reads `availability`).
     public var lastSyncedAt: Date? { state.lastSyncedAt }
-    /// The current iCloud account state (diagnostics only).
-    public var accountState: CloudAccountState { account.current() }
+    /// The current iCloud account state (diagnostics only; passes read it through `checkAccount`).
+    public func accountState() async -> CloudAccountState { await account.current() }
     /// True while pushes are held after an account switch, until the next explicit local edit.
     public var isPushHeld: Bool { state.bases[SyncEngineStateKeys.pushHold] != nil }
     /// The canonical document bodies this device holds, by KVS key (for convergence checks).
@@ -156,7 +156,7 @@ public final class SyncEngine {
         let snapshot = local()
         lastLocal = Self.cleared(snapshot)
         await recordReported(snapshot)
-        let access = checkAccount()
+        let access = await checkAccount()
         return await cycle(local: snapshot, fingerprint: access.fingerprint)
     }
 
@@ -171,7 +171,7 @@ public final class SyncEngine {
         let snapshot = local()
         let previous = lastLocal ?? snapshot
         let changed = Self.cleared(snapshot) != Self.cleared(previous) || !snapshot.deletedSources.isEmpty
-        let access = checkAccount()
+        let access = await checkAccount()
         if changed {
             await record(from: previous, to: snapshot)
             if !access.switched { state.bases[SyncEngineStateKeys.pushHold] = nil }
@@ -207,7 +207,7 @@ public final class SyncEngine {
         await recordReported(snapshot)
         // Account FIRST: a switch resets the gate, and only then may this event's `.initialSync` open it, under
         // the (possibly new) account. Cached values and other reasons never open it.
-        let access = checkAccount(force: change.reason == .accountChange)
+        let access = await checkAccount(force: change.reason == .accountChange)
         if change.reason == .initialSync { initialSyncSeen = true }
         return await cycle(local: snapshot, fingerprint: access.fingerprint)
     }
@@ -221,8 +221,8 @@ public final class SyncEngine {
         guard started else { return SyncEngineOutcome() }
         let snapshot = local()
         await recordReported(snapshot)
-        if consent != .enabled { noteSwitchWhileOff() }
-        let access = checkAccount()
+        if consent != .enabled { await noteSwitchWhileOff() }
+        let access = await checkAccount()
         return await cycle(local: snapshot, fingerprint: access.fingerprint)
     }
 
@@ -243,7 +243,7 @@ public final class SyncEngine {
         }
         let snapshot = local()
         await recordReported(snapshot)
-        let access = checkAccount(force: state.bases[SyncEngineStateKeys.pendingSwitch] != nil)
+        let access = await checkAccount(force: state.bases[SyncEngineStateKeys.pendingSwitch] != nil)
         return await cycle(local: snapshot, fingerprint: access.fingerprint)
     }
 
@@ -264,7 +264,7 @@ public final class SyncEngine {
             await persist()
             return SyncEngineOutcome()
         }
-        let access = checkAccount()
+        let access = await checkAccount()
         let stamp = await stamp()
         var source = record.source
         switch row.field {
@@ -357,13 +357,13 @@ public final class SyncEngine {
     }
 
     /// Decides whether the cloud may be touched, and applies an account switch (D4) when one is seen.
-    private func checkAccount(force: Bool = false) -> Access {
+    private func checkAccount(force: Bool = false) async -> Access {
         guard consent == .enabled else {
-            noteSwitchWhileOff(force: force)
+            await noteSwitchWhileOff(force: force)
             availability = consent == .disabled ? .disabled : .unavailable
             return Access(fingerprint: nil)
         }
-        switch account.current() {
+        switch await account.current() {
         case .unavailable:
             if force { applySwitch(to: nil) }
             availability = .unavailable
@@ -392,9 +392,9 @@ public final class SyncEngine {
     }
 
     /// Remembers (in state, so it survives a restart) that the account changed while sync was off.
-    private func noteSwitchWhileOff(force: Bool = false) {
+    private func noteSwitchWhileOff(force: Bool = false) async {
         var moved = force
-        if case .available(let fingerprint) = account.current(), let stored = state.accountFingerprint, stored != fingerprint {
+        if case .available(let fingerprint) = await account.current(), let stored = state.accountFingerprint, stored != fingerprint {
             moved = true
         }
         if moved { state.bases[SyncEngineStateKeys.pendingSwitch] = Data([1]) }
@@ -723,7 +723,7 @@ public final class SyncEngine {
             if !(await saveDurable()) {
                 blocked = true
             } else {
-                switch push(pending, fingerprint: fingerprint) {
+                switch await push(pending, fingerprint: fingerprint) {
                 case .written:
                     // Our own pushed values are shared basis: the cloud now holds exactly what we have.
                     if pending.contains(where: { $0.key == SyncKeys.sources }), let sourcesBody {
@@ -734,7 +734,7 @@ public final class SyncEngine {
                     // The account moved under us: finish the switch (pull-only, bases dropped) instead of
                     // pretending the pass succeeded.
                     fenced = true
-                    if case .available(let now) = account.current() { applySwitch(to: now) } else { applySwitch(to: nil) }
+                    if case .available(let now) = await account.current() { applySwitch(to: now) } else { applySwitch(to: nil) }
                 }
             }
         }
@@ -768,7 +768,7 @@ public final class SyncEngine {
         }
         state.problem = newerSchema ? .newerSchema : (quota ? .quotaExceeded : nil)
         if fenced {
-            if case .unavailable = account.current() { availability = .unavailable } else { availability = .syncing }
+            if case .unavailable = await account.current() { availability = .unavailable } else { availability = .syncing }
         } else if blocked {
             availability = .unavailable
         } else {
@@ -801,13 +801,13 @@ public final class SyncEngine {
     /// Writes the planned keys unless a budget or the account fence says no. A rejected write leaves that key's
     /// bytes as they were; keys already written by this batch are put back (best effort), so the batch is never
     /// half-applied, and the caller reports quota.
-    private func push(_ pending: [PendingWrite], fingerprint: Data) -> PushResult {
+    private func push(_ pending: [PendingWrite], fingerprint: Data) async -> PushResult {
         let planned = Dictionary(uniqueKeysWithValues: pending.map { ($0.key, $0.envelope) })
         let sizes = SyncKeys.all.map { planned[$0]?.count ?? kvs.data(forKey: $0)?.count ?? 0 }
         guard SyncBudget.fits(perKey: sizes) else { return .quota }
         beforePushForTesting?()
         // Fence: a write queued for the old account must never reach the new one.
-        guard account.current() == .available(fingerprint: fingerprint) else { return .fenced }
+        guard await account.current() == .available(fingerprint: fingerprint) else { return .fenced }
         var written: [(key: String, prior: Data?)] = []
         for write in pending {
             let prior = kvs.data(forKey: write.key)

@@ -14,5 +14,5 @@ public enum CloudAccountState: Sendable, Equatable {
 
 @MainActor
 public protocol CloudAccountProbing {
-    func current() -> CloudAccountState
+    func current() async -> CloudAccountState
 }

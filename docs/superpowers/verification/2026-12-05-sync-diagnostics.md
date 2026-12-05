@@ -35,7 +35,15 @@ in the app could say which gate was stuck. This record covers the diagnostics sc
 - `SyncCloudCallReport.failed` carries the code; the snapshot gains `kvsSynchronizeAccepted` (system `synchronize()`
   result recorded at both call sites); presentation renders both (fetch-failed fixture shows a sample code).
 - `SpotterTests/SyncDiagnosticsTests.swift` (new, hosted): stuck-state pin, joined-state pin, offline fetch/subscribe
-  failure capture, reason mapping, no-secret-in-strings with a real password + token on device.
+  failure capture with codes, unfingerprinted-but-reachable join (the tvOS shape), reason mapping,
+  no-secret-in-strings with a real password + token on device.
+- `UbiquityAccountProbe` renamed `CloudKitAccountProbe` (v3, same session): availability now follows
+  `CKContainer.accountStatus()` — the TV is signed in with working CloudKit yet its ubiquity token is nil, which
+  wrongly gated the whole engine off. Fingerprints with the token when present, empty when absent (two
+  unfingerprinted states never count as a switch; any fingerprint change still resets the gate, so D4 holds).
+  `CloudAccountProbing.current()` and the engine's account reads (`checkAccount`, the `push` fence,
+  `noteSwitchWhileOff`, diagnostics) are async with it. Offline note: no CloudKit reachability now reads as
+  unavailable, same as signed-out — which is what the footer already says.
 - `SpotterTests/PrivacyManifestTests.swift`: entitlement pin learns the tvOS `aps-environment = development`
   allowance; iOS carrying it (or tvOS carrying any other value) still fails.
 - `scripts/release-check.sh`: entitlements check encodes iOS-exactly-four vs tvOS-four-plus-push.
@@ -50,10 +58,10 @@ in the app could say which gate was stuck. This record covers the diagnostics sc
   9/9 pass, 0 failed. Gated classes NOT RUN (spike, loopback, assistive), as usual.
 - `release-check.sh`: 17 PASS. `rules-check.sh`: 22 PASS + 1 INFO (unchanged).
 - tvOS Release build (via release-check) succeeds with the new exception-set members.
-- v2 instrumentation re-verified the same way (package incl. `SyncErrorCodeTests`, hosted 694/92, release-check
-  17 PASS incl. final TV compile, rules-check 22 + 1). The full tvOS UI suite was not re-run for v2: the only
-  TV-visible delta is two added rows rendered through the already-audited path, and disk pressure (see below)
-  made a second 85-test run unsafe; next Xcode Cloud build covers it.
+- v2+v3 re-verified the same way (package incl. `SyncErrorCodeTests`, hosted 695/92 with the unfingerprinted
+  join test, release-check 17 PASS incl. final TV compile of the renamed probe, rules-check 22 + 1). The full tvOS
+  UI suite was not re-run for v2/v3: the only TV-visible deltas are added rows rendered through the already-audited
+  path, and disk pressure (see below) made a second 85-test run unsafe; next Xcode Cloud build covers it.
 
 ## Environment note (2026-12-05)
 

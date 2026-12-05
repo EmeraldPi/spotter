@@ -11,7 +11,7 @@ extension SyncCoordinator {
     ) -> SyncCoordinator {
         let state = SyncLocalStateStore(fileURL: StorageLocation.syncStateFile, flag: SyncEnabledFlag(store: keychain))
         let kvs = UbiquitousKeyValueStore()
-        let engine = SyncEngine(store: kvs, account: UbiquityAccountProbe(), state: state)
+        let engine = SyncEngine(store: kvs, account: CloudKitAccountProbe(), state: state)
         return SyncCoordinator(
             engine: engine, store: kvs, stateStore: state, transport: CloudKitSecretsTransport(),
             secretStore: keychain, loadSecrets: { try await library.secrets(for: $0) },

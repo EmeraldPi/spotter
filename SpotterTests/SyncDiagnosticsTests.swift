@@ -51,6 +51,21 @@ struct SyncDiagnosticsTests {
         #expect(snapshot.kvsSynchronizeAccepted == true)
     }
 
+    @Test func aDeviceWithoutATokenButWithCloudKitJoins() async {
+        // The tvOS shape: CloudKit reachable, no ubiquity token, so no fingerprint. The empty fingerprint
+        // must join cleanly and never read as an account switch.
+        let cloud = InMemoryCloud()
+        let device = SyncTestDevice(cloud: cloud, secretsCloud: InMemorySecretsCloud())
+        device.probe.state = .available(fingerprint: Data())
+        await device.launch()
+        await device.coordinator.setEnabled(true)
+
+        let snapshot = await device.coordinator.diagnosticsSnapshot()
+        #expect(snapshot.accountSignedIn)
+        #expect(snapshot.initialSyncSeen)
+        if case .upToDate = snapshot.availability {} else { Issue.record("expected up-to-date, got \(snapshot.availability)") }
+    }
+
     @Test func anOfflineTransportRecordsRedactedFetchAndSubscribeFailures() async {
         let cloud = InMemoryCloud()
         let device = SyncTestDevice(cloud: cloud, secretsCloud: InMemorySecretsCloud())

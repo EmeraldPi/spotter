@@ -9,5 +9,5 @@ public final class InMemoryAccountProbe: CloudAccountProbing {
         self.state = state
     }
 
-    public func current() -> CloudAccountState { state }
+    public func current() async -> CloudAccountState { state }
 }

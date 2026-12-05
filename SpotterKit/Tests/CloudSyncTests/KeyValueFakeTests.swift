@@ -157,11 +157,11 @@ struct KeyValueFakeTests {
         #expect(digest != CloudAccountState.identityDigest(ofArchivedToken: Data("other".utf8)))
     }
 
-    @Test func inMemoryProbeReportsWhatItWasGiven() {
-        let probe = InMemoryAccountProbe(.unavailable)
-        #expect(probe.current() == .unavailable)
-        probe.state = .available(fingerprint: Data([1]))
-        #expect(probe.current() == .available(fingerprint: Data([1])))
+    @Test func inMemoryProbeReportsWhatItWasGiven() async {
+        let probe = await InMemoryAccountProbe(.unavailable)
+        #expect(await probe.current() == .unavailable)
+        await MainActor.run { probe.state = .available(fingerprint: Data([1])) }
+        #expect(await probe.current() == .available(fingerprint: Data([1])))
     }
 
     @Test func quotaFailuresDoNotSurviveAnAccountSwitch() {

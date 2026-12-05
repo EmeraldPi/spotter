@@ -45,7 +45,7 @@ extension SyncCoordinator {
     /// A point-in-time, redacted picture of sync state. Reads only: no pass, fetch or write is triggered.
     func diagnosticsSnapshot() async -> SyncDiagnosticsSnapshot {
         let signedIn: Bool
-        if case .available = engine.accountState { signedIn = true } else { signedIn = false }
+        if case .available = await engine.accountState() { signedIn = true } else { signedIn = false }
         return SyncDiagnosticsSnapshot(
             isEnabled: isEnabled,
             availability: availability,
