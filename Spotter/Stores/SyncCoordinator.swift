@@ -111,6 +111,8 @@ final class SyncCoordinator: SourceCredentialGating {
     /// Redacted outcomes of the last secrets-transport calls (diagnostics only; recording never changes behavior).
     @ObservationIgnored var lastFetchReport: SyncCloudCallReport?
     @ObservationIgnored var lastSubscribeReport: SyncCloudCallReport?
+    /// Whether the system key-value store accepted the last sync request (diagnostics only).
+    @ObservationIgnored var lastSynchronizeAccepted: Bool?
 
     /// The last synced source list the engine produced and how far its delivery got.
     struct PendingApply {
@@ -202,7 +204,7 @@ final class SyncCoordinator: SourceCredentialGating {
         await apply(outcome, rebind: true)
         // 3. Listen, then ask the system to sync.
         startListening()
-        _ = store.synchronize()
+        _ = requestSynchronize()
         if engine.isAwaitingInitialSync, synthesizesInitialSync {
             let keys = SyncKeys.all.filter { store.data(forKey: $0) != nil }
             await remoteLocked(KeyValueSyncChange(reason: .initialSync, keys: keys))
@@ -223,7 +225,7 @@ final class SyncCoordinator: SourceCredentialGating {
             await flushNow()
         case .active:
             await gate.run {
-                _ = self.store.synchronize()
+                _ = self.requestSynchronize()
                 await self.refreshLocked()
             }
             await secretsCycle()

@@ -191,6 +191,7 @@ import Testing
         func fetchAll() async throws -> [SecretRecord] { [] }
         func subscribe() async throws {}
         var remoteChanges: AsyncStream<Void> { inner.remoteChanges }
+        var lastFailureCode: String? { inner.lastFailureCode }
     }
 
     @Test func anAckNeedsAReadableStoredRecordOtherwiseItStaysQueuedAndIsReported() async throws {

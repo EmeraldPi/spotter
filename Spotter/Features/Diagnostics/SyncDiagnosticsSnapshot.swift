@@ -8,6 +8,7 @@ struct SyncDiagnosticsSnapshot: Equatable {
     var availability: SyncAvailability
     var accountSignedIn: Bool
     var initialSyncSeen: Bool
+    var kvsSynchronizeAccepted: Bool?
     var pushHeld: Bool
     var lastSyncedAt: Date?
     /// The subset of `SyncKeys.all` currently present locally (key names are fixed constants, never content).

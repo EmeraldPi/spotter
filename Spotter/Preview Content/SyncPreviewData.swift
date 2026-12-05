@@ -28,14 +28,15 @@ enum SyncPreviewData {
         case .syncing:
             SyncDiagnosticsSnapshot(
                 isEnabled: true, availability: .syncing, accountSignedIn: true, initialSyncSeen: false,
-                pushHeld: false, lastSyncedAt: nil, kvsKeysPresent: [], localChangesPending: false,
+                kvsSynchronizeAccepted: true, pushHeld: false, lastSyncedAt: nil, kvsKeysPresent: [],
+                localChangesPending: false,
                 deferredRemoteChanges: 0, sourcesAwaitingCredentials: 0, uploadsWaiting: 0,
                 syncedListPendingDelivery: false, lastFetch: nil, lastSubscribe: nil,
                 restoredFromCloud: false, openConflicts: 0)
         case .upToDate:
             SyncDiagnosticsSnapshot(
                 isEnabled: true, availability: .upToDate(demoInstant), accountSignedIn: true, initialSyncSeen: true,
-                pushHeld: false, lastSyncedAt: demoInstant, kvsKeysPresent: SyncKeys.all,
+                kvsSynchronizeAccepted: true, pushHeld: false, lastSyncedAt: demoInstant, kvsKeysPresent: SyncKeys.all,
                 localChangesPending: false, deferredRemoteChanges: 0, sourcesAwaitingCredentials: 0,
                 uploadsWaiting: 0, syncedListPendingDelivery: false,
                 lastFetch: .fetched(count: 3, at: demoInstant),
@@ -44,18 +45,19 @@ enum SyncPreviewData {
         case .unavailable:
             SyncDiagnosticsSnapshot(
                 isEnabled: true, availability: .unavailable, accountSignedIn: false, initialSyncSeen: false,
-                pushHeld: false, lastSyncedAt: nil, kvsKeysPresent: [], localChangesPending: true,
+                kvsSynchronizeAccepted: true, pushHeld: false, lastSyncedAt: nil, kvsKeysPresent: [],
+                localChangesPending: true,
                 deferredRemoteChanges: 0, sourcesAwaitingCredentials: 0, uploadsWaiting: 0,
                 syncedListPendingDelivery: false, lastFetch: nil, lastSubscribe: nil,
                 restoredFromCloud: false, openConflicts: 0)
         case .fetchFailed:
             SyncDiagnosticsSnapshot(
                 isEnabled: true, availability: .syncing, accountSignedIn: true, initialSyncSeen: true,
-                pushHeld: false, lastSyncedAt: demoInstant.addingTimeInterval(-3600),
+                kvsSynchronizeAccepted: true, pushHeld: false, lastSyncedAt: demoInstant.addingTimeInterval(-3600),
                 kvsKeysPresent: [SyncKeys.preferences], localChangesPending: true,
                 deferredRemoteChanges: 1, sourcesAwaitingCredentials: 2, uploadsWaiting: 1,
                 syncedListPendingDelivery: true,
-                lastFetch: .failed(reason: .network, at: demoInstant),
+                lastFetch: .failed(reason: .network, code: "CKError networkFailure", at: demoInstant),
                 lastSubscribe: .subscribed(at: demoInstant.addingTimeInterval(-3600)),
                 restoredFromCloud: false, openConflicts: 0)
         }

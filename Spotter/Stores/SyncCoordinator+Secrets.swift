@@ -82,9 +82,9 @@ extension SyncCoordinator {
             noteFetch(.fetched(count: records.count, at: now()))
             await receiveSecrets(records)
         } catch let error as SecretsTransportError {
-            noteFetch(.failed(reason: Self.transportReason(of: error), at: now()))
+            noteFetch(.failed(reason: Self.transportReason(of: error), code: failureCode(for: error), at: now()))
         } catch {
-            noteFetch(.failed(reason: .other, at: now()))
+            noteFetch(.failed(reason: .other, code: failureCode(for: error), at: now()))
         }
     }
 

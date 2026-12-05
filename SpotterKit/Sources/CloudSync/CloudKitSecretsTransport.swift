@@ -32,10 +32,19 @@ public final class CloudKitSecretsTransport: SecretsTransport, @unchecked Sendab
     private let database: CKDatabase
     private let continuation: AsyncStream<Void>.Continuation
     public let remoteChanges: AsyncStream<Void>
+    private let failureLock = NSLock()
+    private var _lastFailureCode: String?
 
     public init(containerIdentifier: String = CloudKitSecretsTransport.defaultContainerIdentifier) {
         database = CKContainer(identifier: containerIdentifier).privateCloudDatabase
         (remoteChanges, continuation) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+    }
+
+    /// Redacted classification of the most recent failure (diagnostics only). Never an Error or message.
+    public var lastFailureCode: String? { failureLock.withLock { _lastFailureCode } }
+
+    private func noteFailure(_ error: any Error) {
+        failureLock.withLock { _lastFailureCode = SyncErrorCode.name(of: error) }
     }
 
     /// Call when a silent push arrives for the subscription.
@@ -67,14 +76,14 @@ public final class CloudKitSecretsTransport: SecretsTransport, @unchecked Sendab
                 case .success: return .saved
                 case .failure(let error):
                     if (error as? CKError)?.code == .serverRecordChanged { continue }
-                    throw Self.map(error)
+                    throw map(error)
                 case nil: throw SecretsTransportError.unavailable(.other)
                 }
             } catch let error as SecretsTransportError {
                 throw error
             } catch {
                 if (error as? CKError)?.code == .serverRecordChanged { continue }
-                throw Self.map(error)
+                throw map(error)
             }
         }
         throw SecretsTransportError.unavailable(.other)
@@ -103,7 +112,7 @@ public final class CloudKitSecretsTransport: SecretsTransport, @unchecked Sendab
                 page = try await database.records(continuingMatchFrom: cursor, resultsLimit: CKQueryOperation.maximumResults)
             }
         } catch {
-            throw Self.map(error)
+            throw map(error)
         }
         return records
     }
@@ -116,7 +125,7 @@ public final class CloudKitSecretsTransport: SecretsTransport, @unchecked Sendab
         let info = CKSubscription.NotificationInfo()
         info.shouldSendContentAvailable = true
         subscription.notificationInfo = info
-        do { _ = try await database.save(subscription) } catch { throw Self.map(error) }
+        do { _ = try await database.save(subscription) } catch { throw map(error) }
     }
 
     // MARK: Mapping
@@ -127,7 +136,7 @@ public final class CloudKitSecretsTransport: SecretsTransport, @unchecked Sendab
         } catch let error as CKError where error.code == .unknownItem {
             return nil
         } catch {
-            throw Self.map(error)
+            throw map(error)
         }
     }
 
@@ -162,7 +171,8 @@ public final class CloudKitSecretsTransport: SecretsTransport, @unchecked Sendab
             sourceID: sourceID, configStamp: configStamp, stamp: stamp, deleted: deleted, encryptedPayload: payload)
     }
 
-    private static func map(_ error: any Error) -> SecretsTransportError {
+    private func map(_ error: any Error) -> SecretsTransportError {
+        noteFailure(error)
         guard let ck = error as? CKError else { return .unavailable(.other) }
         switch ck.code {
         case .notAuthenticated, .badContainer, .missingEntitlement, .permissionFailure, .managedAccountRestricted:

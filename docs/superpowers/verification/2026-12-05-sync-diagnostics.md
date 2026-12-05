@@ -30,6 +30,10 @@ in the app could say which gate was stuck. This record covers the diagnostics sc
 - `Spotter.xcodeproj/project.pbxproj`: 6 shared files join the `…0104` TV exception set (the iOS view stays out,
   mirroring `ScheduleDiagnosticsView`).
 - `Spotter/Preview Content/SyncPreviewData.swift` (DEBUG): 4 fixed diagnostics snapshots incl. the stuck state.
+- `SpotterKit/Sources/CloudSync/SyncErrorCode.swift` (new): redacted error-code names (no messages/URLs).
+- `SecretsTransport` gains `lastFailureCode` (real + in-memory transports record it; test doubles updated).
+- `SyncCloudCallReport.failed` carries the code; the snapshot gains `kvsSynchronizeAccepted` (system `synchronize()`
+  result recorded at both call sites); presentation renders both (fetch-failed fixture shows a sample code).
 - `SpotterTests/SyncDiagnosticsTests.swift` (new, hosted): stuck-state pin, joined-state pin, offline fetch/subscribe
   failure capture, reason mapping, no-secret-in-strings with a real password + token on device.
 - `SpotterTests/PrivacyManifestTests.swift`: entitlement pin learns the tvOS `aps-environment = development`
@@ -38,7 +42,7 @@ in the app could say which gate was stuck. This record covers the diagnostics sc
 
 ## Gates (final code SHA filled at commit)
 
-- Package: `swift test --package-path SpotterKit` exit 0.
+- Package: `swift test --package-path SpotterKit` exit 0 (incl. 3 new `SyncErrorCodeTests`).
 - Hosted: `scripts/test.sh` 694 tests / 92 suites pass (exit 148 = owner-simulator mirror only, as usual).
 - tvOS: `scripts/test-tv.sh` exit 0 on units (98 functions / 98 executions pass), UI 84/85 with one
   environmental flake: `TVPlayerUITests/testMenuOnTheChooserReturnsToThePlayer` stalled 5m01s on "controls did not
@@ -46,6 +50,21 @@ in the app could say which gate was stuck. This record covers the diagnostics sc
   9/9 pass, 0 failed. Gated classes NOT RUN (spike, loopback, assistive), as usual.
 - `release-check.sh`: 17 PASS. `rules-check.sh`: 22 PASS + 1 INFO (unchanged).
 - tvOS Release build (via release-check) succeeds with the new exception-set members.
+- v2 instrumentation re-verified the same way (package incl. `SyncErrorCodeTests`, hosted 694/92, release-check
+  17 PASS incl. final TV compile, rules-check 22 + 1). The full tvOS UI suite was not re-run for v2: the only
+  TV-visible delta is two added rows rendered through the already-audited path, and disk pressure (see below)
+  made a second 85-test run unsafe; next Xcode Cloud build covers it.
+
+## Environment note (2026-12-05)
+
+The disk filled twice during verification (`No space left`, 15 test failures + a dead simulator host, all
+environmental). Causes: `scripts/test.sh`, `scripts/test-tv.sh` and `scripts/release-check.sh` leave their
+`mktemp -d` derived-data dirs behind (3 × ~3.4 GB this session), and `xcodebuild` runs without `-derivedDataPath`
+land in `~/Library/Developer/Xcode/DerivedData/Spotter-*`. Removed only session-created dirs
+(`spotter-derived`/`spotter-rc`/`tmp.*` temps, one `Spotter-*` cache from this session's runs); owner's GUI
+caches, `XcodeDistPipeline` artifacts and the harness `opencode` dir were left untouched. Hundreds of tiny
+`spotter-sync-engine/state-*` test scratch dirs in `$TMPDIR` were left alone (8 KB each, not the problem).
+Runners: always pass an explicit derived-data dir you delete afterwards.
 
 ## Owner checks (device)
 

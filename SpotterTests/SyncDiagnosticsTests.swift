@@ -48,6 +48,7 @@ struct SyncDiagnosticsTests {
         #expect(!SyncDiagnosticsPresentation.showsWaitingHelp(snapshot))
         #expect(snapshot.lastFetch != nil)
         #expect(snapshot.lastSubscribe != nil)
+        #expect(snapshot.kvsSynchronizeAccepted == true)
     }
 
     @Test func anOfflineTransportRecordsRedactedFetchAndSubscribeFailures() async {
@@ -57,13 +58,15 @@ struct SyncDiagnosticsTests {
         await device.launch()
 
         let snapshot = await device.coordinator.diagnosticsSnapshot()
-        if case .failed(let fetchReason, _) = snapshot.lastFetch {
+        if case .failed(let fetchReason, let fetchCode, _) = snapshot.lastFetch {
             #expect(fetchReason == .network)
+            #expect(fetchCode.contains("SecretsTransportError"))
         } else {
             Issue.record("expected a failed fetch, got \(String(describing: snapshot.lastFetch))")
         }
-        if case .failed(let subscribeReason, _) = snapshot.lastSubscribe {
+        if case .failed(let subscribeReason, let subscribeCode, _) = snapshot.lastSubscribe {
             #expect(subscribeReason == .network)
+            #expect(subscribeCode.contains("SecretsTransportError"))
         } else {
             Issue.record("expected a failed subscribe, got \(String(describing: snapshot.lastSubscribe))")
         }

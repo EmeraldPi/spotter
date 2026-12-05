@@ -14,6 +14,21 @@ extension SyncCoordinator {
         return .other
     }
 
+    /// The transport's own redacted code for this failure when it recorded one, else the code name of the error
+    /// itself. Never a message, URL or record content.
+    func failureCode(for error: any Error) -> String {
+        transport.lastFailureCode ?? SyncErrorCode.name(of: error)
+    }
+
+    /// Asks the system key-value store to sync and records whether it accepted the request (diagnostics only).
+    /// A refusal means the store itself is not syncing, independent of any pass, fetch or write.
+    @discardableResult
+    func requestSynchronize() -> Bool {
+        let accepted = store.synchronize()
+        lastSynchronizeAccepted = accepted
+        return accepted
+    }
+
     /// Registers for silent push about secrets changes. Push is best-effort (polling stays the fallback), and the
     /// outcome feeds diagnostics only.
     func subscribeForPush() async {
@@ -21,9 +36,9 @@ extension SyncCoordinator {
             try await transport.subscribe()
             noteSubscribe(.subscribed(at: now()))
         } catch let error as SecretsTransportError {
-            noteSubscribe(.failed(reason: Self.transportReason(of: error), at: now()))
+            noteSubscribe(.failed(reason: Self.transportReason(of: error), code: failureCode(for: error), at: now()))
         } catch {
-            noteSubscribe(.failed(reason: .other, at: now()))
+            noteSubscribe(.failed(reason: .other, code: failureCode(for: error), at: now()))
         }
     }
 
@@ -36,6 +51,7 @@ extension SyncCoordinator {
             availability: availability,
             accountSignedIn: signedIn,
             initialSyncSeen: engine.hasSeenInitialSync,
+            kvsSynchronizeAccepted: lastSynchronizeAccepted,
             pushHeld: engine.isPushHeld,
             lastSyncedAt: engine.lastSyncedAt,
             kvsKeysPresent: SyncKeys.all.filter { store.data(forKey: $0) != nil },

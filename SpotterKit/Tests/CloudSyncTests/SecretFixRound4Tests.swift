@@ -419,6 +419,7 @@ import Testing
         func fetchAll() async throws -> [SecretRecord] { try await inner.fetchAll() }
         func subscribe() async throws {}
         var remoteChanges: AsyncStream<Void> { inner.remoteChanges }
+        var lastFailureCode: String? { inner.lastFailureCode }
     }
 
     @Test func aNewerRecordOnReadBackIsAConflictNotAConfirmation() async throws {

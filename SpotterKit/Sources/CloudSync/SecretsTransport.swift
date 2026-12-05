@@ -24,6 +24,8 @@ public protocol SecretsTransport: Sendable {
     func fetchAll() async throws -> [SecretRecord]
     /// Registers for silent pushes about changes. Idempotent; push is best-effort, so polling stays the fallback.
     func subscribe() async throws
+    /// Redacted classification of the most recent failure (diagnostics only). Never an Error or message.
+    var lastFailureCode: String? { get }
     /// One element per remote change signal.
     var remoteChanges: AsyncStream<Void> { get }
 }

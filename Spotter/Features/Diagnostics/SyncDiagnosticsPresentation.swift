@@ -12,6 +12,7 @@ enum SyncDiagnosticsPresentation {
     static let keyValueTitle = "iCloud Key-Value Store"
     static let transportTitle = "Secrets transport"
     static let noKeysText = "None present yet."
+    static let notAttemptedText = "Not attempted yet"
     static let neverText = "Never"
     static let yesText = "Yes"
     static let noText = "No"
@@ -54,7 +55,10 @@ enum SyncDiagnosticsPresentation {
                 footer: nil),
             SyncDiagnosticsSection(
                 title: keyValueTitle,
-                rows: [row("Keys present locally", keysText(snapshot.kvsKeysPresent))],
+                rows: [
+                    row("Keys present locally", keysText(snapshot.kvsKeysPresent)),
+                    row("System accepted sync requests", acceptedText(snapshot.kvsSynchronizeAccepted)),
+                ],
                 footer: nil),
             SyncDiagnosticsSection(
                 title: transportTitle,
@@ -87,6 +91,11 @@ enum SyncDiagnosticsPresentation {
         return "\(keys.count) of \(SyncKeys.all.count) present: " + keys.sorted().joined(separator: ", ")
     }
 
+    private static func acceptedText(_ accepted: Bool?) -> String {
+        guard let accepted else { return notAttemptedText }
+        return accepted ? yesText : noText
+    }
+
     private static func callText(_ report: SyncCloudCallReport?, locale: Locale, timeZone: TimeZone) -> String {
         switch report {
         case .none: return neverText
@@ -94,8 +103,8 @@ enum SyncDiagnosticsPresentation {
             return "\(count) records · " + timestampText(at, locale: locale, timeZone: timeZone)
         case .subscribed(let at):
             return "Registered · " + timestampText(at, locale: locale, timeZone: timeZone)
-        case .failed(let reason, let at):
-            return reasonText(reason) + " · " + timestampText(at, locale: locale, timeZone: timeZone)
+        case .failed(let reason, let code, let at):
+            return reasonText(reason) + " · " + code + " · " + timestampText(at, locale: locale, timeZone: timeZone)
         }
     }
 

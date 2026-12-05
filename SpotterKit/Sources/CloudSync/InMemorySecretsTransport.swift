@@ -20,6 +20,7 @@ public final class InMemorySecretsTransport: SecretsTransport, @unchecked Sendab
     private var other = 0
     private var subscribes = 0
     private var delivered = 0
+    private var _lastFailureCode: String?
     private let continuation: AsyncStream<Void>.Continuation
     public let remoteChanges: AsyncStream<Void>
 
@@ -32,6 +33,9 @@ public final class InMemorySecretsTransport: SecretsTransport, @unchecked Sendab
 
     public var saveCount: Int { lock.withLock { saves } }
     public var subscribeCount: Int { lock.withLock { subscribes } }
+    /// Redacted classification of the most recent failure (diagnostics only). Never an Error or message.
+    public var lastFailureCode: String? { lock.withLock { _lastFailureCode } }
+    private func noteFailure(_ error: any Error) { lock.withLock { _lastFailureCode = SyncErrorCode.name(of: error) } }
     /// Every call of any kind, including ones that failed with `.unavailable`.
     public var totalCalls: Int { lock.withLock { saves + other + subscribes } }
     /// Remote change signals delivered to this device (it never receives signals for its own writes).
@@ -39,7 +43,12 @@ public final class InMemorySecretsTransport: SecretsTransport, @unchecked Sendab
 
     public func save(_ record: SecretRecord) async throws -> SecretSaveOutcome {
         let state = lock.withLock { () -> Condition in saves += 1; return condition }
-        try Self.check(state, isWrite: true)
+        do {
+            try Self.check(state, isWrite: true)
+        } catch {
+            noteFailure(error)
+            throw error
+        }
         return try cloud.save(record, from: identity)
     }
 
@@ -53,13 +62,23 @@ public final class InMemorySecretsTransport: SecretsTransport, @unchecked Sendab
 
     public func subscribe() async throws {
         let state = lock.withLock { () -> Condition in subscribes += 1; return condition }
-        try Self.check(state, isWrite: false)
+        do {
+            try Self.check(state, isWrite: false)
+        } catch {
+            noteFailure(error)
+            throw error
+        }
         cloud.addListener(identity) { [weak self] in self?.deliver() }
     }
 
     private func read<T>(_ body: () -> T) throws -> T {
         let state = lock.withLock { () -> Condition in other += 1; return condition }
-        try Self.check(state, isWrite: false)
+        do {
+            try Self.check(state, isWrite: false)
+        } catch {
+            noteFailure(error)
+            throw error
+        }
         return body()
     }
 
