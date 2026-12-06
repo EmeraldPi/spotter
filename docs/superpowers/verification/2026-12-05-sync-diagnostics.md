@@ -203,3 +203,9 @@ devices run this build; roll out phone first, wait for "Up to date", then the TV
 **Pre-existing flake (not from this work):** `SyncCoordinatorEditSafetyTests.aSourceAddRemoveAndRenameLandingMidPass...`
 fails intermittently in full-suite runs (2 of 6 on the ORIGINAL base `7566b6e`, 2 of 5 on `0d91fde`), never in isolation
 (8 of 8 pass). It is a two-device timing test that needs load to fail; left alone.
+
+Gate counts after round 2: CloudSyncTests 414 tests / 32 suites (baseline 382 / 29; full package 1307, baseline 1275);
+hosted 725 tests / 93 suites (baseline 696 / 92, +29 new); `test.sh` exit 148 only from the explicit post-success mirror
+diagnostic; release-check 17 PASS; rules-check 22 PASS + 1 INFO; TV unit leg 77 executed, 0 failed, 0 skipped; probe-removal
+grep empty; `SpotterKVSSeedOnce` 0 / 0 in the Release iOS / tvOS apps; `SyncCoordinator+ContactWake.swift` and
+`SyncOutboundFence.swift` are in the compiled `SpotterTV.SwiftFileList`.
