@@ -135,8 +135,8 @@ extension SyncCoordinator {
     func flushSecrets() async {
         // Queued uploads leave only while pushes are not held: after an account switch the queue waits for the
         // user's next explicit edit, so nothing written for the old account reaches the new one.
-        guard consent.isEnabled, !engine.isPushHeld else { return }
-        let result = await service.flush()
+        guard consent.isEnabled else { return }
+        let result = await service.flush()  // each queued record is fenced at send time (`mayUpload`)
         if !result.superseded.isEmpty { await receiveSecrets(result.superseded) }
         await persistSecretState()
     }
@@ -158,7 +158,9 @@ extension SyncCoordinator {
     }
 
     func publish(_ secrets: SourceSecrets, source: Source, pair: ConfigStamps) async {
-        guard mayUploadSecrets(source.id, pair: pair) else { return }
+        // A validated edit is queued even while its binding is unpublished (quota, a closed gate, a held switch): the
+        // send-time fence (`mayUpload`) keeps it queued untouched and the next flush sends it once the metadata is out.
+        guard consent.isEnabled, !pair.isLocalPlaceholder else { return }
         let outcome = await service.publish(secrets: secrets, source: source, configStamps: pair)
         if case .superseded(let winner) = outcome { await receiveSecrets([winner]) }
         await persistSecretState()
@@ -176,7 +178,17 @@ extension SyncCoordinator {
         return ConfigStamps(record) == pair
     }
 
-    /// Outbound secrets work (uploads, publishes, queue flushes) needs sync on, no held push (the account was not
+    /// The send-time fence for ONE queued record (live or tombstone): sync on, no parked or installed switch, and
+    /// for a live record the published binding with exactly its pair. Evaluated by the outbox right before each
+    /// save, so no flush path (publish, remove, the periodic flush) can bypass it.
+    func mayUpload(_ record: SecretRecord) -> Bool {
+        guard consent.isEnabled, !engine.isPushHeld, pendingSwitch == nil else { return false }
+        if record.isDeleted { return true }
+        guard let pair = record.configStamps else { return false }
+        return bindingPublished(record.sourceID, pair: pair)
+    }
+
+    /// Outbound secrets sweeps (the upload sweep) need sync on, no held push (the account was not
     /// switched under us), a real pair, and a published binding. Local validation stays available without it.
     func mayUploadSecrets(_ id: SourceID, pair: ConfigStamps) -> Bool {
         consent.isEnabled && !engine.isPushHeld && !pair.isLocalPlaceholder && bindingPublished(id, pair: pair)

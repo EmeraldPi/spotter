@@ -79,6 +79,7 @@ final class SyncCoordinator: SourceCredentialGating {
     @ObservationIgnored let issuer: SyncStampIssuer
     @ObservationIgnored let secretFile: SyncSecretStateFile
     @ObservationIgnored let gate = SyncSerialGate()
+    @ObservationIgnored let outboundFence: SyncOutboundFence
 
     // MARK: Internals (shared with the extensions)
 
@@ -180,10 +181,14 @@ final class SyncCoordinator: SourceCredentialGating {
         let issuer = SyncStampIssuer(now: now)
         self.issuer = issuer
         self.secretFile = SyncSecretStateFile(url: secretStateFile)
+        let outbound = SyncOutboundFence()
+        self.outboundFence = outbound
         self.service = SecretSyncService(
             local: secretStore, transport: transport,
             isSyncEnabled: { box.isEnabled }, nextStamp: { await issuer.next() },
-            state: SyncSecretStateFile.load(from: secretStateFile))
+            state: SyncSecretStateFile.load(from: secretStateFile),
+            canSend: { await outbound.allows($0) })
+        outbound.check = { [weak self] record in self?.mayUpload(record) ?? false }
     }
 
     // MARK: Lifecycle

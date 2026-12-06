@@ -619,4 +619,76 @@ struct SyncGateFixTests {
         await phone.active()
         #expect(await eventually { (try? await phone.transport.fetch(id)) != nil })
     }
+
+    // MARK: Outbound fence: each queued record, at send time
+
+    @Test func aQueuedCredentialRecordWaitsThroughAParkedSwitchTheHoldAndTheUnpublishedBinding() async throws {
+        let (phone, cloud) = try await singleJoined()
+        let id = try await phone.add(phone.xtream)
+        await phone.flush()
+        await phone.active()
+        #expect(await eventually { (try? await phone.transport.fetch(id)) != nil })
+        // A credential-only edit while offline: validated and queued, not sent.
+        phone.transport.setCondition(.offline)
+        var draft = try #require(await phone.sources.draft(for: id))
+        draft.xtreamPassword = "pw-secret-NEW"
+        try await phone.sources.update(id, with: draft)
+        await phone.coordinator.waitForRefreshes()
+        phone.transport.setCondition(.available)
+        #expect(await phone.coordinator.service.pendingUploads == 1)
+        let saves = phone.transport.saveCount
+
+        // The switch is parked (a blocked delivery) and the replaced cache is empty: nothing may drain.
+        phone.coordinator.failDeliveryForTesting = true
+        phone.coordinator.pendingApply = SyncCoordinator.PendingApply(
+            sources: phone.sources.sources, effects: SyncCoordinator.applyEffects(SourceSyncEffects()), delivered: false)
+        cloud.switchAccount()
+        await phone.coordinator.handleRemote(accountChange)
+        #expect(phone.coordinator.pendingSwitch != nil)
+        await phone.coordinator.flushSecrets()
+        await phone.coordinator.secretsCycle()
+        #expect(phone.transport.saveCount == saves)
+        #expect(await phone.coordinator.service.pendingUploads == 1)
+        // The switch runs (pull-only, hold installed): still nothing.
+        phone.coordinator.failDeliveryForTesting = false
+        phone.coordinator.pendingApply = nil
+        await phone.flush()
+        #expect(phone.coordinator.pendingSwitch == nil && phone.coordinator.engine.isPushHeld)
+        await phone.coordinator.flushSecrets()
+        #expect(phone.transport.saveCount == saves)
+        // The explicit edit publishes the binding; only then does the retained credential edit follow.
+        phone.toggleFavorite("2")
+        await phone.flush()
+        #expect(!phone.coordinator.engine.isPushHeld)
+        await phone.coordinator.flushSecrets()
+        #expect(await eventually { phone.transport.saveCount > saves })
+        #expect(await phone.coordinator.service.pendingUploads == 0)
+    }
+
+    @Test func aValidatedEditIsRetainedWhenQuotaBlocksItsBindingAndSentOnceTheMetadataPublishes() async throws {
+        let (phone, cloud) = try await singleJoined()
+        let id = try await phone.add(phone.xtream)
+        await phone.flush()
+        await phone.active()
+        #expect(await eventually { (try? await phone.transport.fetch(id)) != nil })  // a prior watermark exists
+        let saves = phone.transport.saveCount
+        // The server changes while the key-value store rejects writes: the new binding cannot publish.
+        cloud.quotaExceeded = true
+        var draft = try #require(await phone.sources.draft(for: id))
+        draft.xtreamServer = "other.example.com:8080"
+        try await phone.sources.update(id, with: draft)
+        await phone.flush()
+        await phone.coordinator.waitForRefreshes()
+        #expect(phone.coordinator.availability == .problem(.quotaExceeded))
+        #expect(phone.transport.saveCount == saves)  // not sent for an unpublished binding...
+        #expect(await phone.coordinator.service.pendingUploads == 1)  // ...but retained, not dropped
+        // The quota clears; the metadata publishes; the retained edit goes out with the NEW pair.
+        cloud.quotaExceeded = false
+        await phone.active()
+        await phone.coordinator.waitForRefreshes()
+        #expect(await eventually { phone.transport.saveCount > saves })
+        let record = try #require(try await phone.transport.fetch(id))
+        #expect(record.configStamps == ConfigStamps(try #require(sourcesDoc(phone)?.records[id])))
+        #expect(await phone.coordinator.service.pendingUploads == 0)
+    }
 }

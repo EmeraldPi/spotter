@@ -158,14 +158,16 @@ public actor SecretSyncService {
     ///   - isSyncEnabled: the effective consent (flag and `sync.json` reconciled by the coordinator).
     ///   - nextStamp: issues record stamps from the device's persisted hybrid clock.
     ///   - state: the persisted state; the binding AND the working pair map resume from it.
+    ///   - canSend: the outbound fence, asked for EACH record right before it is sent (see `SecretsOutbox`).
     public init(
         local: any SecretStore, transport: any SecretsTransport,
         isSyncEnabled: @escaping @Sendable () async -> Bool, nextStamp: @escaping @Sendable () async -> SyncStamp,
-        state: SecretSyncState = SecretSyncState()
+        state: SecretSyncState = SecretSyncState(),
+        canSend: @escaping @Sendable (SecretRecord) async -> Bool = { _ in true }
     ) {
         self.local = local
         self.transport = transport
-        self.outbox = SecretsOutbox(transport: transport)
+        self.outbox = SecretsOutbox(transport: transport, canSend: canSend)
         self.isSyncEnabled = isSyncEnabled
         self.nextStamp = nextStamp
         self.binding = state.binding
