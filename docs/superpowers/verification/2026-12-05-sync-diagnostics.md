@@ -433,3 +433,22 @@ release-check 17 PASS; rules-check 22 PASS + 1 INFO; probe grep empty; `SpotterK
 (a different test of the same purge suite). `TVSyncPurgeRestoreTests` alone fails intermittently both at HEAD (2 of 3 runs) and at the previous tip
 c6fbbf8 in a throwaway worktree (3 of 5 runs), so the flake predates this change and is not worsened by it, but under the flake rule this leg
 did not reach a clean rerun.
+
+### Follow-up round: aborted first pass, and the TV purge fixture
+
+1. **An aborted first pass is not a verdict (fixed, `021bdcb`).** The unconditional `markVerdictReady()` after `apply` was redundant after
+   success and unsafe on an early return: when the account changes after the engine's first pass, the outcome is stale, `apply(nil)` skips
+   reconciliation, and with a missing binding file the unreconciled source is untracked (`mayRequest` permits it). The verdict is now published
+   only inside `apply` after a real `reconcilePairs`; `settleStart()` merely releases waiters, and `mayRequest` denies while no reconciliation
+   has succeeded (a later successful pass publishes the verdict). Pin: account change after the engine's pass (test seam
+   `afterEngineStartForTesting`), stale source waiting, zero provider calls before the next real pass, warning shown, zero uploads. Mutation:
+   marking the verdict at the aborted settle lets the startup refresh through (2 provider calls) and fails the pin.
+2. **TV purge fixture (test-only, `cafa814`).** `purgeFiles` now quiesces the old coordinator (waits for its refreshes and source refreshes, then
+   yields) before removing files, and `launch()` uses the apps' wiring (`expectCredentialGate()`, concurrent `sources.start()`). Evidence:
+   the purge suite alone failed 3 of 5 runs on the pre-change tip c6fbbf8 and 2 of 6 with the new product code and the OLD fixture; with the fixed
+   fixture it passed 5 of 5 completed runs (a sixth run failed to launch the simulator app, an infrastructure error, not a test result). The
+   mutation is statistical (the race is timing-dependent), so it is evidence of a changed rate, not a deterministic reproduction.
+
+Gates: package 1322, CloudSyncTests 429 / 33; hosted 750 / 94 clean on the first run (exit 148 only the post-success mirror diagnostic);
+release-check 17 PASS; rules-check 22 PASS + 1 INFO; probe grep empty; `SpotterKVSSeedOnce` 0 / 0; TV unit leg, single full run: 77 executed,
+0 failed, 0 skipped.
