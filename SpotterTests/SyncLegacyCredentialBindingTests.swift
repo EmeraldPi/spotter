@@ -356,6 +356,68 @@ struct SyncLegacyCredentialBindingTests {
         #expect(try await phone.transport.fetch(id) == nil)
     }
 
+    /// No verdict exists before startup has READ consent and completed the first pass. A background flush that lands while the
+    /// sources store is still loading reaches the not-yet-started engine, which answers with an empty generation-0 outcome;
+    /// that outcome (initial `isEnabled == false`, `consentHeld == false`) must not grant a verdict that a later unreadable
+    /// consent flag cannot take back.
+    @Test(arguments: ["held", "readable"])
+    func aBackgroundFlushBeforeStartupNeverEstablishesAVerdict(consent: String) async throws {
+        let cloud = InMemoryCloud(), secrets = InMemorySecretsCloud()
+        let relaunched: SyncTestDevice
+        let ids: [SourceID]
+        if consent == "held" {
+            let phone = SyncTestDevice(cloud: cloud, secretsCloud: secrets, synthesizesInitialSync: false, prefilledSilently: true)
+            await phone.loadStores()
+            let id = try await phone.add(phone.xtream)  // A, password pw-secret-1
+            var draft = try #require(await phone.sources.draft(for: id))
+            draft.xtreamServer = "moved.example.com:8080"  // the library says B; A's password stays in the Keychain
+            try await phone.sources.update(id, with: draft)
+            await phone.flag.setReadFails(true)
+            ids = [id]
+            relaunched = SyncTestDevice(
+                cloud: cloud, secretsCloud: secrets, root: phone.root, secrets: phone.secrets, flag: phone.flag,
+                synthesizesInitialSync: false, prefilledSilently: true, sourcesNow: { Date().addingTimeInterval(7 * 86_400) })
+        } else {
+            let (phone, _, cloud2, secrets2, boundIDs, _) = try await legacyPhone()
+            phone.coordinator.stop()
+            await phone.coordinator.waitForRefreshes()
+            for _ in 0..<80 { await Task.yield() }
+            ids = boundIDs
+            relaunched = SyncTestDevice(
+                cloud: cloud2, secretsCloud: secrets2, root: phone.root, secrets: phone.secrets, flag: phone.flag,
+                synthesizesInitialSync: false, prefilledSilently: true, sourcesNow: { Date().addingTimeInterval(7 * 86_400) })
+        }
+        let baseline = await relaunched.loading.channelCalls + relaunched.loading.guideCalls
+        await relaunched.preferences.load()
+        await relaunched.matches.load()
+        relaunched.sources.expectCredentialGate()
+        // `start()` marks itself started, then parks on the sources store (which has not loaded): the window.
+        let starting = Task { await relaunched.coordinator.start() }
+        #expect(await eventually { relaunched.coordinator.started })
+        await relaunched.coordinator.handleScenePhase(.background)  // the pre-start flush, through to the engine
+        #expect(!relaunched.coordinator.verdictReady)  // nothing was established by it
+        async let loaded: Void = relaunched.sources.start()
+        await starting.value
+        relaunched.sources.stopExpectingCredentialGate()
+        await loaded
+        await relaunched.coordinator.waitForRefreshes()
+        await relaunched.sources.waitForRefresh(ids[0])
+        let calls = await relaunched.loading.channelCalls + relaunched.loading.guideCalls
+        if consent == "held" {
+            #expect(calls == baseline)  // ZERO provider calls with A's password against B
+            #expect(await relaunched.coordinator.mayRequest(sourceID: ids[0]) == false)
+            #expect(relaunched.coordinator.verdictReady == false)
+            #expect(relaunched.sources.statuses[ids[0]]?.channelsProblem == .credentialsMissing)
+            #expect(relaunched.transport.saveCount == 0)
+        } else {
+            // The later REAL verdict (a proper start and a reconciliation) still opens normally.
+            #expect(relaunched.coordinator.verdictReady)
+            #expect(await eventually { await relaunched.loading.channelCalls >= baseline + 2 })
+            #expect(await gates(relaunched, ids) == [true, true])
+            #expect(relaunched.sources.statuses[ids[0]]?.channelsProblem == nil)
+        }
+    }
+
     /// The wait is only for the verdict: a source whose credentials ARE bound still refreshes at startup, and the launch
     /// itself is never serialized behind sync.
     @Test func aBoundStaleSourceStillRefreshesAtStartupOnceTheVerdictIsIn() async throws {

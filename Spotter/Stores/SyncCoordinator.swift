@@ -127,6 +127,11 @@ final class SyncCoordinator: SourceCredentialGating {
     /// True while the consent flag exists but cannot be read (`SyncConsent.held`): UNKNOWN consent, which is never the same as an
     /// explicit OFF. Only an explicit off lets the gate answer without a reconciliation.
     @ObservationIgnored var consentHeld = false
+    /// True once startup has READ the consent flag (the first thing `startLocked` does). Before it, `isEnabled` and `consentHeld`
+    /// are only initial values, and an outcome from a pass that ran earlier (a background flush while the stores were still
+    /// loading reaches the not-yet-started engine, which answers with an empty generation-0 outcome) must not establish or
+    /// release anything: no verdict exists before startup has read consent and completed the first pass.
+    @ObservationIgnored var consentRead = false
     @ObservationIgnored var verdictWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
     /// True until the pass that CREATES this install's first synced sources document has been reconciled. Only that
     /// pass can bind a source whose credentials predate sync: its pair is born from the local snapshot, so the stored
@@ -241,6 +246,7 @@ final class SyncCoordinator: SourceCredentialGating {
         firstJoinOpen = load.state.documents[SyncKeys.sources] == nil
         let enabled = load.consent == .enabled
         consentHeld = load.consent == .held
+        consentRead = true
         await setConsent(enabled)
         if enabled, !load.state.keychainMigrated, let migrateKeychain {
             if let report = try? await migrateKeychain(), report.failed == 0 {
@@ -588,7 +594,7 @@ final class SyncCoordinator: SourceCredentialGating {
         // the gate, and `apply` must not wait on them while they wait on the verdict (a deadlock).
         // The deny-mode release (`settleStart`) happens HERE, before any delivery below: a delivered list can start refreshes that
         // wait on the gate, and `apply` must not wait on them (a deadlock) while readiness is false.
-        if rebind {
+        if rebind, consentRead {
             if reconciled || (!isEnabled && !consentHeld) { markVerdictReady() } else { settleStart() }
         }
         var rebased = false
