@@ -32,21 +32,39 @@ extension SyncCoordinator {
 
     /// Tells the secrets service every live source's current connection pair, BEFORE the sources are applied
     /// (a source with no known pair would otherwise read as "nothing to wait for"). A changed pair blocks
-    /// requests until matching credentials are applied. `rebind` re-satisfies a source that was bound under a
-    /// local placeholder (its real record just appeared); it never rebinds anything else.
+    /// requests until matching credentials are applied. `rebind` re-satisfies a source whose credentials this device
+    /// already holds and never bound to any pair: one bound under a local placeholder (its real record just appeared),
+    /// and one whose stored credentials PREDATE sync (its FIRST pair arrives with a join, so there is no previous pair).
+    /// A source whose pair CHANGED after it was bound is never rebound here: it blocks until matching credentials
+    /// are applied.
+    ///
+    /// It also heals a source already stuck in that never-bound state (it joined before this rule existed): the
+    /// pair is current, the binding never saw any credentials, and the Keychain holds some. Without it the gate
+    /// stays closed for good: the sweep needs the gate open to upload, nothing else supplies credentials, and the
+    /// sources read "needs login" while their stored password still works.
     func reconcilePairs(rebind: Bool) async {
         guard let document = await currentDocument() else { return }
         let state = await service.state
         for (id, record) in document.records where Self.isLive(record, in: document) {
             let pair = ConfigStamps(record)
             let current = state.configPairs[id]
-            if current == pair { continue }
+            if current == pair {
+                if rebind, state.binding.isNeverBound(id), await hasLocalCredentials(id) {
+                    _ = await service.markValidated(pair, for: id)
+                }
+                continue
+            }
             let wasSatisfied = await service.mayRequest(sourceID: id)
             await service.setConfig(pair, for: id)
-            if rebind, let current, current.isLocalPlaceholder, wasSatisfied {
-                _ = await service.markValidated(pair, for: id)
-            }
+            guard rebind, wasSatisfied else { continue }
+            let predatesSync = current == nil ? await hasLocalCredentials(id) : current?.isLocalPlaceholder == true
+            if predatesSync { _ = await service.markValidated(pair, for: id) }
         }
+    }
+
+    /// Whether this device's Keychain holds credentials for the source (read errors count as none).
+    private func hasLocalCredentials(_ id: SourceID) async -> Bool {
+        ((try? await loadSecrets(id)) ?? nil) != nil
     }
 
     // MARK: Cycle

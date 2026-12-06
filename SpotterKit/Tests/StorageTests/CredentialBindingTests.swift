@@ -110,4 +110,22 @@ import Testing
         next.setConfig("r1", for: id)
         #expect(next.configGeneration[id]! > b.configGeneration[id]!)
     }
+
+    @Test func neverBoundMeansAConnectionIsKnownButNoCredentialWasEverBoundOrInvalidated() {
+        var b = CredentialBinding()
+        #expect(!b.isNeverBound(id))  // nobody tracks it
+        b.setConfig("r1", for: id)
+        #expect(b.isNeverBound(id))  // the first pair arrived, no credential was ever bound
+        b.setCredential("r1", for: id)
+        #expect(!b.isNeverBound(id))  // bound
+        b.setConfig("r2", for: id)
+        #expect(!b.isNeverBound(id))  // a later connection change is NOT this state: it must stay blocked
+        #expect(!b.mayRequest(sourceID: id))
+        var invalidated = CredentialBinding()
+        invalidated.setConfig("r1", for: id)
+        invalidated.invalidate(id)
+        #expect(!invalidated.isNeverBound(id))  // an explicit invalidation is never healed by the bookkeeping
+        invalidated.remove(id)
+        #expect(!invalidated.isNeverBound(id))
+    }
 }
