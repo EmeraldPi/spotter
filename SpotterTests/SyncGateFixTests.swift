@@ -189,47 +189,89 @@ struct SyncGateFixTests {
         await phone.flush()
         cloud.deliverPending()
         #expect(await eventually { tv.favorites == ["1"] && tv.sources.sources.count == 1 })
+        // Quiesce: no echo of the TV's reply may still be queued for the phone when the test switches accounts
+        // (a stray `.serverChange` would detect the switch first and make the wait below vacuous).
+        for _ in 0..<4 { await phone.deliver([phone, tv]) }
+        _ = phone.kvs.base.takeDeliveredChanges()
         return (phone, tv, cloud)
+    }
+
+    /// The listener is the single delivery path in these tests (a manual `handleRemote` beside a live listener could
+    /// deliver the same change twice and re-install the hold after the edit lifted it).
+    private func waitForSwitch(_ phone: SyncTestDevice) async {
+        #expect(await eventually { phone.coordinator.pendingSwitch == nil && phone.coordinator.engine.isPushHeld })
     }
 
     @Test func aNewFingerprintResetsToPullOnlyAndAnEditLiftsTheHold() async throws {
         let (phone, _, cloud) = try await joinedPair()
-        phone.coordinator.stop()
-        _ = phone.kvs.base.takeDeliveredChanges()
         let writes = phone.kvs.totalWrites
         cloud.switchAccount()
         phone.probe.state = .available(fingerprint: Data([9, 9, 9]))
         cloud.deliverPending()
-        for change in phone.kvs.base.takeDeliveredChanges() { await phone.coordinator.handleRemote(change) }
-        #expect(phone.coordinator.engine.isPushHeld)
+        await waitForSwitch(phone)
         #expect(phone.kvs.totalWrites == writes)  // no write
         #expect(phone.favorites == ["1"] && phone.sources.sources.count == 1)  // stores keep their content
         #expect(!phone.coordinator.engine.isAwaitingCloudContact)  // the account change is contact
         phone.toggleFavorite("2")
         await phone.flush()
-        #expect(phone.kvs.totalWrites > writes, "writes \(phone.kvs.totalWrites) avail \(phone.coordinator.availability) dirty \(phone.coordinator.dirty)")
         #expect(!phone.coordinator.engine.isPushHeld)
+        #expect(phone.kvs.totalWrites > writes)
     }
 
-    @Test func aSameFingerprintReplacementWritesNothingBeforeTheSwitchAndKeepsAPendingEdit() async throws {
+    @Test func aSameFingerprintReplacementWritesNothingKeepsThePendingEditAndKeepsTheHold() async throws {
         let (phone, _, cloud) = try await joinedPair()
-        phone.coordinator.stop()
-        _ = phone.kvs.base.takeDeliveredChanges()
         phone.toggleFavorite("7")  // unreported: the debounce is held, so the edit is dirty
         let writes = phone.kvs.totalWrites
-        var atFirstApply: Int?
-        phone.coordinator.beforeApplyForTesting = { _ in
-            if atFirstApply == nil { atFirstApply = phone.kvs.totalWrites }
-        }
         cloud.switchAccount()  // identical fingerprints, replaced cache, gate open
         cloud.deliverPending()
-        for change in phone.kvs.base.takeDeliveredChanges() { await phone.coordinator.handleRemote(change) }
-        #expect(atFirstApply == writes)  // zero writes from entry to the end of the switch pass
-        #expect(phone.favorites.contains("7"))  // the edit survives
+        await waitForSwitch(phone)
+        // Zero writes through the switch pass: the pre-switch edit never lifts the hold.
+        #expect(phone.kvs.totalWrites == writes)
+        #expect(phone.favorites.contains("7"))  // preserved locally
         #expect(phone.coordinator.engine.cloudContact == .signal)
-        // The deferred edit is then replayed like any explicit edit.
+        // Background flushes and foreground refreshes do not replay it either.
+        await phone.flush()
+        await phone.active()
+        #expect(phone.kvs.totalWrites == writes)
+        #expect(phone.coordinator.engine.isPushHeld)
+        // A NEW explicit edit releases the hold and reports both edits.
+        phone.toggleFavorite("8")
+        await phone.flush()
+        #expect(!phone.coordinator.engine.isPushHeld)
         #expect(phone.kvs.totalWrites > writes)
-        #expect(prefsDoc(phone)?.preferences.favoriteTeams.map(\.key.teamID).contains("7") == true)
+        let pushed = try #require(prefsDoc(phone)).preferences.favoriteTeams.map(\.key.teamID)
+        #expect(pushed.contains("7") && pushed.contains("8"))
+    }
+
+    @Test func aBlockedDeliveryKeepsTheSwitchAheadOfEveryWriteCapableCall() async throws {
+        let (phone, _, cloud) = try await joinedPair()
+        phone.toggleFavorite("7")  // a dirty edit AND a blocked delivery
+        phone.coordinator.failDeliveryForTesting = true
+        phone.coordinator.pendingApply = SyncCoordinator.PendingApply(
+            sources: phone.sources.sources, effects: SyncCoordinator.applyEffects(SourceSyncEffects()), delivered: false)
+        let writes = phone.kvs.totalWrites
+        cloud.switchAccount()  // identical fingerprints, replaced cache, old gate still open
+        cloud.deliverPending()
+        #expect(await eventually { phone.coordinator.pendingSwitch != nil })  // parked, not lost
+        // Write-capable triggers while blocked reach the engine with nothing.
+        await phone.flush()
+        await phone.active()
+        #expect(phone.kvs.totalWrites == writes)
+        #expect(phone.coordinator.pendingSwitch != nil)
+        // The delivery unblocks: the switch runs first, pull-only, and nothing is written.
+        phone.coordinator.failDeliveryForTesting = false
+        phone.coordinator.pendingApply = nil
+        await phone.flush()
+        #expect(phone.coordinator.pendingSwitch == nil)
+        #expect(phone.kvs.totalWrites == writes)
+        #expect(phone.coordinator.engine.isPushHeld)
+        #expect(phone.coordinator.engine.cloudContact == .signal)
+        #expect(phone.favorites.contains("7"))
+        // Only a new explicit edit releases the hold.
+        phone.toggleFavorite("8")
+        await phone.flush()
+        #expect(!phone.coordinator.engine.isPushHeld)
+        #expect(phone.kvs.totalWrites > writes)
     }
 
     // MARK: H5: a deletion made while the gate waits

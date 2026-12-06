@@ -112,6 +112,15 @@ final class SyncCoordinator: SourceCredentialGating {
     /// What the engine last saw of the stores (the snapshot it was given, plus the outcome applied on top): the
     /// baseline for the account-change barrier when local edits are still unreported.
     @ObservationIgnored var engineView: SyncSnapshot?
+    /// An `.accountChange` the engine has not seen yet (a blocked delivery parks it here). It outranks every
+    /// write-capable engine call: nothing may reach the engine's `localChanged` before the forced switch ran.
+    @ObservationIgnored var pendingSwitch: KeyValueSyncChange?
+    /// `localGeneration` of an edit that was still unreported when the switch pass ran. While it is the newest edit
+    /// and pushes are held, the edit stays local only: the engine is shown what it last saw, and only a NEW explicit
+    /// edit releases the hold (D4).
+    @ObservationIgnored var heldEditGeneration: Int?
+    /// Test seam: while set, `deliverPending` reports the synced list as not landed (a blocked delivery).
+    @ObservationIgnored var failDeliveryForTesting = false
     @ObservationIgnored var listenTasks: [Task<Void, Never>] = []
     @ObservationIgnored var refreshTasks: [Task<Void, Never>] = []
     @ObservationIgnored var persistSequence = 0
@@ -396,6 +405,17 @@ final class SyncCoordinator: SourceCredentialGating {
                 dirty = true
                 return
             }
+            if pendingSwitch != nil {
+                await runPendingSwitchLocked()
+                guard pendingSwitch == nil else {  // still blocked: nothing write-capable may run
+                    dirty = true
+                    return
+                }
+            }
+            if editIsHeld, engine.isPushHeld {
+                break  // the pre-switch edit stays local until a new explicit edit releases the hold
+            }
+            heldEditGeneration = nil
             dirty = false
             let outcome = await engine.localChanged(snapshotProvider)
             if outcome != nil { pendingDeleted.subtract(lastProvidedDeleted) }
@@ -425,7 +445,8 @@ final class SyncCoordinator: SourceCredentialGating {
     /// One key-value change: local edits first, then the change (deferred while a synced list is stuck).
     func remoteLocked(_ change: KeyValueSyncChange) async {
         if change.reason == .accountChange {
-            await accountBarrierLocked(change)
+            pendingSwitch = change
+            await runPendingSwitchLocked()
             return
         }
         await publishLocalLocked(rebind: true)
@@ -438,34 +459,24 @@ final class SyncCoordinator: SourceCredentialGating {
         }
     }
 
-    /// An account change must reach the engine BEFORE any write-capable flush: with identical (or empty, tvOS)
+    /// An account change must reach the engine BEFORE any write-capable call: with identical (or empty, tvOS)
     /// fingerprints a plain `localChanged` would not see the switch and could write the old account's retained
-    /// documents into the new one before the push hold installs. So the change goes straight to
-    /// `remoteChanged` (which forces the switch and runs pull-only). Local edits still unreported are hidden
-    /// from that pass (the engine is shown what it last saw) and replayed right after it.
-    private func accountBarrierLocked(_ change: KeyValueSyncChange) async {
+    /// documents into the new one before the push hold installs. So the change goes straight to `remoteChanged`
+    /// (which forces the switch and runs pull-only), and a blocked delivery parks it in `pendingSwitch`, where
+    /// every later engine call drains it first. An edit still unreported is hidden from that pass and stays local
+    /// (`heldEditGeneration`); it is NOT replayed, so the hold survives until the user edits again.
+    func runPendingSwitchLocked() async {
+        guard let change = pendingSwitch else { return }
         await deliverPending()
-        guard isDeliveredOrNone else {
-            deferredChanges.append(change)
-            return
-        }
-        let rebased = await apply(await engine.remoteChanged(change, local: barrierSnapshotProvider), rebind: true)
-        if rebased || dirty { await publishLocalLocked(rebind: true) }
+        guard isDeliveredOrNone else { return }
+        pendingSwitch = nil
+        if dirty { heldEditGeneration = localGeneration }
+        await apply(await engine.remoteChanged(change, local: snapshotProvider), rebind: true)
         armContactWake()
     }
 
-    /// The plain snapshot when nothing is unreported; otherwise what the engine last saw, marked as raced so the
-    /// outcome is rebased onto the live stores (the user's edit kept) and the edit stays dirty.
-    private var barrierSnapshotProvider: SyncSnapshotProvider {
-        guard dirty, let view = engineView else { return snapshotProvider }
-        return { [self] in
-            lastProvidedDeleted = []
-            passBase = view
-            providedGeneration = localGeneration &- 1
-            afterSnapshotForTesting?()
-            return view
-        }
-    }
+    /// True while a pre-switch edit is the newest edit and still unreported.
+    var editIsHeld: Bool { dirty && heldEditGeneration == localGeneration }
 
     func refreshLocked() async {
         await publishLocalLocked(rebind: true)
@@ -480,6 +491,14 @@ final class SyncCoordinator: SourceCredentialGating {
 
     var snapshotProvider: SyncSnapshotProvider {
         { [self] in
+            if editIsHeld, let view = engineView {
+                // What the engine last saw, marked as raced so the outcome is rebased onto the live stores.
+                lastProvidedDeleted = []
+                passBase = view
+                providedGeneration = localGeneration &- 1
+                afterSnapshotForTesting?()
+                return view
+            }
             lastProvidedDeleted = pendingDeleted
             let snapshot = SyncSnapshot(
                 preferences: preferences.preferences, sources: effectiveSources(), deletedSources: pendingDeleted,
@@ -614,7 +633,7 @@ final class SyncCoordinator: SourceCredentialGating {
         }
         // Rebased on every delivery: an edit made since the engine computed the list is never written over.
         let list = SyncRebase.sources(base: pending.base, theirs: pending.sources, mine: sources.sources)
-        pending.delivered = await sources.applySynced(list, effects: pending.effects)
+        pending.delivered = failDeliveryForTesting ? false : await sources.applySynced(list, effects: pending.effects)
         pendingApply = pending
     }
 
