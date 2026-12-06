@@ -377,3 +377,9 @@ joined, visible and password-only edits, peer rounds, relaunch) re-blocked an ed
 note: WHICH source, whether the channels row, the guide row or both, whether a channel refresh had JUST succeeded (the channel count/expiry
 updated), whether it clears by itself on the next refresh, and whether it persists after a relaunch** (a persistent one points at binding
 state; a self-clearing guide-only one points at the lock window).
+
+Gate counts after the evidence fix: CloudSyncTests 429 / 33 (baseline 382 / 29); full package 1322 (the `isNeverBound` pin is gone with the API);
+hosted 744 tests / 94 suites (baseline 696 / 92; the follow-up suite now has 7 tests); `test.sh`: the first attempt (exit 65) had the recorded
+pre-existing edit-safety flake as its SOLE failure, the one rerun on the same SHA was clean (744 / 94 passed) and ended in exit 148, the script's
+explicit post-success mirror diagnostic (two separate outcomes); release-check 17 PASS; rules-check 22 PASS + 1 INFO; TV unit leg 77 executed,
+0 failed, 0 skipped; probe-removal grep empty; `SpotterKVSSeedOnce` 0 / 0 in the Release iOS / tvOS apps.
