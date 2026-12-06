@@ -577,10 +577,11 @@ final class SyncCoordinator: SourceCredentialGating {
         }
         needsRetry = false
         await beforeApplyForTesting?(outcome)
-        await reconcilePairs(rebind: rebind)
-        // The pairs are reconciled: the gate may answer NOW. Delivering the synced library below can start refreshes that ask
+        let reconciled = await reconcilePairs(rebind: rebind)
+        // A verdict exists only if the pairs were really reconciled (or sync is off: nothing synced can have changed a
+        // connection). An empty outcome (account unavailable, still waiting for cloud contact) is NOT one. The gate may answer NOW. Delivering the synced library below can start refreshes that ask
         // the gate, and `apply` must not wait on them while they wait on the verdict (a deadlock).
-        if rebind { markVerdictReady() }
+        if rebind, reconciled || !isEnabled { markVerdictReady() }
         var rebased = false
         var attempts = 0
         while true {

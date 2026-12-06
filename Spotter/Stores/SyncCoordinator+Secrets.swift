@@ -44,8 +44,11 @@ extension SyncCoordinator {
     /// gated: no provider request, no upload, until a matching synced record arrives or the user validates the
     /// credentials. A source that is already stuck without that history is not healed either, for the same reason.
     /// A pair that CHANGED after binding never rebinds here: it blocks until matching credentials are applied.
-    func reconcilePairs(rebind: Bool) async {
-        guard let document = await currentDocument() else { return }
+    /// Returns whether a readable sources document was reconciled (the only thing that can establish the gate's verdict while
+    /// sync is on: an absent or unreadable document supplies no evidence about which connection the stored passwords belong to).
+    @discardableResult
+    func reconcilePairs(rebind: Bool) async -> Bool {
+        guard let document = await currentDocument() else { return false }
         let state = await service.state
         let firstJoin = firstJoinOpen
         for (id, record) in document.records where Self.isLive(record, in: document) {
@@ -59,6 +62,7 @@ extension SyncCoordinator {
             if eligible, await credentialsBelong(to: record, id: id) { _ = await service.markValidated(pair, for: id) }
         }
         if rebind { firstJoinOpen = false }  // the first join has been reconciled
+        return true
     }
 
     /// Evidence that the credentials stored for `id` belong to the connection `record` names: the local source

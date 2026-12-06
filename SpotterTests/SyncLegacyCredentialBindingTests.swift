@@ -252,6 +252,54 @@ struct SyncLegacyCredentialBindingTests {
         #expect(relaunched.transport.saveCount == 0)
     }
 
+    /// An EMPTY outcome is not a verdict. The account is unavailable (the engine answers every pass with a current-generation
+    /// outcome that carries no documents), the source library holds B (a peer's change, already persisted) and the Keychain
+    /// still holds A's password, and neither sync file can supply the binding evidence. Reconciliation has nothing to
+    /// reconcile, so the untracked gate must not open: the stale startup refresh and every later pass stay denied, and the
+    /// old password is never sent to the new server.
+    @Test func anEmptyOutcomeWithNoReadableDocumentIsNotAVerdictAndSendsNothingToTheNewServer() async throws {
+        let cloud = InMemoryCloud(), secrets = InMemorySecretsCloud()
+        let phone = SyncTestDevice(cloud: cloud, secretsCloud: secrets, synthesizesInitialSync: false, prefilledSilently: true)
+        await phone.loadStores()
+        let id = try await phone.add(phone.xtream)  // server example.com:8080 (A), password pw-secret-1
+        var draft = try #require(await phone.sources.draft(for: id))
+        draft.xtreamServer = "moved.example.com:8080"  // the library now says B; the blank password keeps A's in the Keychain
+        try await phone.sources.update(id, with: draft)
+        let stored = try #require(try await phone.library.secrets(for: id))
+        #expect(stored.xtreamPassword == "pw-secret-1")
+        #expect(phone.sources.sources.first?.xtreamServer?.host() == "moved.example.com")
+        let relaunched = SyncTestDevice(
+            cloud: cloud, secretsCloud: secrets, root: phone.root, secrets: phone.secrets, flag: phone.flag,
+            synthesizesInitialSync: false, prefilledSilently: true, sourcesNow: { Date().addingTimeInterval(7 * 86_400) })
+        relaunched.probe.state = .unavailable
+        let baseline = await relaunched.loading.channelCalls + relaunched.loading.guideCalls
+        // EXPLICIT checkpoint: at every apply the startup refresh (released by the previous pass) is awaited to completion
+        // first, then the provider-call count is recorded; nothing is yielded, nothing is overwritten.
+        var samples: [Int] = []
+        var applies = 0
+        relaunched.coordinator.beforeApplyForTesting = { _ in
+            applies += 1
+            // The FIRST pass is what releases the waiting refresh, so only the passes after it can await that refresh.
+            guard applies > 1 else { return }
+            await relaunched.sources.waitForRefresh(id)
+            samples.append(await relaunched.loading.channelCalls + relaunched.loading.guideCalls)
+        }
+        await relaunched.launchLikeTheApp()
+        await relaunched.active()  // one more pass with no readable document
+        relaunched.coordinator.beforeApplyForTesting = nil
+        #expect(await relaunched.coordinator.currentDocument() == nil)  // neither sync file can supply the evidence
+        #expect(samples.count >= 2)  // at least two follow-up passes were checked (the first pass is not awaited)
+        #expect(samples.allSatisfy { $0 == baseline })  // ZERO provider calls at every checkpoint
+        #expect(relaunched.coordinator.verdictReady == false)
+        #expect(await relaunched.coordinator.mayRequest(sourceID: id) == false)  // the GATE the store asks, not the raw service
+        await relaunched.sources.refresh(id, force: true)  // a user refresh is denied too
+        await relaunched.sources.waitForRefresh(id)
+        let after = await relaunched.loading.channelCalls + relaunched.loading.guideCalls
+        #expect(after == baseline)
+        #expect(relaunched.sources.statuses[id]?.channelsProblem == .credentialsMissing)
+        #expect(relaunched.transport.saveCount == 0)
+    }
+
     /// The wait is only for the verdict: a source whose credentials ARE bound still refreshes at startup, and the launch
     /// itself is never serialized behind sync.
     @Test func aBoundStaleSourceStillRefreshesAtStartupOnceTheVerdictIsIn() async throws {
