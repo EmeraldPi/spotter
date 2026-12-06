@@ -115,6 +115,11 @@ final class SyncCoordinator: SourceCredentialGating {
     /// engine call: nothing may reach the engine's `localChanged` before the forced switch ran.
     @ObservationIgnored var pendingSwitch: PendingSwitch?
     @ObservationIgnored var switchSequence = 0
+    /// False until the coordinator's first reconciliation (the first `apply` of `startLocked`) has run: until then the
+    /// gate answers nothing, because the binding file may be stale or lost and the pairs not yet reconciled with the
+    /// synced document. Waiters resume when it becomes true.
+    @ObservationIgnored var verdictReady = false
+    @ObservationIgnored var verdictWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
     /// True until the pass that CREATES this install's first synced sources document has been reconciled. Only that
     /// pass can bind a source whose credentials predate sync: its pair is born from the local snapshot, so the stored
     /// credentials and the pair describe the same connection. Once a sources document exists (loaded from disk at start,
@@ -244,6 +249,7 @@ final class SyncCoordinator: SourceCredentialGating {
         await issuer.configure(device: saved.device, floor: await secretClockFloor(saved))
         sources.credentialGate = self
         await apply(outcome, rebind: true)
+        markVerdictReady()  // the pairs are reconciled: the gate may now answer
         // 3. Listen, then ask the system to sync.
         startListening()
         _ = requestSynchronize()
@@ -566,6 +572,9 @@ final class SyncCoordinator: SourceCredentialGating {
         needsRetry = false
         await beforeApplyForTesting?(outcome)
         await reconcilePairs(rebind: rebind)
+        // The pairs are reconciled: the gate may answer NOW. Delivering the synced library below can start refreshes that ask
+        // the gate, and `apply` must not wait on them while they wait on the verdict (a deadlock).
+        if rebind { markVerdictReady() }
         var rebased = false
         var attempts = 0
         while true {

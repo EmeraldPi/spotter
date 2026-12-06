@@ -16,7 +16,32 @@ import Storage
 ///   `Source`); a synced delete only forgets the pair (the tombstone is already known).
 extension SyncCoordinator {
     func mayRequest(sourceID: SourceID) async -> Bool {
-        await service.mayRequest(sourceID: sourceID)
+        await waitForVerdict()  // never answer from state the first reconciliation has not yet checked
+        return await service.mayRequest(sourceID: sourceID)
+    }
+
+    func markVerdictReady() {
+        verdictReady = true
+        let waiting = verdictWaiters
+        verdictWaiters = [:]
+        for continuation in waiting.values { continuation.resume() }
+    }
+
+    /// Cancellation-aware, so a cancelled refresh never stays parked.
+    private func waitForVerdict() async {
+        guard !verdictReady else { return }
+        let token = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                if verdictReady || Task.isCancelled {
+                    continuation.resume()
+                } else {
+                    verdictWaiters[token] = continuation
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.verdictWaiters.removeValue(forKey: token)?.resume() }
+        }
     }
 
     func connectionEdited(_ source: Source, stampInvisible: Bool) async {

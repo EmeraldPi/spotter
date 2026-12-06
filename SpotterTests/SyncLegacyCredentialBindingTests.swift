@@ -185,6 +185,58 @@ struct SyncLegacyCredentialBindingTests {
         try await expectNothingSent(relaunched, id, providerCallsBefore: 0)
     }
 
+    /// The startup window: the app starts the sources store concurrently with sync, and a STALE source refreshes
+    /// immediately after loading. With B on disk, A's password in the Keychain and the binding file lost, no provider
+    /// request may be built before the gate has its verdict, and none after it closes the gate either.
+    @Test(arguments: ["missing", "corrupt"])
+    func aStaleStartupRefreshNeverUsesAPasswordForTheWrongConnection(damage: String) async throws {
+        let (phone, cloud, secrets, id) = try await peerChangedPhone("server")
+        await phone.startSync()
+        #expect(await gates(phone, [id]) == [false])
+        phone.coordinator.stop()
+        await phone.coordinator.waitForRefreshes()
+        await phone.sources.waitForRefresh(id)
+        for _ in 0..<80 { await Task.yield() }
+        let file = phone.root.appending(path: "sync-secrets.json")
+        if damage == "missing" { try? FileManager.default.removeItem(at: file) } else { try Data("not json".utf8).write(to: file) }
+        // A week later: the cached channels are stale, so the STARTUP refresh would fire as soon as the library loads.
+        let relaunched = SyncTestDevice(
+            cloud: cloud, secretsCloud: secrets, root: phone.root, secrets: phone.secrets, flag: phone.flag,
+            synthesizesInitialSync: false, prefilledSilently: true, sourcesNow: { Date().addingTimeInterval(7 * 86_400) })
+        var callsBeforeReconciliation: Int?
+        relaunched.coordinator.beforeApplyForTesting = { _ in  // runs right before `reconcilePairs` of the first pass
+            if callsBeforeReconciliation == nil {
+                callsBeforeReconciliation = await relaunched.loading.channelCalls + relaunched.loading.guideCalls
+            }
+        }
+        await relaunched.launchLikeTheApp()
+        await relaunched.active()
+        relaunched.coordinator.beforeApplyForTesting = nil
+        #expect(relaunched.sources.sources.first?.xtreamServer?.host() == "moved.example.com")  // the race's precondition
+        #expect(callsBeforeReconciliation == 0)  // ZERO provider calls before the reconciliation...
+        #expect(await gates(relaunched, [id]) == [false])
+        let callsAfter = await relaunched.loading.channelCalls + relaunched.loading.guideCalls
+        #expect(callsAfter == 0)  // ...and ZERO after it closed the gate
+        #expect(relaunched.sources.statuses[id]?.channelsProblem == .credentialsMissing)  // the startup refresh was denied
+        #expect(relaunched.transport.saveCount == 0)
+    }
+
+    /// The wait is only for the verdict: a source whose credentials ARE bound still refreshes at startup, and the launch
+    /// itself is never serialized behind sync.
+    @Test func aBoundStaleSourceStillRefreshesAtStartupOnceTheVerdictIsIn() async throws {
+        let (phone, _, cloud, secrets, ids, _) = try await legacyPhone()
+        phone.coordinator.stop()
+        await phone.coordinator.waitForRefreshes()
+        for _ in 0..<80 { await Task.yield() }
+        let relaunched = SyncTestDevice(
+            cloud: cloud, secretsCloud: secrets, root: phone.root, secrets: phone.secrets, flag: phone.flag,
+            synthesizesInitialSync: false, prefilledSilently: true, sourcesNow: { Date().addingTimeInterval(7 * 86_400) })
+        await relaunched.launchLikeTheApp()
+        #expect(await gates(relaunched, ids) == [true, true])
+        #expect(await eventually { await relaunched.loading.channelCalls >= 2 })  // both stale sources refreshed
+        #expect(relaunched.sources.statuses[ids[0]]?.channelsProblem == nil)
+    }
+
     @Test func aKeychainItemThatIsNotTheSecretItsKindNeedsIsNotEvidence() async throws {
         let cloud = InMemoryCloud(), secrets = InMemorySecretsCloud()
         _ = await settledTV(cloud, secrets)
