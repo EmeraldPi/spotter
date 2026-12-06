@@ -306,3 +306,8 @@ edit-safety flake (`aSourceAddRemoveAndRenameLandingMidPass...`) was the SOLE fa
 (hosted 736 / 93 passed) and ended in exit 148, which is a DIFFERENT outcome: the script's explicit post-success mirror diagnostic
 (the owner simulator is shut down), not a test result. Rule applied: a rerun on the same SHA is allowed when the flake is the sole known
 failure; recurrence on the rerun or any additional failure blocks; no quarantine.
+
+Gate counts after round 7: CloudSyncTests 429 tests / 33 suites (baseline 382 / 29; full package 1322, baseline 1275); hosted 737 tests /
+93 suites (baseline 696 / 92, +41 new; clean first attempt this round); `test.sh` exit 148 only from the explicit post-success mirror
+diagnostic; release-check 17 PASS; rules-check 22 PASS + 1 INFO; TV unit leg 77 executed, 0 failed, 0 skipped; probe-removal grep empty;
+`SpotterKVSSeedOnce` 0 / 0 in the Release iOS / tvOS apps; both new shared files are in the compiled `SpotterTV.SwiftFileList`.
