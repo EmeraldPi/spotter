@@ -311,3 +311,27 @@ Gate counts after round 7: CloudSyncTests 429 tests / 33 suites (baseline 382 / 
 93 suites (baseline 696 / 92, +41 new; clean first attempt this round); `test.sh` exit 148 only from the explicit post-success mirror
 diagnostic; release-check 17 PASS; rules-check 22 PASS + 1 INFO; TV unit leg 77 executed, 0 failed, 0 skipped; probe-removal grep empty;
 `SpotterKVSSeedOnce` 0 / 0 in the Release iOS / tvOS apps; both new shared files are in the compiled `SpotterTV.SwiftFileList`.
+
+### Follow-up: device-observed "Re-enter this source's login" on both sources (build 6bfc798)
+
+**Mechanism (reproduced in a hosted pin).** The two Xtream sources were added before this build's coordinator installed its credential
+gate, so they had no connection pair. The first join (through cached content) gave every source its first pair via
+`reconcilePairs`, which set the config revision but bound NO credential (it only rebound a source whose PREVIOUS pair was a local
+placeholder; for a first pair the previous pair was `nil`). `CredentialBinding` then had `config` set and `credential` absent for
+both: `mayRequest` false for good, persisted across relaunches. Nothing could heal it: the upload sweep needs an open gate (uploads 0),
+nobody else had credentials to send (fetch 0 records), and `pair == current` made every later `reconcilePairs` a no-op. A password
+re-entry rebinds only the edited source (and only through the real edit path), leaving its sibling blocked. The stuck field was
+`CredentialBinding.credential[id]` / `credentialGeneration[id]` (absent) against a present `config[id]`.
+**The flap** is the SourcesStore: `refreshChannels`/`refreshGuide` SET `credentialsMissing` whenever the gate denies (or the Keychain
+has nothing) and CLEAR it (`commitChannels` / guide success) only when a refresh actually reaches the provider. A source whose verdict
+opened (the re-entered one, via `scheduleCredentialRefresh` once `mayRequest` turned true) shows an auto-refresh success; a refresh of
+the still-closed sibling re-sets the warning. That is why a live authenticated refresh and the warning coexisted.
+**Fix.** `reconcilePairs` binds a first pair when the Keychain already holds the source's credentials, and heals a source already stuck
+never-bound (`CredentialBinding.isNeverBound`) while credentials exist locally. Unchanged: a pair that CHANGES after binding blocks
+until matching credentials arrive; an invalidated source stays blocked; a source without local credentials waits for CloudKit.
+Residual risk (accepted, documented): a peer that changed a source's connection BEFORE this device ever bound credentials would have
+the old password bound to the new pair; the credentials are then rejected by the provider like any stale password.
+**Evidence limits.** The pre-fix run reproduced "both sources blocked after the first join, uploads 0, durable across relaunch, a
+password re-entry fixes only the edited source". It did NOT reproduce the edited source re-blocking afterwards (it stayed bound in every
+variant tried: seeded and joined, visible and password-only edits, peer rounds, relaunch), so that part of the device report is not
+explained by this mechanism alone.
