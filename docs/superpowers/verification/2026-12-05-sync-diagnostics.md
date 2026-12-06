@@ -411,3 +411,25 @@ on the same SHA was clean (747 / 94) and ended in exit 148, the script's explici
 release-check 17 PASS; rules-check 22 PASS + 1 INFO; TV unit leg 77 executed, 0 failed, 0 skipped (the first attempt hit the recorded
 pre-existing purge-test flake, `aFilesOnlyPurgeKeepsTheKeychainAndStillRestoresTheList`, as its sole failure; the one rerun was clean);
 probe-removal grep empty; `SpotterKVSSeedOnce` 0 / 0 in the Release iOS / tvOS apps.
+
+### Follow-up round: startup window (the gate was absent while the stores started concurrently)
+
+Both apps start `SourcesStore` concurrently with sync, and an ABSENT gate allowed every request, so a stale source could refresh at startup
+with the old password against a connection a peer had already changed, before reconciliation closed the gate. Fix: the app wiring calls
+`expectCredentialGate()` (live coordinator only) before starting the stores; while a gate is expected but not installed the store's gate check
+waits in the background (launch is not delayed), and the coordinator's `mayRequest` waits for the first reconciliation's verdict. The wait is
+released by `stopExpectingCredentialGate()` once `coordinator.start()` returns. Pins: stale startup refresh with a missing and a corrupt binding
+file (zero provider calls before AND after reconciliation, zero uploads, warning set); a bound stale source still refreshes at startup.
+Mutation evidence: absent gate allows -> the stale-startup pin fails; no verdict wait -> the same pin fails.
+
+**Hang found while building the pin (a real production deadlock in the first draft of this fix, fixed before commit).** The verdict was first
+published after `apply` returned, but `apply` delivers the synced library to `SourcesStore`, which can start refreshes that ask the gate and
+wait for the verdict, while `apply` waited on them: five suites hung forever. The verdict is now published right after `reconcilePairs`, inside
+`apply`, before the library is delivered. No variant of this ships.
+
+Gates: package 1322 / CloudSyncTests 429 in 33; hosted 749 / 94 clean on the FIRST run (exit 148 only the post-success mirror diagnostic);
+release-check 17 PASS; rules-check 22 PASS + 1 INFO; probe grep empty; `SpotterKVSSeedOnce` 0 / 0. TV unit leg: NOT CLEAN. First run: sole failure
+`aFilesOnlyPurgeKeepsTheKeychainAndStillRestoresTheList`; the one rerun: sole failure `aTotalPurgeRestoresTheListAndTheSecretsFromTheCloudWithNoDeletion`
+(a different test of the same purge suite). `TVSyncPurgeRestoreTests` alone fails intermittently both at HEAD (2 of 3 runs) and at the previous tip
+c6fbbf8 in a throwaway worktree (3 of 5 runs), so the flake predates this change and is not worsened by it, but under the flake rule this leg
+did not reach a clean rerun.
