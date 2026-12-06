@@ -237,3 +237,23 @@ rule removed -> relaunch-recovery pin; ownership guard removed -> package owners
 Gate counts after round 3: CloudSyncTests 416 tests / 32 suites (full package 1309); hosted 729 / 93 (baseline 696 + 33 new);
 `test.sh` exit 148 only from the explicit post-success mirror diagnostic; release-check 17 PASS; rules-check 22 PASS + 1 INFO; TV unit
 leg 77 executed, 0 failed, 0 skipped; probe-removal grep empty; `SpotterKVSSeedOnce` 0 / 0 in the Release iOS / tvOS apps.
+
+### Review round 5 fixes (owner-ordered; implementation reviewer: items 1-2 still open with two final gaps)
+
+1. **Announcement identity (`764e0ac`).** The announcement id is carried through engine consumption: `accountChangeAnnounced(id:)`,
+   `persistAnnouncedSwitch(id:)`, `remoteChanged(announcement:)`. A fenced in-flight push applies the switch and consumes every
+   announcement known at that moment, so the coordinator's later forced application of the same announcement is a no-op: exactly ONE
+   epoch bump per announcement, and a late persist of a consumed announcement never resurrects the durable marker.
+2. **Credential replay (`2209129`).** The intent stamp is durable before it is sent (`publish(persistIntent:)`); after a crash
+   `SecretSyncService.replay` confirms an intent CloudKit already holds (no rewrite), retries one that never landed with the SAME
+   stamp, and never overwrites a peer's newer record. No newer stamp is minted for recovered work.
+
+Mutation evidence (each new pin fails alone when its fix is reverted): engine ignores announcement identity -> package in-flight and
+consume-all pins; consumed-marker guard removed -> consume-all pin; coordinator drops the id -> hosted in-flight pin (epoch +2);
+`persistIntent` not called -> package durable-before-send pin; replay confirm removed -> package confirm pin; peer-newer check
+removed -> package peer pin; replay replaced by a fresh-stamp publish -> hosted crash-after-save and never-landed pins. The hosted
+peer-edit case is a regression guard only (the pull applies a newer peer record first, so the sweep is not even owed); the package
+peer pin is the mutation-sensitive one. The in-flight-vs-crash staging window itself is only observable at package level (spy
+transport), because the hosted device cannot crash between staging and send.
+
+Gate counts after round 5: see the final line of this section.

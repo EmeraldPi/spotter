@@ -67,13 +67,20 @@ moves the seed onto a zero stamp, as the brief asks, and §3.3 explains why that
    (seed-vs-seed: non-default beats default in either direction; tie broken by device UUID, deterministic); any ranking change is
    confined to seed scalars, separate from credential-pair encoding. Without this, a virgin TV's zero-stamp seed would reset the
    phone's appearance and intervals to defaults on join (see §3.2). Both arrival orders pinned.
-5. **Coordinator account-change barrier (review item 4).** `remoteLocked` routes `.accountChange` (or a set pending switch) through
-   a barrier BEFORE any write-capable flush: the preliminary `publishLocalLocked` is skipped and the change goes straight to
-   `remoteChanged(force: true)` → switch → pull-only. Local edits made before the barrier are preserved by replaying them after
-   the pass (the existing deferred-change path), never by flushing them into the old account's pass. This closes the hole where a
-   same-fingerprint account replacement (possible with tvOS's empty fingerprints) could write A's retained documents into B before
-   the hold installs. Pinned through the hosted coordinator with identical fingerprints, replaced cache and an open gate, counting
-   writes from entry to exit (zero allowed).
+5. **Coordinator account-change barrier (final behavior, rounds 2-5).** An `.accountChange` is ANNOUNCED synchronously at
+   the handler's entry, before it waits for the serial gate: the coordinator records a `PendingSwitch` (increasing id) and the engine
+   gets `accountChangeAnnounced(id:)` (its write fence then refuses every push, same fingerprint or not) and
+   `persistAnnouncedSwitch(id:)` (a durable marker, applied by `SyncEngine.start` after a crash or relaunch, with the replaced
+   cache untrusted). Every write-capable coordinator path drains the pending switch FIRST (`runPendingSwitchLocked`); a blocked
+   delivery keeps it parked and fenced. An edit still unreported is recorded durably WITHOUT a pass or a push
+   (`SyncEngine.recordLocalEdit`: it survives a relaunch and never lifts the hold), then `remoteChanged(.accountChange,
+   announcement:)` forces the switch (hold, dropped bases, new epoch) and runs pull-only; `pendingSwitch` is cleared only after
+   the hold is installed, so the outbound fences stay on through the handoff. Only a NEW explicit edit releases the hold.
+   **Each announcement is consumed exactly once:** any switch (the forced one, a fenced in-flight push, a probe-detected
+   fingerprint change) consumes every announcement known at that moment, a later request to apply a consumed announcement is a
+   no-op (one epoch bump), and a late persist of a consumed announcement never resurrects the marker. Pinned with identical
+   fingerprints, replaced cache and an open gate, sampling after the real handler completion (zero writes), with queued-pass,
+   blocked-delivery, in-flight-pass and relaunch cases.
 6. **Secrets interplay (review item 2).** Seeded KVS docs must not satisfy `isLocalPlaceholder`
    (`SyncCoordinator+Secrets.swift:235`, `server.millis == 0 && username.millis == 0`). Seeded credential pairs carry a reserved
    seed marker distinct from local-only placeholders; `ensureUploaded` treats seed-marked pairs as needing upload;
@@ -82,6 +89,11 @@ moves the seed onto a zero stamp, as the brief asks, and §3.3 explains why that
    triggers the normal secrets work after the gate releases, with no extra notification or foreground transition. Tests prove both
    directions: the full-library phone seeds over malformed bytes and the TV actually obtains matching credentials (not just
    sources); a subsequent remote connection change blocks the old credentials rather than revalidating them.
+   **Credential replay (final behavior, round 5):** `SecretSyncService.publish(persistIntent:)` makes the intent's exact stamp durable
+   before anything is sent. After a crash `ensureUploaded` calls `replay`, which never mints a newer stamp: an intent CloudKit
+   already holds is confirmed (watermark advances, nothing rewritten); one that never landed is retried with the SAME stamp
+   (through the per-record outbound fence); a strictly newer peer record is never overwritten (it is returned as the winner for
+   `receive`); an unreachable cloud leaves the intent owed for the next cycle.
 7. **Remove the probe** completely (§5.6).
 8. **Diagnostics:** one new Status row, "Cloud contact" (reason or waiting). The waiting help keys on "no contact yet" instead of
    "no handshake", because a healthy device may never see a handshake again. The v4 rows (`lastKVSNotification`,
@@ -516,6 +528,8 @@ else building, delete the dir after, and report the known `TVPlayerUITests` choo
 Subagent cleanup per AGENTS.md: delete every derived-data dir, result bundle and scratch copy; clear `/private/tmp/claude-<uid>/…/scratchpad`.
 
 ## 9. Rollout and owner checks
+- **Commit hygiene note:** the round-3 fixes (items 1-3) landed as ONE combined commit (`4ba9e92`) because they share files in the
+  coordinator and secrets code; rounds 2 and 5 are one commit per item.
 - **Older-peer restriction (blocking, review round 2):** peers still on `origin/main` classify EVERY zero-millis connection pair
   as a local placeholder, so they treat this build's zero-stamp seeded pairs as placeholders and can revalidate old
   credentials after a connection change. Keep older sync-enabled peers closed (sync off or the app not running) until every
