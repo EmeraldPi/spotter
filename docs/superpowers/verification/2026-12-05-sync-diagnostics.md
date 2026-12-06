@@ -341,3 +341,39 @@ Gate counts after the follow-up: CloudSyncTests 429 / 33 (unchanged; baseline 38
 from the explicit post-success mirror diagnostic; release-check 17 PASS; rules-check 22 PASS + 1 INFO; TV unit leg 77 executed, 0 failed,
 0 skipped (the first attempt hit the recorded pre-existing `TVSyncPurgeRestoreTests` flake, `aPurgeWithSyncOffStaysOffAndTouchesNothing`, as its
 sole failure; the one rerun on the same SHA was clean); probe-removal grep empty; `SpotterKVSSeedOnce` 0 / 0 in the Release iOS / tvOS apps.
+
+### Follow-up correction (review): Keychain presence is not evidence
+
+The heal described in the previous section (bind a never-bound source whenever the Keychain holds an item for its ID) was unsound: a peer
+that changed a never-bound source from server A to B would have had A's password bound to B on the NEXT reconciliation pass (the pair
+then equals the current one and the source is still never-bound), and a refresh builds its request from the synced server plus the stored
+password, so the credentials would reach B before any rejection; the sweep could also have uploaded the old secret under B's pair. A
+non-nil item does not even prove the secret is a password for an Xtream source.
+
+**Final behavior.** `reconcilePairs` rebinds a FIRST (or placeholder) pair only when `credentialsBelong(to:id:)` holds: the local source
+(whose stored credentials were validated against its own connection) projects to exactly the kind, server and username the record
+names, and the Keychain holds the secret that kind needs (an Xtream password, an M3U address). The never-bound heal and
+`CredentialBinding.isNeverBound` are REMOVED. A first pair that names a different connection stays gated: no provider request, no upload,
+on the first or any later pass, until a matching synced record arrives or the user validates the credentials. **A source already stuck in
+the never-bound state (the owner's phone, if it joined on 6bfc798) has lost the history that would prove its password, so it is NOT
+healed: the owner must re-enter each affected source's password once (Edit Source, Save).** After that the source binds, its credentials
+upload, and the warning clears.
+Pins: peer-changed connection (zero provider requests AND zero credential uploads, first and second pass; a refresh is denied with the
+warning); an item that is not the needed secret; an already-stuck source stays gated until explicit validation (the warning follows the
+gate verdict in both directions: a refresh of a gated source sets it, a refresh that reaches the provider clears it, the sibling keeps it);
+a bound receiver (a credential revision equal to its config revision, the password applied) blocks after the connection moves and keeps
+its OLD bound revision; the re-entered NEW password is what reaches CloudKit; an offline relaunch proves the binding is persisted.
+Mutation evidence: presence-only binding -> the peer-change and secret-kind pins; heal-by-presence on a matching pair -> the peer-change,
+secret-kind and stuck-source pins; connection comparison dropped -> the peer-change pin; secret-kind check dropped -> the secret-kind pin;
+first-pair rule removed -> the first-pair, join, secret-kind and changed-after-binding pins.
+
+### OPEN, device-observed, NOT reproduced: the warning returning under the edited source after a manual refresh
+Reviewer hypothesis (unconfirmed): a successful channel load followed by the guide check while credential sync briefly holds THAT source's
+per-source lock. `mayRequest` is `holders[id] == nil && binding.mayRequest`, so the gate answers "denied" while a secrets operation
+(`commitValidated`, `markValidated`, a `receive`) holds the source, even though the binding is valid; the guide row then sets
+`guideProblem = credentialsMissing` separately from the channels row (`SecretSyncService.swift` mayRequest/acquire,
+`SourcesStore.refreshGuide`, `SourceStatusLine`). It would be transient and self-clearing at the next refresh. No variant tried (seeded and
+joined, visible and password-only edits, peer rounds, relaunch) re-blocked an edited source. **If the warning returns, the owner should
+note: WHICH source, whether the channels row, the guide row or both, whether a channel refresh had JUST succeeded (the channel count/expiry
+updated), whether it clears by itself on the next refresh, and whether it persists after a relaunch** (a persistent one points at binding
+state; a self-clearing guide-only one points at the lock window).
