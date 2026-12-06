@@ -646,7 +646,7 @@ public final class SyncEngine {
                 // tombstones BEFORE the cloud is unioned in, so the join cannot restore what the user deleted.
                 var deleted = pendingDeletes
                 for id in local.deletedSources where deleted[id] == nil { deleted[id] = stamp }
-                var cloud = remoteSources.body ?? SourcesSyncDocument.seeded(from: [], stamp: stamp)
+                var cloud = remoteSources.body ?? SourcesSyncDocument.seeded(from: [], stamp: dummy)
                 for (id, at) in deleted {
                     if let record = cloud.records[id] {
                         let effective = max(cloud.tombstones[id] ?? at, at)
@@ -660,8 +660,14 @@ public final class SyncEngine {
                     }
                 }
                 let kept = local.sources.filter { deleted[$0.id] == nil }
-                merged = remoteSources.body == nil && deleted.isEmpty
-                    ? SourcesSyncDocument.seeded(from: kept, stamp: stamp) : cloud.joining(kept, stamp: stamp)
+                if remoteSources.body == nil {
+                    // A key with no known content: a zero-stamp seed is pure filler (it fills only what nobody has
+                    // written); the pre-join deletions keep their REAL stamps as tombstones over it.
+                    merged = SourcesSyncDocument.seeded(from: kept, stamp: dummy)
+                    merged.tombstones = cloud.tombstones
+                } else {
+                    merged = cloud.joining(kept, stamp: stamp)
+                }
                 effects = SourcesSyncMerge.effects(local: beforeSources, merged: merged)
             }
             merged.pruneTombstones(olderThan: tombstoneCutoff)
@@ -693,7 +699,7 @@ public final class SyncEngine {
             } else {
                 let stamp = await stamp()
                 merged = remotePrefs.body?.joining(local.preferences, stamp: stamp)
-                    ?? PreferencesSyncDocument.seeded(from: local.preferences, stamp: stamp)
+                    ?? PreferencesSyncDocument.seeded(from: local.preferences, stamp: dummy)
             }
             merged.favorites.pruneTombstones(olderThan: tombstoneCutoff)
             merged.hiddenLeagues.pruneTombstones(olderThan: tombstoneCutoff)
@@ -728,7 +734,7 @@ public final class SyncEngine {
                 var ownPins = local.overrides
                 ownPins.pins.removeAll { deleted.contains($0.sourceID) }  // never re-offer a deleted source's pin
                 merged = (remoteOverrides.body?.joining(ownPins, stamp: stamp)
-                    ?? OverridesSyncDocument.seeded(from: ownPins, stamp: stamp))
+                    ?? OverridesSyncDocument.seeded(from: ownPins, stamp: dummy))
                     .pruningExclusions(before: exclusionCutoff)
                 // Their pins are tombstoned too, whether or not the cloud has them, so a pin that reaches the
                 // cloud later from an older view cannot revive them.

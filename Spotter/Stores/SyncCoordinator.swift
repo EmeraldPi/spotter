@@ -207,7 +207,7 @@ final class SyncCoordinator: SourceCredentialGating {
         // 3. Listen, then ask the system to sync.
         startListening()
         _ = requestSynchronize()
-        if engine.isAwaitingInitialSync, synthesizesInitialSync {
+        if engine.isAwaitingCloudContact, synthesizesInitialSync {
             let keys = SyncKeys.all.filter { store.data(forKey: $0) != nil }
             await remoteLocked(KeyValueSyncChange(reason: .initialSync, keys: keys))
         } else {

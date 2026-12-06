@@ -174,6 +174,93 @@ struct SyncEngineContactTests {
         #expect(a.overridesDoc?.pins.live.count == 1)
     }
 
+    // P6 (second half): the settle seeds ZERO-stamped documents, written by this device.
+    @Test func theSettleSeedsZeroStampedDocumentsWrittenByThisDevice() async throws {
+        let cloud = InMemoryCloud(), clock = ClockBox()
+        let s = F.source("S")
+        let a = SyncTestDevice(
+            cloud: cloud, id: F.devA, clock: clock,
+            local: F.snapshot(favorites: [F.team("nba", "1")], sources: [s], pins: [F.pin("espn", s.id, "x")], appearance: .dark),
+            presaveDevice: true)
+        await a.start(awaitInitialSync: false)
+        a.apply(await a.engine.settleContact(epoch: a.engine.contactEpoch, local: { a.local }))
+        var stamps: [SyncStamp] = []
+        stamps += SyncStampScan.stamps(in: try #require(a.prefsDoc))
+        stamps += SyncStampScan.stamps(in: try #require(a.sourcesDoc))
+        stamps += SyncStampScan.stamps(in: try #require(a.overridesDoc))
+        #expect(!stamps.isEmpty)
+        #expect(stamps.allSatisfy { $0.millis == 0 && $0.counter == 0 && $0.device == F.devA })
+        for key in SyncKeys.all {
+            let data = try #require(a.kvs.peek(key))
+            switch key {
+            case SyncKeys.sources:
+                guard case .readable(let e) = SyncEnvelope<SourcesSyncDocument>.read(data) else { Issue.record("unreadable"); continue }
+                #expect(e.writer == F.devA)
+            case SyncKeys.preferences:
+                guard case .readable(let e) = SyncEnvelope<PreferencesSyncDocument>.read(data) else { Issue.record("unreadable"); continue }
+                #expect(e.writer == F.devA)
+            default:
+                guard case .readable(let e) = SyncEnvelope<OverridesSyncDocument>.read(data) else { Issue.record("unreadable"); continue }
+                #expect(e.writer == F.devA)
+            }
+        }
+    }
+
+    // P11
+    @Test func aPreJoinDeletionSurvivesTheSeedAtARealStampAndBeatsAStaleDevice() async throws {
+        let cloud = InMemoryCloud(), clock = ClockBox()
+        let s = F.source("S"), keep = F.source("Keep")
+        let pin = F.pin("espn", s.id, "x")
+        let a = SyncTestDevice(cloud: cloud, id: F.devA, clock: clock, local: F.snapshot(sources: [s, keep], pins: [pin]))
+        let c = SyncTestDevice(cloud: cloud, id: F.devC, clock: clock, local: F.snapshot(sources: [s, keep], pins: [pin]))
+        await a.start(awaitInitialSync: false)
+        await c.start(awaitInitialSync: false)
+        clock.advance(5)
+        await a.edit {
+            $0.sources.removeAll { $0.id == s.id }
+            $0.deletedSources = [s.id]
+        }
+        #expect(a.kvs.writes == 0)  // waiting
+        a.apply(await a.engine.settleContact(epoch: a.engine.contactEpoch, local: { a.local }))
+        let sources = try #require(a.sourcesDoc)
+        let tombstone = try #require(sources.tombstones[s.id])
+        #expect(tombstone.millis > 0)  // a REAL stamp over the zero seed
+        #expect(sources.records[keep.id]?.latestStamp.millis == 0)
+        #expect(try #require(a.overridesDoc).pins.tombstones.allSatisfy { $0.stamp.millis > 0 })
+        #expect(a.local.sources.map(\.id) == [keep.id])
+        // The stale device zero-seeds its own copy blindly; the union heals to deleted.
+        c.apply(await c.engine.settleContact(epoch: c.engine.contactEpoch, local: { c.local }))
+        await SyncTestDevice.settle(cloud, [a, c])
+        #expect(a.local.sources.map(\.id) == [keep.id])
+        #expect(c.local.sources.map(\.id) == [keep.id])
+        #expect(c.local.overrides.pins.isEmpty)
+        #expect(a.engine.documents == c.engine.documents)
+    }
+
+    // P12 (sets and sources; the scalar rule is pinned with P4)
+    @Test func twoVirginDevicesThatBothSettleConvergeToIdenticalDocuments() async throws {
+        for aFirst in [true, false] {
+            let cloud = InMemoryCloud(), clock = ClockBox()
+            let a = SyncTestDevice(
+                cloud: cloud, id: F.devA, clock: clock,
+                local: F.snapshot(favorites: [F.team("nba", "1")], sources: [F.source("FromA")]))
+            let c = SyncTestDevice(
+                cloud: cloud, id: F.devC, clock: clock,
+                local: F.snapshot(favorites: [F.team("nba", "3")], sources: [F.source("FromC")]))
+            await a.start(awaitInitialSync: false)
+            await c.start(awaitInitialSync: false)
+            let order = aFirst ? [a, c] : [c, a]
+            for d in order { d.apply(await d.engine.settleContact(epoch: d.engine.contactEpoch, local: { d.local })) }
+            await SyncTestDevice.settle(cloud, [a, c])
+            #expect(a.engine.documents == c.engine.documents, "aFirst=\(aFirst)")
+            #expect(Set(a.local.sources.map(\.name)) == ["FromA", "FromC"], "aFirst=\(aFirst)")
+            #expect(Set(c.local.sources.map(\.name)) == ["FromA", "FromC"], "aFirst=\(aFirst)")
+            #expect(Set(a.local.preferences.favoriteTeams.map(\.key.teamID)) == ["1", "3"], "aFirst=\(aFirst)")
+            #expect(a.local == c.local, "aFirst=\(aFirst)")
+            for key in SyncKeys.all { #expect(a.kvs.peek(key) == c.kvs.peek(key)) }
+        }
+    }
+
     // P13
     @Test func aSecondPassAfterTheSeedWritesNothing() async {
         let cloud = InMemoryCloud(), clock = ClockBox()
