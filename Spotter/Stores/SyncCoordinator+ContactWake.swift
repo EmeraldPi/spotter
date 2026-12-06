@@ -5,13 +5,15 @@ import Foundation
 /// receives no signal at all, so after a bounded wait the engine is told the wait settled and may seed.
 ///
 /// The wait is a fallback policy, never evidence of contact: `synchronize()` returning `true` is not delivery
-/// proof, and the engine still authorizes writes per key. Arming is idempotent and only while eligible (not
-/// inert, started, enabled, still waiting, no live wake). It is armed after the first synchronize request at
+/// proof, and the engine still authorizes writes per key. It is the fallback for BOTH shapes of waiting: no contact
+/// at all, and contact through a partial cache (only some keys cached) where a virgin sibling would otherwise wait
+/// forever for a delivery that may never come. Arming is idempotent and only while eligible (not inert, started,
+/// enabled, `engine.needsContactWake`, no live wake). It is armed after the first synchronize request at
 /// launch, and again from the lifecycle points that can make a waiting epoch eligible (a foreground refresh, an
 /// account change that reopened the wait, enabling sync); there is no polling beyond one wake per epoch.
 extension SyncCoordinator {
     func armContactWake() {
-        guard !isInert, started, isEnabled, engine.isAwaitingCloudContact else { return }
+        guard !isInert, started, isEnabled, engine.needsContactWake else { return }
         let epoch = engine.contactEpoch
         if contactWakeTask != nil {
             guard contactWakeEpoch != epoch else { return }  // the live wake already serves this epoch
@@ -32,7 +34,7 @@ extension SyncCoordinator {
                 // The wake itself found a new account (a new epoch): it leaves its successor, never nothing.
                 if self.engine.contactEpoch != epoch { self.armContactWake() }
             }
-            if self.engine.cloudContact == .settled { await self.secretsCycle() }
+            if self.engine.hasSettledContact { await self.secretsCycle() }
         }
     }
 
@@ -50,7 +52,7 @@ extension SyncCoordinator {
         // token, a switch changes the epoch.
         func current() -> Bool {
             !Task.isCancelled && contactWakeToken == token && !isInert && started && isEnabled
-                && epoch == engine.contactEpoch && engine.isAwaitingCloudContact
+                && epoch == engine.contactEpoch && engine.needsContactWake
         }
         guard current() else { return }
         await publishLocalLocked(rebind: true)

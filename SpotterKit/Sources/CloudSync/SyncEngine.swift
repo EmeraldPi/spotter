@@ -70,6 +70,19 @@ public final class SyncEngine {
     public var isAwaitingCloudContact: Bool { started && contact.latched == nil && contact.signal == nil }
     /// Why the gate is open for this epoch (diagnostics), `nil` while waiting.
     public var cloudContact: SyncContactReason? { contact.latched }
+    /// True once the bounded wait settled this epoch (so every virgin key may now be seeded).
+    public var hasSettledContact: Bool { contact.settled }
+    /// True while a key has no stored document, no cached bytes and no delivery of its own although contact is open:
+    /// a partial cache (say only the sources key arrived). It stays deferred until its own delivery or the settle.
+    public var hasDeferredKeys: Bool {
+        guard started, contact.latched != nil, !contact.settled, !contact.authorizesAll else { return false }
+        return SyncKeys.all.contains {
+            state.documents[$0] == nil && !contact.authorizedKeys.contains($0) && kvs.data(forKey: $0) == nil
+        }
+    }
+    /// Whether the coordinator's one-shot wake is still useful: nothing opened the gate yet, or contact is open
+    /// through a partial cache and a sibling key waits for its own delivery (the settle is its fallback).
+    public var needsContactWake: Bool { started && !contact.settled && (isAwaitingCloudContact || hasDeferredKeys) }
     /// Bumped by `start` and every account switch; the contact wake carries it so a stale wake is inert.
     public private(set) var contactEpoch = 0
     /// True once an `.initialSync` was observed (diagnostics only; no longer gates on its own).

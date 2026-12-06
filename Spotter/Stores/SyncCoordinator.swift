@@ -457,6 +457,7 @@ final class SyncCoordinator: SourceCredentialGating {
         if await apply(await engine.remoteChanged(change, local: snapshotProvider), rebind: true) {
             await publishLocalLocked(rebind: true)
         }
+        armContactWake()
     }
 
     /// An account change must reach the engine BEFORE any write-capable call: with identical (or empty, tvOS)

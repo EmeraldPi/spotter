@@ -274,6 +274,44 @@ struct SyncGateFixTests {
         #expect(phone.kvs.totalWrites > writes)
     }
 
+    // MARK: A partial cache: a populated-but-undelivered sibling and a genuinely absent one
+
+    @Test func aPartialCacheJoinsTheDeliveredSiblingAndTheWakeSeedsOnlyTheAbsentOne() async throws {
+        let cloud = InMemoryCloud(), secrets = InMemorySecretsCloud()
+        let writer = DeviceID.new()
+        let raw = cloud.device()
+        let zero = SyncStamp(millis: 0, counter: 0, device: writer)
+        raw.set(try SyncCoding.encode(SyncEnvelope(writer: writer, body: SourcesSyncDocument.seeded(from: [], stamp: zero))), forKey: SyncKeys.sources)
+        let phone = device(cloud, secrets, silent: true)  // its cache holds the sources key only
+        // The server gains a populated preferences document the phone has not received.
+        let theirs = FavoriteTeam(key: TeamKey(leagueID: "nba", teamID: "9"), displayName: "9", abbreviation: "9")
+        let remotePrefs = PreferencesSyncDocument.seeded(
+            from: Preferences(favoriteTeams: [theirs], appearance: .light),
+            stamp: SyncStamp(millis: 5, counter: 0, device: writer))
+        raw.set(try SyncCoding.encode(SyncEnvelope(writer: writer, body: remotePrefs)), forKey: SyncKeys.preferences)
+        await phone.loadStores()
+        phone.toggleFavorite("1")
+        await phone.startSync()
+
+        #expect(phone.coordinator.engine.cloudContact == .cachedContent)
+        #expect(await phone.contactSleeper.requests == 1)  // armed although contact is open: the per-key fallback
+        // Deferred: nothing is written for the keys the cache lacks.
+        #expect(phone.kvs.writes(for: SyncKeys.preferences) == 0)
+        #expect(phone.kvs.writes(for: SyncKeys.overrides) == 0)
+        // The sibling's own delivery arrives first: it is joined, never overwritten.
+        cloud.deliverPending()
+        #expect(await eventually { prefsDoc(phone)?.preferences.favoriteTeams.map(\.key.teamID).sorted() == ["1", "9"] })
+        #expect(prefsDoc(phone)?.preferences.appearance == .light)
+        #expect(phone.kvs.writes(for: SyncKeys.overrides) == 0)  // the absent one still waits
+        // The wake is the fallback that finally seeds the genuinely absent sibling.
+        await fireWake(phone)
+        #expect(await eventually { overridesDoc(phone) != nil })
+        #expect(phone.coordinator.engine.cloudContact == .cachedContent)
+        #expect(prefsDoc(phone)?.preferences.appearance == .light)
+        #expect(await eventually { !phone.coordinator.engine.needsContactWake })
+        #expect(isUpToDate(phone.coordinator.availability))
+    }
+
     // MARK: H5: a deletion made while the gate waits
 
     @Test func aDeletionBeforeContactSurvivesTheSettleSeedAndAFailedPushRetry() async throws {

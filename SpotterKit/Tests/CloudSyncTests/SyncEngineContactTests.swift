@@ -144,6 +144,36 @@ struct SyncEngineContactTests {
         #expect(a.prefsDoc?.preferences.favoriteTeams.count == 1)  // stored documents run the merge path unchanged
     }
 
+    // P16: the wake stays useful through a partial cache
+    @Test func aPartialCacheKeepsTheWakeNeededUntilEveryVirginKeyIsAuthorized() async throws {
+        let cloud = InMemoryCloud(), clock = ClockBox()
+        let raw = cloud.device()
+        let seeded = SourcesSyncDocument.seeded(from: [], stamp: SyncStamp(millis: 0, counter: 0, device: F.devB))
+        raw.set(try SyncCoding.encode(SyncEnvelope(writer: F.devB, body: seeded)), forKey: SyncKeys.sources)
+        let a = Self.silent(cloud, F.devA, clock, local: F.snapshot(favorites: [F.team("nba", "1")]))
+        #expect(!a.engine.needsContactWake)  // not started
+        await a.start(awaitInitialSync: false)
+        #expect(a.engine.cloudContact == .cachedContent)
+        #expect(a.engine.hasDeferredKeys)  // preferences and overrides have nothing of their own yet
+        #expect(a.engine.needsContactWake)
+        #expect(a.kvs.peek(SyncKeys.preferences) == nil && a.kvs.peek(SyncKeys.overrides) == nil)
+        // One sibling's own delivery is not enough for the other.
+        await a.deliver(KeyValueSyncChange(reason: .serverChange, keys: [SyncKeys.preferences]))
+        #expect(a.kvs.peek(SyncKeys.preferences) != nil)
+        #expect(a.engine.needsContactWake)
+        #expect(a.kvs.peek(SyncKeys.overrides) == nil)
+        a.apply(await a.engine.settleContact(epoch: a.engine.contactEpoch, local: { a.local }))
+        #expect(a.kvs.peek(SyncKeys.overrides) != nil)
+        #expect(!a.engine.needsContactWake)
+        #expect(a.engine.hasSettledContact)
+        #expect(a.engine.cloudContact == .cachedContent)
+
+        // A full cache never needs one; neither does a full download.
+        let b = SyncTestDevice(cloud: cloud, id: F.devC, clock: clock, local: F.snapshot())
+        await b.start()
+        #expect(!b.engine.needsContactWake)
+    }
+
     // P9
     @Test func aNewerSchemaKeyIsNeverSeededOrWrittenEvenAfterTheSettle() async {
         let cloud = InMemoryCloud(), clock = ClockBox()
