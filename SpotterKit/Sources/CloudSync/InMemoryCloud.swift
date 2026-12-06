@@ -38,6 +38,12 @@ public final class InMemoryCloud {
         return device
     }
 
+    /// Copies the server's current values into `device`'s cache with NO notification (the system never says so): a
+    /// sibling key that "appears" in the cache silently after launch. Notifications already queued stay queued.
+    public func silentlyRefill(_ device: InMemoryKeyValueSyncStore) {
+        device.prefill(from: server)
+    }
+
     /// Delivers every queued change to its device, in a fixed order.
     public func deliverPending() {
         for device in devices { device.deliver(server: server) }

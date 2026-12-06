@@ -318,6 +318,38 @@ struct SyncGateFixTests {
         #expect(pushed.contains("7") && pushed.contains("8"))
     }
 
+    @Test func aSiblingThatFillsTheCacheSilentlyAfterArmingIsJoinedByTheWakeNotSkipped() async throws {
+        let cloud = InMemoryCloud(), secrets = InMemorySecretsCloud()
+        let writer = DeviceID.new()
+        let raw = cloud.device()
+        raw.set(
+            try SyncCoding.encode(SyncEnvelope(
+                writer: writer, body: SourcesSyncDocument.seeded(from: [], stamp: SyncStamp(millis: 0, counter: 0, device: writer)))),
+            forKey: SyncKeys.sources)
+        raw.set(
+            try SyncCoding.encode(SyncEnvelope(
+                writer: writer, body: OverridesSyncDocument.seeded(from: MatchOverrides(), stamp: SyncStamp(millis: 0, counter: 0, device: writer)))),
+            forKey: SyncKeys.overrides)
+        let phone = device(cloud, secrets, silent: true)  // cache: sources and overrides; preferences is the last sibling
+        await phone.loadStores()
+        phone.toggleFavorite("1")
+        await phone.startSync()
+        #expect(await phone.contactSleeper.requests == 1)  // armed through the partial cache
+        // The sibling reaches the cache with no notification at all, after the wake was armed.
+        let theirs = FavoriteTeam(key: TeamKey(leagueID: "nba", teamID: "9"), displayName: "9", abbreviation: "9")
+        let remotePrefs = PreferencesSyncDocument.seeded(
+            from: Preferences(favoriteTeams: [theirs], appearance: .light), stamp: SyncStamp(millis: 5, counter: 0, device: writer))
+        raw.set(try SyncCoding.encode(SyncEnvelope(writer: writer, body: remotePrefs)), forKey: SyncKeys.preferences)
+        cloud.silentlyRefill(phone.kvs.base)
+        #expect(phone.kvs.data(forKey: SyncKeys.preferences) != nil)
+        #expect(phone.coordinator.engine.hasDeferredKeys)
+        await fireWake(phone)
+        #expect(await eventually { prefsDoc(phone)?.preferences.favoriteTeams.map(\.key.teamID).sorted() == ["1", "9"] })  // joined
+        #expect(prefsDoc(phone)?.preferences.appearance == .light)
+        #expect(await eventually { phone.favorites == ["1", "9"] })
+        #expect(await eventually { !phone.coordinator.engine.needsContactWake })
+    }
+
     // MARK: H5: a deletion made while the gate waits
 
     @Test func aDeletionBeforeContactSurvivesTheSettleSeedAndAFailedPushRetry() async throws {

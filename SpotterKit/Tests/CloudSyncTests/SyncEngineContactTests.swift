@@ -194,6 +194,38 @@ struct SyncEngineContactTests {
         #expect(!b.engine.needsContactWake)
     }
 
+    // P16b: eligibility is what a completed pass PROCESSED, not byte presence
+    @Test func aSiblingThatFillsTheCacheSilentlyIsStillReadAndJoinedByTheWake() async throws {
+        let cloud = InMemoryCloud(), clock = ClockBox()
+        let raw = cloud.device()
+        let writer = F.devB
+        raw.set(
+            try SyncCoding.encode(SyncEnvelope(
+                writer: writer, body: SourcesSyncDocument.seeded(from: [], stamp: SyncStamp(millis: 0, counter: 0, device: writer)))),
+            forKey: SyncKeys.sources)
+        raw.set(
+            try SyncCoding.encode(SyncEnvelope(
+                writer: writer, body: OverridesSyncDocument.seeded(from: MatchOverrides(), stamp: SyncStamp(millis: 0, counter: 0, device: writer)))),
+            forKey: SyncKeys.overrides)
+        let a = Self.silent(cloud, F.devA, clock, local: F.snapshot(favorites: [F.team("nba", "1")]))
+        await a.start(awaitInitialSync: false)
+        #expect(a.engine.needsContactWake)  // preferences is the LAST missing sibling
+        // The preferences key appears on the server and reaches the cache with NO signal at all.
+        let theirs = PreferencesSyncDocument.seeded(
+            from: Preferences(favoriteTeams: [F.team("nba", "9")], appearance: .light),
+            stamp: SyncStamp(millis: 5, counter: 0, device: writer))
+        raw.set(try SyncCoding.encode(SyncEnvelope(writer: writer, body: theirs)), forKey: SyncKeys.preferences)
+        cloud.silentlyRefill(a.kvs.inner)
+        #expect(a.kvs.peek(SyncKeys.preferences) != nil)  // bytes are present...
+        #expect(a.engine.hasDeferredKeys)  // ...but no pass has processed them
+        #expect(a.engine.needsContactWake)
+        // The wake still runs: it joins the silent sibling (never overwrites it) and seeds what is truly absent.
+        a.apply(await a.engine.settleContact(epoch: a.engine.contactEpoch, local: { a.local }))
+        #expect(Set(try #require(a.prefsDoc).preferences.favoriteTeams.map(\.key.teamID)) == ["1", "9"])
+        #expect(try #require(a.prefsDoc).preferences.appearance == .light)
+        #expect(!a.engine.needsContactWake)
+    }
+
     // P9
     @Test func aNewerSchemaKeyIsNeverSeededOrWrittenEvenAfterTheSettle() async {
         let cloud = InMemoryCloud(), clock = ClockBox()
