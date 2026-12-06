@@ -383,3 +383,31 @@ hosted 744 tests / 94 suites (baseline 696 / 92; the follow-up suite now has 7 t
 pre-existing edit-safety flake as its SOLE failure, the one rerun on the same SHA was clean (744 / 94 passed) and ended in exit 148, the script's
 explicit post-success mirror diagnostic (two separate outcomes); release-check 17 PASS; rules-check 22 PASS + 1 INFO; TV unit leg 77 executed,
 0 failed, 0 skipped; probe-removal grep empty; `SpotterKVSSeedOnce` 0 / 0 in the Release iOS / tvOS apps.
+
+### Follow-up round: restart evidence and the owner's recovery path
+
+1. **Restart loses the evidence (fixed).** On the first A->B pass the reconciliation sees local A, rejects the bind and records B's pair in
+   memory; the store then persists B BEFORE the binding file is saved. If the app exits in between (or the binding file is missing or
+   unreadable), a restart sees local metadata B, no previous pair and A's password in the Keychain, and a projection match (B against B)
+   proves nothing about which connection the stored password was validated against. Rule now: a source with no pair is bound as "credentials
+   predate sync" only during the FIRST join of the install (`firstJoinOpen`: no synced sources document existed when the coordinator started
+   and none has been reconciled yet). A relaunch with a document on disk never takes a missing pair as "predates sync". A legacy library
+   whose very first join is interrupted between the engine's save and the reconciliation also stays gated (fail closed; the user re-enters).
+2. **Re-entering the SAME password (fixed).** Edit Source -> Save with a password identical to the stored one and an unchanged connection used to
+   skip validation, so `commitValidated` never ran and a gated source stayed gated. `SourcesStore.performUpdate` now treats a typed Xtream
+   password (or any Save of an M3U, whose address IS the connection) on a source the gate denies as an explicit revalidation: it validates
+   against the provider, commits through the gate (binds) and publishes the credentials. A blank Xtream password (a rename) never does.
+   **Owner recovery for a source stuck since 6bfc798: Edit Source, type the password again (the same one is fine), Save. Do it per affected source.**
+3. Pins (hosted, `SyncLegacyCredentialBindingTests`, 10 tests): server and username comparisons pinned independently; restart with a missing and
+   with a corrupt binding file (zero provider requests, zero uploads); the exact same-password recovery (validated, bound, uploaded; the
+   untouched sibling stays gated); blank-password Save does nothing; the saved file's persisted revisions checked before any relaunch;
+   the bound-receiver proof (old password and matching revisions) for changed-after-binding. Mutation evidence: first-join restriction
+   dropped -> the restart pin; server comparison dropped -> the server peer pin and the restart pin; username comparison dropped -> the
+   username peer pin; same-password revalidation removed -> the recovery pin; blank-password Save also validating -> the blank-save pin.
+
+Gate counts after this round: CloudSyncTests 429 / 33 (baseline 382 / 29); full package 1322 (baseline 1275); hosted 747 tests / 94 suites
+(baseline 696 / 92); `test.sh`: the first attempt (exit 65) had the recorded pre-existing edit-safety flake as its SOLE failure, the one rerun
+on the same SHA was clean (747 / 94) and ended in exit 148, the script's explicit post-success mirror diagnostic (two separate outcomes);
+release-check 17 PASS; rules-check 22 PASS + 1 INFO; TV unit leg 77 executed, 0 failed, 0 skipped (the first attempt hit the recorded
+pre-existing purge-test flake, `aFilesOnlyPurgeKeepsTheKeychainAndStillRestoresTheList`, as its sole failure; the one rerun was clean);
+probe-removal grep empty; `SpotterKVSSeedOnce` 0 / 0 in the Release iOS / tvOS apps.
