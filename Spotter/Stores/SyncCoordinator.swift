@@ -213,6 +213,9 @@ final class SyncCoordinator: SourceCredentialGating {
         } else {
             await refreshLocked()
         }
+        #if DEBUG
+        if KVSSeedOnceFlag.isSet { seedCloudOnceLocked() }
+        #endif
         if enabled { await subscribeForPush() }
         // 4. Secrets.
         await secretsCycle()
@@ -423,6 +426,27 @@ final class SyncCoordinator: SourceCredentialGating {
             await publishLocalLocked(rebind: true)
         }
     }
+
+    #if DEBUG
+    /// DEBUG-only probe (`-SpotterKVSSeedOnce`): writes the current local snapshot to the cloud store for keys
+    /// with no known content, bypassing the initial-sync gate, then asks the system to sync. Idempotent per key.
+    /// Never merges and never touches the engine: the next engine pass reconciles the seed like any other remote
+    /// content. Compiled out of Release entirely.
+    func seedCloudOnceLocked() {
+        guard isEnabled, let deviceID else { return }
+        let snapshot = snapshotProvider()
+        let stamp = SyncStamp(millis: 0, counter: 0, device: deviceID)
+        seedCloud(key: SyncKeys.preferences, doc: try? SyncCoding.encode(PreferencesSyncDocument.seeded(from: snapshot.preferences, stamp: stamp)))
+        seedCloud(key: SyncKeys.sources, doc: try? SyncCoding.encode(SourcesSyncDocument.seeded(from: snapshot.sources, stamp: stamp)))
+        seedCloud(key: SyncKeys.overrides, doc: try? SyncCoding.encode(OverridesSyncDocument.seeded(from: snapshot.overrides, stamp: stamp)))
+        _ = requestSynchronize()
+    }
+
+    private func seedCloud(key: String, doc: Data?) {
+        guard let doc, store.data(forKey: key) == nil else { return }
+        store.set(doc, forKey: key)
+    }
+    #endif
 
     // MARK: Snapshots
 

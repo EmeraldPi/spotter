@@ -97,6 +97,7 @@
 				App/InitialSourceEditorArgument.swift,
 				App/InitialStreamKindArgument.swift,
 				App/InitialTabArgument.swift,
+				App/KVSSeedOnceFlag.swift,
 				App/MatchingDriver.swift,
 				App/MatchTrigger.swift,
 				App/MultiviewDemoScenario.swift,
