@@ -28,6 +28,16 @@ public final class InMemoryCloud {
         return device
     }
 
+    /// A new device whose local cache already equals the server NOW and that is owed no `.initialSync`: the
+    /// values were in the cache at launch and the system never said so (the field shape this fake exists to
+    /// model). Later server changes reach it as ordinary `.serverChange` deliveries.
+    public func silentlyPrefilledDevice() -> InMemoryKeyValueSyncStore {
+        let device = InMemoryKeyValueSyncStore(cloud: self)
+        device.prefill(from: server)
+        devices.append(device)
+        return device
+    }
+
     /// Delivers every queued change to its device, in a fixed order.
     public func deliverPending() {
         for device in devices { device.deliver(server: server) }

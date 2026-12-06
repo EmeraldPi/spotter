@@ -75,6 +75,11 @@ public final class InMemoryKeyValueSyncStore: KeyValueSyncStoring {
 
     // MARK: Cloud-side hooks
 
+    /// Copies the server's values into the local cache with nothing pending (used by `silentlyPrefilledDevice`).
+    func prefill(from server: [String: Data]) {
+        local = server
+    }
+
     func deliver(server: [String: Data]) {
         if let keys = pending.account {
             emit(.accountChange, keys)
