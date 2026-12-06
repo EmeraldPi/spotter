@@ -979,6 +979,18 @@ struct SyncGateFixTests {
         phone.coordinator.stageIntentGateForTesting = nil
     }
 
+    @Test func theWriteAheadAcknowledgementIsOnlyEverGivenForTheStampThatIsTheCurrentIntent() async throws {
+        let (phone, id) = try await phoneWithUploadedSource()
+        try await editPassword(phone, id)
+        await phone.coordinator.waitForRefreshes()
+        let intent = try #require(await phone.coordinator.service.state.localIntentStamps[id])
+        let older = SyncStamp(millis: intent.millis - 1, counter: intent.counter, device: intent.device)
+        #expect(await phone.coordinator.persistIntentDurably(id: id, stamp: older) == false)  // the intent moved on
+        #expect(await phone.coordinator.persistIntentDurably(id: .new(), stamp: intent) == false)  // another source
+        #expect(await phone.coordinator.persistIntentDurably(id: id, stamp: intent) == true)  // the current stamp
+        #expect(SyncSecretStateFile.load(from: phone.root.appending(path: "sync-secrets.json")).localIntentStamps[id] == intent)
+    }
+
     @Test func aFailedIntentSaveSendsNothingAndTheRetryReusesTheExactStamp() async throws {
         let (phone, id) = try await phoneWithUploadedSource()
         let file = phone.root.appending(path: "sync-secrets.json")

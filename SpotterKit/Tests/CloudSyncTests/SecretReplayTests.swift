@@ -17,14 +17,29 @@ struct SecretReplayTests {
         private let lock = NSLock()
         private var _persistedBeforeFirstSave: Bool?
         var intentPersisted = false
+        private var fetchGate: Parker?
+        private var _saved: [SyncStamp] = []
         init(cloud: InMemorySecretsCloud) { inner = InMemorySecretsTransport(cloud: cloud) }
+        /// The next `fetch` parks on `gate` (once).
+        func parkNextFetch(on gate: Parker) { lock.withLock { fetchGate = gate } }
+        var savedStamps: [SyncStamp] { lock.withLock { _saved } }
         var persistedBeforeFirstSave: Bool? { lock.withLock { _persistedBeforeFirstSave } }
         func markPersisted() { lock.withLock { intentPersisted = true } }
         func save(_ record: SecretRecord) async throws -> SecretSaveOutcome {
-            lock.withLock { if _persistedBeforeFirstSave == nil { _persistedBeforeFirstSave = intentPersisted } }
+            lock.withLock {
+                if _persistedBeforeFirstSave == nil { _persistedBeforeFirstSave = intentPersisted }
+                _saved.append(record.stamp)
+            }
             return try await inner.save(record)
         }
-        func fetch(_ sourceID: SourceID) async throws -> SecretRecord? { try await inner.fetch(sourceID) }
+        func fetch(_ sourceID: SourceID) async throws -> SecretRecord? {
+            let gate = lock.withLock { () -> Parker? in
+                defer { fetchGate = nil }
+                return fetchGate
+            }
+            if let gate { await gate.park() }
+            return try await inner.fetch(sourceID)
+        }
         func fetchAll() async throws -> [SecretRecord] { try await inner.fetchAll() }
         func subscribe() async throws { try await inner.subscribe() }
         var lastFailureCode: String? { inner.lastFailureCode }
@@ -61,7 +76,7 @@ struct SecretReplayTests {
         let saved = StampBox()
         let outcome = await service.publish(
             secrets: SourceSecrets(xtreamPassword: "pw"), source: source, configStamps: pair,
-            persistIntent: {
+            persistIntent: { _ in
                 saved.value = await service.state.localIntentStamps[source.id]  // what the coordinator would save
                 spy.markPersisted()
                 return true
@@ -168,7 +183,7 @@ struct SecretReplayTests {
         let publishing = Task {
             await service.publish(
                 secrets: SourceSecrets(xtreamPassword: "pw"), source: source, configStamps: pair,
-                persistIntent: {
+                persistIntent: { _ in
                     await parker.park()  // the save is "in flight"
                     return true
                 })
@@ -195,14 +210,14 @@ struct SecretReplayTests {
         let source = S.xtream()
         let pair = S.stamps(source, at: S.st(10))
         let outcome = await service.publish(
-            secrets: SourceSecrets(xtreamPassword: "pw"), source: source, configStamps: pair, persistIntent: { false })
+            secrets: SourceSecrets(xtreamPassword: "pw"), source: source, configStamps: pair, persistIntent: { _ in false })
         #expect(outcome == .queued)
         #expect(transport.saveCount == 0)  // a send never precedes a successful save
         #expect(await service.pendingUploads == 0)
         let intent = try #require(await service.state.localIntentStamps[source.id])  // owed, stamp allocated once
         // The retry (the next sweep) re-saves the SAME stamp, then sends exactly that record.
         let retried = await service.replay(
-            secrets: SourceSecrets(xtreamPassword: "pw"), source: source, configStamps: pair, persistIntent: { true })
+            secrets: SourceSecrets(xtreamPassword: "pw"), source: source, configStamps: pair, persistIntent: { _ in true })
         #expect(retried == .uploaded)
         #expect(try await transport.fetch(source.id)?.stamp == intent)
         #expect(await service.state.localIntentStamps[source.id] == intent)  // no newer stamp was minted
@@ -210,12 +225,86 @@ struct SecretReplayTests {
         let second = S.xtream()
         let secondPair = S.stamps(second, at: S.st(10))
         _ = await service.publish(
-            secrets: SourceSecrets(xtreamPassword: "pw2"), source: second, configStamps: secondPair, persistIntent: { false })
+            secrets: SourceSecrets(xtreamPassword: "pw2"), source: second, configStamps: secondPair, persistIntent: { _ in false })
         let saves = transport.saveCount
         #expect(
             await service.replay(
-                secrets: SourceSecrets(xtreamPassword: "pw2"), source: second, configStamps: secondPair, persistIntent: { false })
+                secrets: SourceSecrets(xtreamPassword: "pw2"), source: second, configStamps: secondPair, persistIntent: { _ in false })
                 == .queued)
         #expect(transport.saveCount == saves)
+    }
+
+    @Test func aReplayParkedInItsFetchNeverEnqueuesAnIntentThatAPublisherAdvancedMeanwhile() async throws {
+        let spy = SpyTransport(cloud: InMemorySecretsCloud())
+        let source = S.xtream()
+        let pair = S.stamps(source, at: S.st(10))
+        let older = S.st(500)  // the persisted intent a sweep captures
+        let service = service(spy, state: SecretSyncState(localIntentStamps: [source.id: older]))
+        let parker = Parker()
+        spy.parkNextFetch(on: parker)
+        let replaying = Task {
+            await service.replay(
+                secrets: SourceSecrets(xtreamPassword: "pw"), source: source, configStamps: pair, persistIntent: { _ in true })
+        }
+        await parker.waitParked()  // the sweep captured the older stamp and is suspended in the CloudKit fetch
+        // The separate publisher for the same edit advances the intent; the source's fence does not change.
+        let published = await service.publish(
+            secrets: SourceSecrets(xtreamPassword: "pw"), source: source, configStamps: pair, persistIntent: { _ in true })
+        #expect(published == .uploaded)
+        let newer = try #require(await service.state.localIntentStamps[source.id])
+        #expect(newer > older)
+        await parker.release()
+        #expect(await replaying.value == .aborted)
+        #expect(spy.savedStamps == [newer])  // the older stamp never reached the outbox, let alone CloudKit
+        #expect(await service.state.localIntentStamps[source.id] == newer)
+    }
+
+    @Test func aReplayWhoseIntentSaveIsParkedNeverEnqueuesAnIntentThatAPublisherAdvancedMeanwhile() async throws {
+        let spy = SpyTransport(cloud: InMemorySecretsCloud())
+        let source = S.xtream()
+        let pair = S.stamps(source, at: S.st(10))
+        let older = S.st(500)
+        let service = service(spy, state: SecretSyncState(localIntentStamps: [source.id: older]))
+        let parker = Parker()
+        let replaying = Task {
+            await service.replay(
+                secrets: SourceSecrets(xtreamPassword: "pw"), source: source, configStamps: pair,
+                persistIntent: { _ in
+                    await parker.park()  // the earlier saves failed; this one is slow
+                    return true
+                })
+        }
+        await parker.waitParked()
+        let published = await service.publish(
+            secrets: SourceSecrets(xtreamPassword: "pw"), source: source, configStamps: pair, persistIntent: { _ in true })
+        #expect(published == .uploaded)
+        let newer = try #require(await service.state.localIntentStamps[source.id])
+        await parker.release()
+        #expect(await replaying.value == .aborted)  // the acknowledgement was for the OLDER stamp: not enqueued
+        #expect(spy.savedStamps == [newer])
+    }
+
+    @Test func aPublishWhoseIntentSaveIsParkedNeverSendsAStampANewerPublishReplaced() async throws {
+        let spy = SpyTransport(cloud: InMemorySecretsCloud())
+        let source = S.xtream()
+        let pair = S.stamps(source, at: S.st(10))
+        let service = service(spy)
+        let parker = Parker()
+        let first = Task {
+            await service.publish(
+                secrets: SourceSecrets(xtreamPassword: "pw"), source: source, configStamps: pair,
+                persistIntent: { _ in
+                    await parker.park()
+                    return true
+                })
+        }
+        await parker.waitParked()
+        let second = await service.publish(
+            secrets: SourceSecrets(xtreamPassword: "pw2"), source: source, configStamps: pair, persistIntent: { _ in true })
+        #expect(second == .uploaded)
+        let newest = try #require(await service.state.localIntentStamps[source.id])
+        await parker.release()
+        #expect(await first.value == .aborted)  // the newer publisher owns the edit now
+        #expect(spy.savedStamps == [newest])
     }
 }

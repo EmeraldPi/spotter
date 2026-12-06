@@ -162,7 +162,7 @@ extension SyncCoordinator {
                 // never mint a newer stamp over a credential CloudKit may already hold (or a peer's later edit).
                 let outcome = await service.replay(
                     secrets: secrets, source: source, configStamps: pair,
-                    persistIntent: { [weak self] in await self?.persistIntentDurably() ?? false })
+                    persistIntent: { [weak self] stamp in await self?.persistIntentDurably(id: id, stamp: stamp) ?? false })
                 if case .superseded(let winner) = outcome { await receiveSecrets([winner]) }
                 await persistSecretState()
             } else {
@@ -177,7 +177,7 @@ extension SyncCoordinator {
         guard consent.isEnabled, !pair.isLocalPlaceholder else { return }
         let outcome = await service.publish(
             secrets: secrets, source: source, configStamps: pair,
-            persistIntent: { [weak self] in await self?.persistIntentDurably() ?? false })
+            persistIntent: { [weak self] stamp in await self?.persistIntentDurably(id: source.id, stamp: stamp) ?? false })
         if case .superseded(let winner) = outcome { await receiveSecrets([winner]) }
         await persistSecretState()
     }
@@ -251,10 +251,16 @@ extension SyncCoordinator {
         return await secretFile.save(state, sequence: sequence)
     }
 
-    /// The write-ahead save of an upload intent: the service queues and sends the record only if this reports success.
-    func persistIntentDurably() async -> Bool {
+    /// The write-ahead save of an upload intent for EXACTLY `stamp`: the service queues and sends the record only if
+    /// this reports success. The state is read after the gate, and it must hold that very stamp as the source's
+    /// intent; if the intent moved on (a newer publisher) the acknowledgement is refused, never given for another stamp.
+    func persistIntentDurably(id: SourceID, stamp: SyncStamp) async -> Bool {
         await stageIntentGateForTesting?()
-        return await persistSecretState()
+        persistSequence += 1
+        let sequence = persistSequence
+        let state = await service.state
+        guard state.localIntentStamps[id] == stamp else { return false }
+        return await secretFile.save(state, sequence: sequence)
     }
 
     // MARK: Listening
