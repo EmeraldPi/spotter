@@ -266,3 +266,20 @@ explicit post-success mirror diagnostic; release-check 17 PASS; rules-check 22 P
 files-only purge and sync-off purge cases) fail intermittently, with or without this branch: on the ORIGINAL base `7566b6e` 4 of 11 full
 `-only-testing:SpotterTVTests` runs failed (an old device's background work rewrites `sources.json` after the simulated purge), and one of
 five runs failed on this branch's tip while the next four passed. Left alone, like the edit-safety flake.
+
+### Review round 6 fixes (owner-ordered; two gaps left)
+
+1. **Sync-off consumption (`98f907b`).** The sync-off branch of `remoteChanged` now applies the announcement-consumed check: a switch
+   received while off is remembered (durable marker) only if its announcement was not already consumed, so re-enabling never re-applies a
+   consumed switch (one epoch bump on the same fingerprint) and a genuinely new one still survives. Package off/on sequence pin and a
+   hosted toggle-off race (a newer announcement lands while the older parked switch drains).
+2. **True write-ahead (this round's second commit).** `SecretSyncService.publish` stages the intent in memory and enqueues the record
+   only after `persistIntent` reported a DURABLE save; `replay` persists the same stamp before it enqueues and leaves a source alone
+   while its intent is being persisted. The coordinator no longer discards `SyncSecretStateFile.save`'s result. Pins: package
+   (competing flush and sweep while the save is parked; failed save, then a same-stamp retry) and hosted (parked intent save with a
+   competing `flushSecrets`/`secretsCycle`; an unwritable state file, then recovery with the exact stamp), all observable without killing
+   the process.
+
+Mutation evidence: sync-off consumed-check removed -> package off/on pin and hosted toggle-off pin; enqueue before persist -> package
+competing-flush and failed-save pins and both hosted write-ahead pins; save failure ignored -> package failed-save pin and hosted
+failed-disk pin; replay staging guard removed -> package competing-flush pin.

@@ -78,7 +78,8 @@ moves the seed onto a zero stamp, as the brief asks, and §3.3 explains why that
    the hold is installed, so the outbound fences stay on through the handoff. Only a NEW explicit edit releases the hold.
    **Each announcement is consumed exactly once:** any switch (the forced one, a fenced in-flight push, a probe-detected
    fingerprint change) consumes every announcement known at that moment, a later request to apply a consumed announcement is a
-   no-op (one epoch bump), and a late persist of a consumed announcement never resurrects the marker. Pinned with identical
+   no-op (one epoch bump), and a late persist of a consumed announcement never resurrects the marker. The sync-OFF branch obeys the
+   same rule: a consumed announcement received while off is not remembered, a genuinely new one is. Pinned with identical
    fingerprints, replaced cache and an open gate, sampling after the real handler completion (zero writes), with queued-pass,
    blocked-delivery, in-flight-pass and relaunch cases.
 6. **Secrets interplay (review item 2).** Seeded KVS docs must not satisfy `isLocalPlaceholder`
@@ -92,7 +93,9 @@ moves the seed onto a zero stamp, as the brief asks, and §3.3 explains why that
    **Credential replay (final behavior, round 5):** `SecretSyncService.publish(persistIntent:)` makes the intent's exact stamp durable
    before anything is sent. After a crash `ensureUploaded` calls `replay`, which never mints a newer stamp: an intent CloudKit
    already holds is confirmed (watermark advances, nothing rewritten); one that never landed is retried with the SAME stamp
-   (through the per-record outbound fence); a strictly newer peer record is never overwritten (it is returned as the winner for
+   (through the per-record outbound fence); WRITE-AHEAD is strict: the record is enqueued only after the save of that exact stamp
+   reported success (a failed save sends nothing and the retry reuses the stamp; replay leaves a source alone while its intent is
+   being persisted); a strictly newer peer record is never overwritten (it is returned as the winner for
    `receive`); an unreachable cloud leaves the intent owed for the next cycle.
 7. **Remove the probe** completely (§5.6).
 8. **Diagnostics:** one new Status row, "Cloud contact" (reason or waiting). The waiting help keys on "no contact yet" instead of
