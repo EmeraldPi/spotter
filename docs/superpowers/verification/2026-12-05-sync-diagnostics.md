@@ -470,3 +470,14 @@ Gates at 1c2800c: package 1322, CloudSyncTests 429 / 33; release-check 17 PASS; 
 0 / 0; TV unit leg, single full run: 77 executed, 0 failed, 0 skipped. HOSTED leg NOT CLEAN under the rule: 751 tests / 94 suites; the first run
 and the one rerun on the same SHA each failed only on the recorded pre-existing `SyncCoordinatorEditSafetyTests.aSourceAddRemoveAndRename...` flake
 (a recurrence). That suite run alone: 0 of 4 failures at this tip, 1 of 4 at the previous tip 5e98abd, so the flake is independent of this change.
+
+### Test-only follow-up: the hosted mid-pass edit-safety flake (`89841e1`)
+
+`aSourceAddRemoveAndRenameLandingMidPassAreKeptWhileTheRemoteChangesApply` failed intermittently in full-suite runs only: `deliver()` waits for a
+fixed number of yields plus `waitForRefreshes()` (credential refreshes, not the listener's pass), so under load the assertions could run while the
+pass was still applying. A `settled()` helper now awaits the coordinator's serial gate (held by a running pass) and every refresh task until quiet
+(three rounds, since finishing a pass can start the next); the assertions are unchanged and no product code changed. Outcomes with the fix, full
+suite: run 1 failed only on an UNRELATED test, `ScheduleStoreTests.gamesRevisionAdvancesForAcceptedCacheFullAndLiveUpdates` (a schedule-store test
+that does not touch sync; not investigated here); runs 2, 3 and the final gate run were clean at 751 / 94 (exit 148 only the post-success mirror
+diagnostic), and the target test passed in all four. Other gates on this tip: package 1322 / CloudSyncTests 429; release-check 17 PASS;
+rules-check 22 PASS + 1 INFO; probe grep empty; `SpotterKVSSeedOnce` 0 / 0; TV unit leg 77 / 0 / 0.
