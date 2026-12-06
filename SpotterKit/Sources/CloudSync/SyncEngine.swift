@@ -284,15 +284,19 @@ public final class SyncEngine {
     /// not started or when `epoch` is no longer current; a switch detected here starts a new epoch, so the settle
     /// is void and the gate stays closed. Never recorded without an available account.
     @discardableResult
-    public func settleContact(epoch: Int, local: SyncSnapshotProvider) async -> SyncEngineOutcome? {
+    public func settleContact(
+        epoch: Int, local: SyncSnapshotProvider, isCurrent: @MainActor () -> Bool = { true }
+    ) async -> SyncEngineOutcome? {
         await acquire()
         defer { release() }
-        guard started, epoch == contactEpoch else { return nil }
+        // `isCurrent` lets the caller veto a settle whose wake was cancelled or superseded while it was parked or
+        // suspended; it is asked again after the account check, right before anything is recorded as settled.
+        guard started, epoch == contactEpoch, isCurrent() else { return nil }
         let snapshot = local()
         await recordReported(snapshot)
         if consent != .enabled { await noteSwitchWhileOff() }
         let access = await checkAccount()
-        guard epoch == contactEpoch else {
+        guard epoch == contactEpoch, isCurrent() else {
             // A switch found HERE starts a new epoch and voids this settle, but its fingerprint, dropped bases and
             // hold must still reach the disk (a restart would otherwise forget the switch).
             if switchUnsaved { await persist() }

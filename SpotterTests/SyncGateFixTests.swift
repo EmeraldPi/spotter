@@ -449,13 +449,34 @@ struct SyncGateFixTests {
         let release = await holdGate(phone)
         await phone.contactSleeper.fire()  // the wake resumes and parks behind the held gate
         #expect(await eventually { phone.coordinator.gate.waitingCount == 1 })
+        let parked = try #require(phone.coordinator.contactWakeTask)
         phone.coordinator.stop()
         await release()
-        #expect(await eventually { phone.coordinator.gate.waitingCount == 0 })
-        for _ in 0..<20 { await Task.yield() }
+        await parked.value  // the cancelled wake has finished completely: only now do effects count
         #expect(phone.kvs.totalWrites == 0)
         #expect(phone.coordinator.engine.isAwaitingCloudContact)
+        #expect(!phone.coordinator.engine.hasSettledContact)
         #expect(phone.coordinator.contactWakeTask == nil)
+    }
+
+    @Test func aSupersededWakeNeverRunsTheSecretsWorkEvenIfTheEngineSettledMeanwhile() async throws {
+        let cloud = InMemoryCloud()
+        let phone = device(cloud)
+        await phone.launch()
+        #expect(await eventually { await phone.contactSleeper.pending == 1 })
+        let epoch = phone.coordinator.engine.contactEpoch
+        let release = await holdGate(phone)
+        await phone.contactSleeper.fire()
+        #expect(await eventually { phone.coordinator.gate.waitingCount == 1 })
+        let parked = try #require(phone.coordinator.contactWakeTask)
+        phone.coordinator.stop()  // superseded: its token is void
+        // The engine settles through another path while the wake is parked (the engine gate is separate).
+        _ = await phone.coordinator.engine.settleContact(epoch: epoch, local: phone.coordinator.snapshotProvider)
+        #expect(phone.coordinator.engine.hasSettledContact)
+        let calls = phone.transport.totalCalls
+        await release()
+        await parked.value
+        #expect(phone.transport.totalCalls == calls)  // no secrets cycle ran on the engine's flag
     }
 
     @Test func aWakeParkedBehindASwitchIsReplacedAndTheReplacementEpochAndHoldAreOnDisk() async throws {

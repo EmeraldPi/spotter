@@ -104,6 +104,26 @@ struct SyncEngineContactTests {
         #expect(a.kvs.writes == 0)
     }
 
+    @Test func aSettleTheCallerVetoesRecordsNothing() async {
+        let cloud = InMemoryCloud(), clock = ClockBox()
+        let a = SyncTestDevice(cloud: cloud, id: F.devA, clock: clock, local: F.snapshot(favorites: [F.team("nba", "1")]))
+        await a.start(awaitInitialSync: false)
+        let epoch = a.engine.contactEpoch
+        // Vetoed on entry (a cancelled or superseded wake that finally got the engine).
+        #expect(await a.engine.settleContact(epoch: epoch, local: { a.local }, isCurrent: { false }) == nil)
+        // Vetoed after the account check (cancelled while suspended): still nothing is recorded as settled.
+        var asks = 0
+        let outcome = await a.engine.settleContact(epoch: epoch, local: { a.local }, isCurrent: {
+            asks += 1
+            return asks < 2
+        })
+        #expect(outcome == nil)
+        #expect(asks == 2)
+        #expect(!a.engine.hasSettledContact)
+        #expect(a.engine.isAwaitingCloudContact)
+        #expect(a.kvs.writes == 0)
+    }
+
     // P8
     @Test func seedingIsPerKeyAndASiblingWaitsForItsOwnDeliveryOrTheSettle() async throws {
         let cloud = InMemoryCloud(), clock = ClockBox()

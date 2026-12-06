@@ -27,14 +27,15 @@ extension SyncCoordinator {
         contactWakeTask = Task { [weak self] in
             do { try await sleep(wait) } catch { return }
             guard let self, !Task.isCancelled else { return }
-            await self.gate.run { await self.settleLocked(epoch: epoch, token: token) }
+            let settled = await self.gate.run { await self.settleLocked(epoch: epoch, token: token) }
             // A cancelled or superseded wake never clears its successor's handle.
             if self.contactWakeToken == token {
                 self.contactWakeTask = nil
                 // The wake itself found a new account (a new epoch): it leaves its successor, never nothing.
                 if self.engine.contactEpoch != epoch { self.armContactWake() }
             }
-            if self.engine.hasSettledContact { await self.secretsCycle() }
+            // The secrets work belongs to a wake that settled AND is still current, never to the engine's flag.
+            if settled { await self.secretsCycle() }
         }
     }
 
@@ -47,18 +48,21 @@ extension SyncCoordinator {
 
     /// Under the serial gate: local edits first, then the engine settles THIS epoch. A stale wake (the epoch moved
     /// on, sync was turned off, a synced list is stuck) does nothing; a `nil` outcome is never applied.
-    private func settleLocked(epoch: Int, token: UUID) async {
+    private func settleLocked(epoch: Int, token: UUID) async -> Bool {
         // A wake parked behind the gate re-checks everything once it runs: stop() and a replacement change the
-        // token, a switch changes the epoch.
-        func current() -> Bool {
+        // token, a switch changes the epoch. The same check is handed to the engine (`isCurrent`), which asks it
+        // again after its own suspension points, so a wake cancelled mid-settle records nothing.
+        func ours() -> Bool {
             !Task.isCancelled && contactWakeToken == token && !isInert && started && isEnabled
-                && epoch == engine.contactEpoch && engine.needsContactWake
+                && epoch == engine.contactEpoch
         }
-        guard current() else { return }
+        func current() -> Bool { ours() && engine.needsContactWake }
+        guard current() else { return false }
         await publishLocalLocked(rebind: true)
-        guard isDeliveredOrNone, current() else { return }
-        if await apply(await engine.settleContact(epoch: epoch, local: snapshotProvider), rebind: true) {
-            await publishLocalLocked(rebind: true)
-        }
+        guard isDeliveredOrNone, current() else { return false }
+        let outcome = await engine.settleContact(epoch: epoch, local: snapshotProvider, isCurrent: { current() })
+        // An outcome the engine produced is ALWAYS applied (it assumes it was), cancelled wake or not.
+        if await apply(outcome, rebind: true) { await publishLocalLocked(rebind: true) }
+        return outcome != nil && ours() && engine.hasSettledContact
     }
 }
