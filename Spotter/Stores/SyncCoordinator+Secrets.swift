@@ -133,7 +133,9 @@ extension SyncCoordinator {
     }
 
     func flushSecrets() async {
-        guard consent.isEnabled else { return }
+        // Queued uploads leave only while pushes are not held: after an account switch the queue waits for the
+        // user's next explicit edit, so nothing written for the old account reaches the new one.
+        guard consent.isEnabled, !engine.isPushHeld else { return }
         let result = await service.flush()
         if !result.superseded.isEmpty { await receiveSecrets(result.superseded) }
         await persistSecretState()
@@ -148,7 +150,7 @@ extension SyncCoordinator {
         for source in sources.sources {
             let id = source.id
             guard state.appliedStamps[id] == nil, !state.uploadedSources.contains(id),
-                  let pair = state.configPairs[id], !pair.isLocalPlaceholder,
+                  let pair = state.configPairs[id], mayUploadSecrets(id, pair: pair),
                   !SecretPayload.staysLocal(source), await service.mayRequest(sourceID: id),
                   let secrets = try? await loadSecrets(id) else { continue }
             await publish(secrets, source: source, pair: pair)
@@ -156,10 +158,28 @@ extension SyncCoordinator {
     }
 
     func publish(_ secrets: SourceSecrets, source: Source, pair: ConfigStamps) async {
-        guard consent.isEnabled, !pair.isLocalPlaceholder else { return }
+        guard mayUploadSecrets(source.id, pair: pair) else { return }
         let outcome = await service.publish(secrets: secrets, source: source, configStamps: pair)
         if case .superseded(let winner) = outcome { await receiveSecrets([winner]) }
         await persistSecretState()
+    }
+
+    // MARK: Outbound fence
+
+    /// True when the CURRENT account's key-value cache holds the source's live record with exactly this pair: the
+    /// binding has been published, so credentials uploaded for it can be matched by other devices. A seed stamp
+    /// identifies a binding, it does not prove one was published (a held switch adopts seeds locally).
+    func bindingPublished(_ id: SourceID, pair: ConfigStamps) -> Bool {
+        guard let data = store.data(forKey: SyncKeys.sources),
+              case .readable(let envelope) = SyncEnvelope<SourcesSyncDocument>.read(data),
+              let record = envelope.body.records[id], Self.isLive(record, in: envelope.body) else { return false }
+        return ConfigStamps(record) == pair
+    }
+
+    /// Outbound secrets work (uploads, publishes, queue flushes) needs sync on, no held push (the account was not
+    /// switched under us), a real pair, and a published binding. Local validation stays available without it.
+    func mayUploadSecrets(_ id: SourceID, pair: ConfigStamps) -> Bool {
+        consent.isEnabled && !engine.isPushHeld && !pair.isLocalPlaceholder && bindingPublished(id, pair: pair)
     }
 
     // MARK: Credential retry

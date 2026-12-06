@@ -447,4 +447,51 @@ struct SyncGateFixTests {
         #expect(await tv.coordinator.service.mayRequest(sourceID: id) == false)  // blocked, not auto-revalidated
         #expect(await tv.password(of: id) == "pw-secret-1")  // the old credentials are still stored, just unusable
     }
+
+    @Test func malformedProbeBytesAreSeededOverAndTheCredentialsReachTheTVToo() async throws {
+        let cloud = InMemoryCloud(), secrets = InMemorySecretsCloud()
+        let raw = cloud.device()
+        let phone = device(cloud, secrets)
+        await phone.launch()
+        let id = try await phone.add(phone.xtream)  // validated under a placeholder while nothing is known
+        #expect(await phone.coordinator.service.state.configPairs[id]?.isLocalPlaceholder == true)
+        try writeEmptySeed(raw, writer: .new(), enveloped: false)  // the probe's raw bytes arrive afterwards
+        cloud.deliverPending()
+        #expect(await eventually { phone.coordinator.engine.cloudContact != nil })  // a signal or the filled cache, whichever evaluates first
+        #expect(await eventually { sourcesDoc(phone)?.sources.map(\.id) == [id] })  // readable envelope replaced the raw bytes
+        #expect(await eventually { (try? await phone.transport.fetch(id)) != nil })
+        let record = try #require(try await phone.transport.fetch(id))
+        #expect(record.configStamps?.isSeed == true)
+
+        let tv = device(cloud, secrets, silent: true)
+        await tv.launch()
+        #expect(await eventually { tv.sources.sources.map(\.id) == [id] })
+        #expect(await eventually { await tv.password(of: id) == "pw-secret-1" })
+    }
+
+    @Test func aHeldSwitchAdoptsTheSeedLocallyButUploadsNoCredentials() async throws {
+        let cloud = InMemoryCloud(), secrets = InMemorySecretsCloud()
+        let phone = device(cloud, secrets)
+        await phone.launch()
+        let id = try await phone.add(phone.xtream)  // validated under a placeholder before the switch
+        phone.probe.state = .available(fingerprint: Data([4, 4, 4]))
+        await phone.active()  // the switch is found: hold, new epoch
+        #expect(await eventually { await phone.contactSleeper.pending == 1 })
+        await phone.contactSleeper.fire()
+        #expect(await eventually { phone.coordinator.engine.cloudContact == .settled })
+        await phone.coordinator.waitForRefreshes()
+        // The seed is adopted locally (validation stays available) but nothing leaves the device.
+        #expect(phone.coordinator.engine.isPushHeld)
+        #expect(phone.kvs.totalWrites == 0)
+        await phone.active()
+        #expect(phone.transport.saveCount == 0)
+        #expect(try await phone.transport.fetch(id) == nil)
+        #expect(await phone.coordinator.service.mayRequest(sourceID: id))
+        // The user's next explicit edit publishes the binding, and only then do the credentials follow.
+        phone.toggleFavorite("1")
+        await phone.flush()
+        #expect(!phone.coordinator.engine.isPushHeld)
+        await phone.active()
+        #expect(await eventually { (try? await phone.transport.fetch(id)) != nil })
+    }
 }
