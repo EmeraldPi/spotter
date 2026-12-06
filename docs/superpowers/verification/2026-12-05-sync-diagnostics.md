@@ -283,3 +283,9 @@ five runs failed on this branch's tip while the next four passed. Left alone, li
 Mutation evidence: sync-off consumed-check removed -> package off/on pin and hosted toggle-off pin; enqueue before persist -> package
 competing-flush and failed-save pins and both hosted write-ahead pins; save failure ignored -> package failed-save pin and hosted
 failed-disk pin; replay staging guard removed -> package competing-flush pin.
+
+Gate counts after round 6: CloudSyncTests 426 tests / 33 suites (baseline 382 / 29; full package 1319, baseline 1275); hosted 736 tests /
+93 suites (baseline 696 / 92, +40 new; one `test.sh` run hit the recorded pre-existing edit-safety flake and the immediate rerun was clean);
+`test.sh` exit 148 only from the explicit post-success mirror diagnostic; release-check 17 PASS; rules-check 22 PASS + 1 INFO; TV unit leg
+77 executed, 0 failed, 0 skipped; probe-removal grep empty; `SpotterKVSSeedOnce` 0 / 0 in the Release iOS / tvOS apps; both new shared files
+are in the compiled `SpotterTV.SwiftFileList`.
