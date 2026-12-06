@@ -253,7 +253,12 @@ public final class SyncEngine {
         await recordReported(snapshot)
         if consent != .enabled { await noteSwitchWhileOff() }
         let access = await checkAccount()
-        guard epoch == contactEpoch else { return nil }
+        guard epoch == contactEpoch else {
+            // A switch found HERE starts a new epoch and voids this settle, but its fingerprint, dropped bases and
+            // hold must still reach the disk (a restart would otherwise forget the switch).
+            if switchUnsaved { await persist() }
+            return nil
+        }
         if access.fingerprint != nil { contact.settled = true }
         return await cycle(local: snapshot, fingerprint: access.fingerprint)
     }

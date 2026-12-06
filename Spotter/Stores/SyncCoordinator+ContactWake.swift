@@ -25,9 +25,13 @@ extension SyncCoordinator {
         contactWakeTask = Task { [weak self] in
             do { try await sleep(wait) } catch { return }
             guard let self, !Task.isCancelled else { return }
-            await self.gate.run { await self.settleLocked(epoch: epoch) }
+            await self.gate.run { await self.settleLocked(epoch: epoch, token: token) }
             // A cancelled or superseded wake never clears its successor's handle.
-            if self.contactWakeToken == token { self.contactWakeTask = nil }
+            if self.contactWakeToken == token {
+                self.contactWakeTask = nil
+                // The wake itself found a new account (a new epoch): it leaves its successor, never nothing.
+                if self.engine.contactEpoch != epoch { self.armContactWake() }
+            }
             if self.engine.cloudContact == .settled { await self.secretsCycle() }
         }
     }
@@ -41,10 +45,16 @@ extension SyncCoordinator {
 
     /// Under the serial gate: local edits first, then the engine settles THIS epoch. A stale wake (the epoch moved
     /// on, sync was turned off, a synced list is stuck) does nothing; a `nil` outcome is never applied.
-    private func settleLocked(epoch: Int) async {
-        guard !isInert, started, isEnabled, epoch == engine.contactEpoch, engine.isAwaitingCloudContact else { return }
+    private func settleLocked(epoch: Int, token: UUID) async {
+        // A wake parked behind the gate re-checks everything once it runs: stop() and a replacement change the
+        // token, a switch changes the epoch.
+        func current() -> Bool {
+            !Task.isCancelled && contactWakeToken == token && !isInert && started && isEnabled
+                && epoch == engine.contactEpoch && engine.isAwaitingCloudContact
+        }
+        guard current() else { return }
         await publishLocalLocked(rebind: true)
-        guard isDeliveredOrNone, epoch == engine.contactEpoch else { return }
+        guard isDeliveredOrNone, current() else { return }
         if await apply(await engine.settleContact(epoch: epoch, local: snapshotProvider), rebind: true) {
             await publishLocalLocked(rebind: true)
         }

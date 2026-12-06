@@ -85,6 +85,11 @@ struct SyncEngineContactTests {
         #expect(outcome == nil)
         #expect(a.engine.isAwaitingCloudContact)
         #expect(a.kvs.writes == 0)
+        #expect(a.engine.contactEpoch > epoch)
+        // The replacement epoch's fingerprint and hold are on disk even though the settle was void.
+        let disk = await a.store.load().state
+        #expect(disk.accountFingerprint == Data(repeating: 3, count: 32))
+        #expect(disk.bases["engine.pushHold"] != nil)
     }
 
     @Test func aSettleWithoutAnAvailableAccountIsNotRecorded() async {

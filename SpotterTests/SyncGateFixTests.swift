@@ -397,6 +397,96 @@ struct SyncGateFixTests {
         #expect(phone.coordinator.engine.isPushHeld)
     }
 
+    /// Holds the coordinator's serial gate until `release()` (a parked wake or refresh queues behind it).
+    private func holdGate(_ device: SyncTestDevice) async -> () async -> Void {
+        let holder = ManualSleeper()
+        let gate = device.coordinator.gate
+        Task { @MainActor in await gate.run { try? await holder.sleep(.zero) } }
+        #expect(await eventually { await holder.pending == 1 })
+        return { await holder.fire() }
+    }
+
+    @Test func aWakeParkedBehindTheGateDoesNothingAfterStop() async throws {
+        let cloud = InMemoryCloud()
+        let phone = device(cloud)
+        await phone.launch()
+        #expect(await eventually { await phone.contactSleeper.pending == 1 })
+        let release = await holdGate(phone)
+        await phone.contactSleeper.fire()  // the wake resumes and parks behind the held gate
+        #expect(await eventually { phone.coordinator.gate.waitingCount == 1 })
+        phone.coordinator.stop()
+        await release()
+        #expect(await eventually { phone.coordinator.gate.waitingCount == 0 })
+        for _ in 0..<20 { await Task.yield() }
+        #expect(phone.kvs.totalWrites == 0)
+        #expect(phone.coordinator.engine.isAwaitingCloudContact)
+        #expect(phone.coordinator.contactWakeTask == nil)
+    }
+
+    @Test func aWakeParkedBehindASwitchIsReplacedAndTheReplacementEpochAndHoldAreOnDisk() async throws {
+        let cloud = InMemoryCloud()
+        let phone = device(cloud)
+        await phone.launch()
+        #expect(await eventually { await phone.contactSleeper.pending == 1 })
+        let epoch = phone.coordinator.engine.contactEpoch
+        phone.probe.state = .available(fingerprint: Data([6, 6, 6]))
+        let release = await holdGate(phone)
+        Task { @MainActor in await phone.coordinator.handleScenePhase(.active) }  // parks first: it will find the switch
+        #expect(await eventually { phone.coordinator.gate.waitingCount == 1 })
+        await phone.contactSleeper.fire()  // the old epoch's wake parks second
+        #expect(await eventually { phone.coordinator.gate.waitingCount == 2 })
+        await release()
+        #expect(await eventually { phone.coordinator.engine.contactEpoch > epoch })
+        #expect(await eventually { await phone.contactSleeper.requests == 2 })  // the replacement wake
+        #expect(await eventually { await phone.contactSleeper.pending == 1 })
+        #expect(await eventually { phone.coordinator.gate.waitingCount == 0 })
+        #expect(phone.kvs.totalWrites == 0)  // the stale wake ran no pass
+        #expect(phone.coordinator.engine.isAwaitingCloudContact)
+        let disk = await phone.coordinator.stateStore.load().state
+        #expect(disk.accountFingerprint == Data([6, 6, 6]))
+        #expect(disk.bases["engine.pushHold"] != nil)
+    }
+
+    @Test func aWakeThatFindsTheNewFingerprintItselfLeavesASuccessor() async throws {
+        let cloud = InMemoryCloud()
+        let phone = device(cloud)
+        await phone.launch()
+        #expect(await eventually { await phone.contactSleeper.pending == 1 })
+        let epoch = phone.coordinator.engine.contactEpoch
+        phone.probe.state = .available(fingerprint: Data([5, 5, 5]))  // no refresh, no event: only the wake looks
+        await phone.contactSleeper.fire()
+        #expect(await eventually { phone.coordinator.engine.contactEpoch > epoch })
+        #expect(await eventually { await phone.contactSleeper.requests == 2 })  // the successor
+        #expect(await eventually { await phone.contactSleeper.pending == 1 })
+        #expect(phone.coordinator.engine.isAwaitingCloudContact)
+        #expect(phone.kvs.totalWrites == 0)
+        let disk = await phone.coordinator.stateStore.load().state
+        #expect(disk.accountFingerprint == Data([5, 5, 5]))
+        #expect(disk.bases["engine.pushHold"] != nil)
+        await phone.contactSleeper.fire()  // and the successor settles the new epoch (pull-only)
+        #expect(await eventually { phone.coordinator.engine.cloudContact == .settled })
+        #expect(phone.kvs.totalWrites == 0)
+    }
+
+    @Test func aWakeThatMeetsABlockedDeliveryWaitsAndTheNextRefreshRearmsIt() async throws {
+        let cloud = InMemoryCloud()
+        let phone = device(cloud)
+        await phone.launch()
+        phone.coordinator.failDeliveryForTesting = true
+        phone.coordinator.pendingApply = SyncCoordinator.PendingApply(
+            sources: phone.sources.sources, effects: SyncCoordinator.applyEffects(SourceSyncEffects()), delivered: false)
+        await fireWake(phone)
+        #expect(await eventually { phone.coordinator.contactWakeTask == nil })
+        #expect(phone.coordinator.engine.isAwaitingCloudContact)  // nothing settled
+        #expect(phone.kvs.totalWrites == 0)
+        phone.coordinator.failDeliveryForTesting = false
+        phone.coordinator.pendingApply = nil
+        await phone.active()
+        #expect(await phone.contactSleeper.requests == 2)  // re-armed once delivery works again
+        await fireWake(phone)
+        #expect(await eventually { phone.coordinator.engine.cloudContact == .settled })
+    }
+
     // MARK: Secrets: a seeded pair is a real binding
 
     @Test func aFullLibrarySeedLetsTheTVObtainMatchingCredentials() async throws {
