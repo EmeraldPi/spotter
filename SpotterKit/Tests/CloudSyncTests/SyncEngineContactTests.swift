@@ -261,6 +261,82 @@ struct SyncEngineContactTests {
         }
     }
 
+    @Test func twoVirginDevicesKeepEachOthersNonDefaultScalarsInBothArrivalOrders() async throws {
+        for aFirst in [true, false] {
+            let cloud = InMemoryCloud(), clock = ClockBox()
+            var prefsA = Preferences(appearance: .dark)
+            prefsA.refreshIntervals = SourceRefreshIntervals(channelsHours: 12)
+            var prefsC = Preferences()
+            prefsC.refreshIntervals = SourceRefreshIntervals(guideHours: 2)
+            let a = SyncTestDevice(
+                cloud: cloud, id: F.devA, clock: clock, local: SyncSnapshot(preferences: prefsA), presaveDevice: true)
+            let c = SyncTestDevice(
+                cloud: cloud, id: F.devC, clock: clock, local: SyncSnapshot(preferences: prefsC), presaveDevice: true)
+            await a.start(awaitInitialSync: false)
+            await c.start(awaitInitialSync: false)
+            for d in (aFirst ? [a, c] : [c, a]) {
+                d.apply(await d.engine.settleContact(epoch: d.engine.contactEpoch, local: { d.local }))
+            }
+            await SyncTestDevice.settle(cloud, [a, c])
+            #expect(a.engine.documents == c.engine.documents, "aFirst=\(aFirst)")
+            for d in [a, c] {
+                #expect(d.local.preferences.appearance == .dark, "aFirst=\(aFirst)")
+                #expect(d.local.preferences.refreshIntervals.channelsHours == 12, "aFirst=\(aFirst)")
+                #expect(d.local.preferences.refreshIntervals.guideHours == 2, "aFirst=\(aFirst)")
+            }
+        }
+    }
+
+    // P4
+    @Test func joiningAZeroStampDefaultSeedAdoptsLocalNonDefaultScalarsAtTheJoinStamp() {
+        let zero = SyncStamp(millis: 0, counter: 0, device: F.devB)
+        let join = SyncStamp(millis: 50, counter: 0, device: F.devA)
+        var local = Preferences(appearance: .dark)
+        local.refreshIntervals = SourceRefreshIntervals(channelsHours: 12, guideHours: 2)
+        let seed = PreferencesSyncDocument.seeded(from: Preferences(), stamp: zero)
+        let joined = seed.joining(local, stamp: join)
+        #expect(joined.preferences.appearance == .dark)
+        #expect(joined.preferences.refreshIntervals.channelsHours == 12)
+        #expect(joined.preferences.refreshIntervals.guideHours == 2)
+        #expect(joined.appearance.stamp == join && joined.channelsHours.stamp == join && joined.guideHours.stamp == join)
+        // A zero-stamp NON-default seed keeps the cloud value.
+        var cloudPrefs = Preferences(appearance: .light)
+        cloudPrefs.refreshIntervals = SourceRefreshIntervals(channelsHours: 6, guideHours: 3)
+        let keep = PreferencesSyncDocument.seeded(from: cloudPrefs, stamp: zero).joining(local, stamp: join)
+        #expect(keep.preferences.appearance == .light)
+        #expect(keep.preferences.refreshIntervals == cloudPrefs.refreshIntervals)
+        // A REAL-stamped default stays established.
+        let real = PreferencesSyncDocument.seeded(from: Preferences(), stamp: SyncStamp(millis: 5, counter: 0, device: F.devB))
+            .joining(local, stamp: join)
+        #expect(real.preferences.appearance == .system)
+        #expect(real.preferences.refreshIntervals == SourceRefreshIntervals())
+        // A local default never overrides.
+        let nothing = PreferencesSyncDocument.seeded(from: cloudPrefs, stamp: zero).joining(Preferences(), stamp: join)
+        #expect(nothing.preferences.appearance == .light)
+    }
+
+    @Test func seedVersusSeedMergeKeepsTheNonDefaultInBothDirectionsAndIsCommutative() {
+        let zeroA = SyncStamp(millis: 0, counter: 0, device: F.devA)
+        let zeroB = SyncStamp(millis: 0, counter: 0, device: F.devB)
+        var dark = Preferences(appearance: .dark)
+        dark.refreshIntervals = SourceRefreshIntervals(channelsHours: 12)
+        let seedDark = PreferencesSyncDocument.seeded(from: dark, stamp: zeroA)
+        let seedDefault = PreferencesSyncDocument.seeded(from: Preferences(), stamp: zeroB)
+        for (x, y) in [(seedDark, seedDefault), (seedDefault, seedDark)] {
+            let merged = x.merged(with: y)
+            #expect(merged.preferences.appearance == .dark)
+            #expect(merged.preferences.refreshIntervals.channelsHours == 12)
+            #expect(merged == y.merged(with: x))
+        }
+        // Two different non-defaults: deterministic, order-independent.
+        let seedLight = PreferencesSyncDocument.seeded(from: Preferences(appearance: .light), stamp: zeroB)
+        #expect(seedDark.merged(with: seedLight) == seedLight.merged(with: seedDark))
+        // A real stamp still beats any seed.
+        let real = PreferencesSyncDocument.seeded(
+            from: Preferences(), stamp: SyncStamp(millis: 9, counter: 0, device: F.devB))
+        #expect(seedDark.merged(with: real).preferences.appearance == .system)
+    }
+
     // P13
     @Test func aSecondPassAfterTheSeedWritesNothing() async {
         let cloud = InMemoryCloud(), clock = ClockBox()

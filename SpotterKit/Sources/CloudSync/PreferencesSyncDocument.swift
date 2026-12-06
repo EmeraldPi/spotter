@@ -134,7 +134,8 @@ public struct PreferencesSyncDocument: Codable, Sendable, Equatable {
     /// First join of a device that already has local preferences to an existing cloud document (`self`).
     /// Favorites and hidden leagues are UNIONED (absence is never deletion); local-only entries are added at
     /// `stamp`. Orders keep the cloud order with local-only IDs appended (restamped only when something was
-    /// appended). Appearance and intervals keep the cloud's established values.
+    /// appended). Appearance and intervals keep the cloud's established values, except where the cloud holds only a
+    /// zero-stamp seed of the field's default and the local value is not the default (then the local value wins).
     public func joining(_ local: Preferences, stamp: SyncStamp) -> PreferencesSyncDocument {
         var doc = self
         // Baseline on what the cloud actually shows (the projection), not the raw winning registers: IDs that
@@ -160,7 +161,27 @@ public struct PreferencesSyncDocument: Codable, Sendable, Equatable {
         if !extraLeagues.isEmpty {
             doc.leagueOrder = LWWRegister(value: cloud.leagueOrder + extraLeagues, stamp: stamp)
         }
+        // A scalar the cloud holds only as a zero-stamp SEED of the field's default is not an established choice:
+        // a non-default local value is adopted at the join stamp. Real-stamped cloud values stay established.
+        if Self.isSeedDefault(doc.appearance, default: AppearancePreference.system), local.appearance != .system {
+            doc.appearance = LWWRegister(value: local.appearance, stamp: stamp)
+        }
+        if Self.isSeedDefault(doc.channelsHours, default: SourceRefreshIntervals.defaultChannelsHours),
+            local.refreshIntervals.channelsHours != SourceRefreshIntervals.defaultChannelsHours
+        {
+            doc.channelsHours = LWWRegister(value: local.refreshIntervals.channelsHours, stamp: stamp)
+        }
+        if Self.isSeedDefault(doc.guideHours, default: SourceRefreshIntervals.defaultGuideHours),
+            local.refreshIntervals.guideHours != SourceRefreshIntervals.defaultGuideHours
+        {
+            doc.guideHours = LWWRegister(value: local.refreshIntervals.guideHours, stamp: stamp)
+        }
         return doc
+    }
+
+    /// A register written as a seed (zero stamp) that still holds the field's default.
+    static func isSeedDefault<T: Equatable>(_ register: LWWRegister<T>, default value: T) -> Bool {
+        register.stamp.millis == 0 && register.value == value
     }
 
     /// The local `Preferences` this document projects to. Favorites follow `favoriteOrder` (live ones only),
