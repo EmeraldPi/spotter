@@ -386,26 +386,47 @@ struct SyncEngineContactTests {
         #expect(SyncKeys.all.map { a.kvs.peek($0) } == before)
     }
 
-    // P14
-    @Test func anAccountChangeIsContactPullOnlyAndAnEditLiftsTheHold() async throws {
+    // P14: the old account's merge base is never reused. SAME source ID, divergent A and B names, and an A-side
+    // edit that was never pushed, so A's base differs from A's stored document: supplying A's base to the merge
+    // would see both sides change the name relative to it and raise a conflict row.
+    @Test func anAccountChangeIsContactPullOnlyAndNeverReusesTheOldAccountsBase() async throws {
         let cloud = InMemoryCloud(), clock = ClockBox()
-        let mine = F.source("AccountA")
-        let a = SyncTestDevice(cloud: cloud, id: F.devA, clock: clock, local: F.snapshot(sources: [mine]))
+        let shared = F.source("orig")
+        let a = SyncTestDevice(cloud: cloud, id: F.devA, clock: clock, local: F.snapshot(sources: [shared]))
         await a.start()
-        cloud.switchAccount()
-        a.probe.state = .available(fingerprint: Data(repeating: 5, count: 32))
-        let other = SyncTestDevice(cloud: cloud, id: F.devC, clock: clock, local: F.snapshot(sources: [F.source("AccountB")]))
+        let oldBase = await a.store.load().state.bases[SyncKeys.sources]
+        #expect(oldBase != nil)
+        clock.advance(5)
+        cloud.quotaExceeded = true  // A's rename never reaches account A's cloud: stored document ahead of the base
+        await a.edit { $0.sources[0].name = "A-edit" }
+        cloud.quotaExceeded = false
+        #expect(await a.store.load().state.bases[SyncKeys.sources] == oldBase)
+
+        cloud.switchAccount()  // account B: the same source exists there under a newer, different name
+        let newFingerprint = Data(repeating: 5, count: 32)
+        a.probe.state = .available(fingerprint: newFingerprint)
+        var theirs = shared
+        theirs.name = "B-initial"
+        let other = SyncTestDevice(cloud: cloud, id: F.devC, clock: clock, local: F.snapshot(sources: [theirs]))
         await other.start()
+        clock.advance(20)
+        await other.edit { $0.sources[0].name = "B-final" }
         cloud.deliverPending()
         _ = a.kvs.inner.takeDeliveredChanges()
         let writes = a.kvs.writes
         await a.deliver(KeyValueSyncChange(reason: .accountChange, keys: SyncKeys.all))
-        #expect(!a.engine.isAwaitingCloudContact)
+
+        #expect(a.local.sources.first?.name == "B-final")  // the B-side value, not A's
+        #expect(a.engine.conflicts.isEmpty)  // no inherited conflict row
+        #expect(a.lastOutcome.newConflicts.isEmpty)
+        #expect(!a.engine.isAwaitingCloudContact)  // the account change is contact
         #expect(a.engine.isPushHeld)
         #expect(a.kvs.writes == writes)  // pull-only
-        #expect(a.engine.conflicts.isEmpty)
-        #expect(a.local.sources.map(\.name).contains("AccountB"))  // the B-side pull is correct
-        #expect(await a.store.load().state.accountFingerprint == Data(repeating: 5, count: 32))
+        let disk = await a.store.load().state
+        #expect(disk.accountFingerprint == newFingerprint)
+        #expect(disk.bases["engine.pushHold"] != nil)
+        #expect(disk.conflicts.isEmpty)
+        // An explicit edit afterwards lifts the hold and pushes.
         clock.advance(5)
         await a.edit { $0.preferences.favoriteTeams.append(F.team("nba", "2")) }
         #expect(!a.engine.isPushHeld)
