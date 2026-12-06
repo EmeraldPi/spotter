@@ -109,3 +109,33 @@ Runners: always pass an explicit derived-data dir you delete afterwards.
   merges back over it (union) once the gate is fixed. Next: replace the wait-for-handshake gate (first-launch
   seed + contact-based readiness) and remove the probe flag. That is a sync-correctness design change, so it gets
   its own plan, not a drive-by edit.
+
+## Gate fix (branch `fix/sync-gate-contact`, plan `docs/superpowers/plans/2026-12-06-sync-gate-fix.md`)
+
+Code SHAs (local, unpushed): `1ad6ba8` contact gate, `562a85f` prefilled fake, `06c3346` engine gate + per-key
+authorization, `603ffea` zero-stamp seeding, `123e5bc` scalar join rule, `8bdde6c` seeded pairs are not
+placeholders, `50bdc5d` coordinator wake/barrier/probe removal, `64259d4` diagnostics row. The reviewer-approved
+fixture-only exception (§6.3) added one `.initialSync` delivery line to `SyncEngineTests.newerSchemaKeyStaysByteIdenticalAndIsReported`.
+
+- **Malformed-bytes finding:** the DEBUG probe wrote raw document bodies, not `SyncEnvelope`s, so both KVS copies
+  held bytes no engine could read (`.malformed`). The fixed engine treats them as cache content (contact) and seeds
+  over them; pinned by P10 (package) and H1b (hosted).
+- **Probe removed:** `KVSSeedOnceFlag`, the `#if DEBUG` hook and `seedCloudOnce*` are gone. The exit-check grep over
+  `Spotter SpotterTV SpotterTests SpotterKit Spotter.xcodeproj scripts` is empty, and `strings` over the Release iOS and
+  tvOS apps finds `SpotterKVSSeedOnce` 0 and 0 times.
+- **Gate counts (like with like):**
+  - CloudSyncTests: 407 tests / 31 suites (baseline 382 / 29; +25 / +2 suites: gate 5, fake 1, one rewritten Round 2
+    gate test split in two, 18 contact tests). Whole package: 1300 (baseline 1275), exit 0.
+  - Hosted `SpotterTests`: 712 tests / 93 suites (baseline 696 / 92; +15 `SyncGateFixTests`, +1 diagnostics row test).
+  - `scripts/test.sh`: tests passed; exit 148 only from the script's explicit post-success diagnostic "mirroring the app
+    to the owner simulator failed" (owner simulator Shutdown), accepted per plan §8.
+  - `release-check.sh`: 17 PASS (9 iOS + tv-*, plus entitlements). `rules-check.sh`: 22 PASS + 1 INFO.
+  - TV hosted unit leg (`-only-testing:SpotterTVTests`): 77 executed (72 `@Test` functions), 0 failed, 0 skipped, exit 0.
+    The plan quoted a "98-function baseline"; `SpotterTVTests` is untouched by this work, so the discrepancy is in the
+    plan's number, not a regression. `SyncCoordinator+ContactWake.swift` is in the compiled `SpotterTV.SwiftFileList`.
+  - Not run (deferred per plan §8): the full 85-test TV UI suite.
+- **Owner device checks (not executed by the agent):** plan §9 sequence. (1) Phone first: Sync Diagnostics shows Cloud
+  contact "Found iCloud data on this device", Status "Up to date", 3/3 keys. (2) Then the TV: "Change received" or
+  "Found iCloud data on this device" and the phone's sources, favorites and appearance appear. (3) Edit a favorite on
+  each device. (4) Copy review of the new "Cloud contact" strings. (5) Credentials actually arrive on the TV (username
+  autofill works), not just sources. Owner rollout mitigation: phone first, wait for "Up to date", then the TV.
