@@ -514,3 +514,16 @@ sanity check, the gate answer, the call count and the warning (the early request
 
 Gates at 657cfd2: package 1322 / CloudSyncTests 429 in 33; hosted 754 / 94 clean on two consecutive full runs (exit 148 only the post-success
 mirror diagnostic); release-check 17 PASS; rules-check 22 PASS + 1 INFO; probe grep empty; `SpotterKVSSeedOnce` 0 / 0; TV unit leg 77 / 0 / 0.
+
+## TestFlight upload of `fbbcafa` as build 14 (manual, owner-ordered)
+
+- The owner explicitly ordered a manual archive/upload for this build, overriding the no-manual-TestFlight rule
+  (2026-11-30) for this one shipment. No merge and no push happened: `main` and `origin/main` are untouched, and
+  the branch `fix/sync-gate-contact` stays local.
+- Built from the worktree at `fbbcafa` with `CURRENT_PROJECT_VERSION=14` (ASC max was 13): Release archives for
+  `Spotter` (generic/platform=iOS) and `SpotterTV` (generic/platform=tvOS), exported with
+  `method=app-store-connect`, automatic signing, `-allowProvisioningUpdates`, ASC API key `6L75VC7B9S`.
+- Uploaded with `altool --upload-app -t ios`: Spotter.ipa delivery `0b9c49d8-d556-43e8-a24c-71919d3dafda`,
+  SpotterTV.ipa delivery `9bd69124-de95-4611-8b58-de48c110aa28`. Both reported success with no errors.
+- At upload time ASC still listed max build 13: build 14 was processing (normal; appears when Apple finishes).
+  Beta groups auto-receive (`hasAccessToAllBuilds=true`).
