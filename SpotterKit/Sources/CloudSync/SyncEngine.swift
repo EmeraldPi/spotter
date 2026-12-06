@@ -123,6 +123,8 @@ public final class SyncEngine {
     private var started = false
     private var initialSyncSeen = false
     private var contact = SyncContactGate()
+    /// Set by `accountChangeAnnounced()`; cleared by the switch itself (and `start`). While set, every push is fenced.
+    private var switchAnnounced = false
     private var pendingFresh = false
     /// True while the last state save failed (cleared by the next successful save). Observable in tests only.
     private var durabilityFailed = false
@@ -175,12 +177,36 @@ public final class SyncEngine {
         initialSyncSeen = false
         contactEpoch += 1
         contact.reset(cacheTrusted: true)
+        switchAnnounced = false
         pendingFresh = true
         let snapshot = local()
         lastLocal = Self.cleared(snapshot)
         await recordReported(snapshot)
         let access = await checkAccount()
         return await cycle(local: snapshot, fingerprint: access.fingerprint)
+    }
+
+    /// Announces, synchronously and BEFORE the engine gate is free, that an `.accountChange` is on its way. Until the
+    /// forced switch runs, no push may leave: the write fence refuses, so a pass already queued or in flight cannot
+    /// write the old account's documents into a replaced account that has the same fingerprint.
+    public func accountChangeAnnounced() { switchAnnounced = true }
+
+    /// Records an unreported local edit durably (documents, baseline, disk) WITHOUT a pass: no cloud call, no push,
+    /// and the post-switch hold is NOT lifted. The coordinator uses it for an edit made before an account switch,
+    /// so the edit survives a relaunch and only a NEW explicit edit releases the hold.
+    @discardableResult
+    public func recordLocalEdit(_ local: SyncSnapshotProvider) async -> Bool {
+        await acquire()
+        defer { release() }
+        guard started else { return false }
+        let snapshot = local()
+        let previous = lastLocal ?? snapshot
+        if Self.cleared(snapshot) != Self.cleared(previous) || !snapshot.deletedSources.isEmpty {
+            await record(from: previous, to: snapshot)
+        }
+        lastLocal = Self.cleared(snapshot)
+        await persist()
+        return true
     }
 
     /// Reports the local stores' current content. Records the edit (when documents are joined), then pulls,
@@ -448,6 +474,7 @@ public final class SyncEngine {
         generation += 1
         initialSyncSeen = false  // the new account's cloud copy has not been read yet
         contactEpoch += 1
+        switchAnnounced = false
         contact.reset(cacheTrusted: false)  // the cache could predate the system's replacement of the values
         switchUnsaved = true
         state.bases = [:]
@@ -889,8 +916,10 @@ public final class SyncEngine {
         let sizes = SyncKeys.all.map { planned[$0]?.count ?? kvs.data(forKey: $0)?.count ?? 0 }
         guard SyncBudget.fits(perKey: sizes) else { return .quota }
         beforePushForTesting?()
-        // Fence: a write queued for the old account must never reach the new one.
-        guard await account.current() == .available(fingerprint: fingerprint) else { return .fenced }
+        // Fence: a write queued for the old account must never reach the new one. An announced account change fences
+        // even when the fingerprint did not move (a same-fingerprint replacement, or empty tvOS fingerprints).
+        guard !switchAnnounced, await account.current() == .available(fingerprint: fingerprint), !switchAnnounced
+        else { return .fenced }
         var written: [(key: String, prior: Data?)] = []
         for write in pending {
             let prior = kvs.data(forKey: write.key)

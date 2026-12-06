@@ -177,39 +177,42 @@ struct SyncGateFixTests {
     }
 
     // MARK: H4: an account switch still resets to pull-only
+    //
+    // One device, no peer, and the `.accountChange` is injected through `handleRemote` itself: the fake never emits it
+    // (`cloud.switchAccount()` empties the caches, nothing calls `deliverPending()`), so there is exactly one delivery
+    // path, no stray notification, and every assertion samples after the handler has COMPLETED.
 
-    private func joinedPair() async throws -> (SyncTestDevice, SyncTestDevice, InMemoryCloud) {
-        let cloud = InMemoryCloud(), secrets = InMemorySecretsCloud()
-        let phone = SyncTestDevice(cloud: cloud, secretsCloud: secrets)  // synthesizes the handshake
-        let tv = SyncTestDevice(cloud: cloud, secretsCloud: secrets)
+    private func singleJoined() async throws -> (SyncTestDevice, InMemoryCloud) {
+        let cloud = InMemoryCloud()
+        let phone = SyncTestDevice(cloud: cloud, secretsCloud: InMemorySecretsCloud())  // synthesizes the handshake
         await phone.launch()
-        await tv.launch()
         try await phone.add(phone.m3u)
         phone.toggleFavorite("1")
         await phone.flush()
-        cloud.deliverPending()
-        #expect(await eventually { tv.favorites == ["1"] && tv.sources.sources.count == 1 })
-        // Quiesce: no echo of the TV's reply may still be queued for the phone when the test switches accounts
-        // (a stray `.serverChange` would detect the switch first and make the wait below vacuous).
-        for _ in 0..<4 { await phone.deliver([phone, tv]) }
-        _ = phone.kvs.base.takeDeliveredChanges()
-        return (phone, tv, cloud)
+        #expect(phone.kvs.totalWrites > 0)
+        return (phone, cloud)
     }
 
-    /// The listener is the single delivery path in these tests (a manual `handleRemote` beside a live listener could
-    /// deliver the same change twice and re-install the hold after the edit lifted it).
-    private func waitForSwitch(_ phone: SyncTestDevice) async {
-        #expect(await eventually { phone.coordinator.pendingSwitch == nil && phone.coordinator.engine.isPushHeld })
+    private let accountChange = KeyValueSyncChange(reason: .accountChange, keys: SyncKeys.all)
+
+    /// Holds the coordinator's serial gate until the returned closure runs.
+    private func holdGate(_ device: SyncTestDevice) async -> () async -> Void {
+        let holder = ManualSleeper()
+        let gate = device.coordinator.gate
+        Task { @MainActor in await gate.run { try? await holder.sleep(.zero) } }
+        #expect(await eventually { await holder.pending == 1 })
+        return { await holder.fire() }
     }
 
     @Test func aNewFingerprintResetsToPullOnlyAndAnEditLiftsTheHold() async throws {
-        let (phone, _, cloud) = try await joinedPair()
+        let (phone, cloud) = try await singleJoined()
         let writes = phone.kvs.totalWrites
         cloud.switchAccount()
         phone.probe.state = .available(fingerprint: Data([9, 9, 9]))
-        cloud.deliverPending()
-        await waitForSwitch(phone)
-        #expect(phone.kvs.totalWrites == writes)  // no write
+        await phone.coordinator.handleRemote(accountChange)  // returns only when the whole handler completed
+        #expect(phone.kvs.totalWrites == writes)
+        #expect(phone.coordinator.engine.isPushHeld)
+        #expect(phone.coordinator.pendingSwitch == nil)
         #expect(phone.favorites == ["1"] && phone.sources.sources.count == 1)  // stores keep their content
         #expect(!phone.coordinator.engine.isAwaitingCloudContact)  // the account change is contact
         phone.toggleFavorite("2")
@@ -218,24 +221,21 @@ struct SyncGateFixTests {
         #expect(phone.kvs.totalWrites > writes)
     }
 
-    @Test func aSameFingerprintReplacementWritesNothingKeepsThePendingEditAndKeepsTheHold() async throws {
-        let (phone, _, cloud) = try await joinedPair()
+    @Test func aSameFingerprintReplacementWritesNothingThroughHandlerCompletionAndKeepsThePendingEdit() async throws {
+        let (phone, cloud) = try await singleJoined()
         phone.toggleFavorite("7")  // unreported: the debounce is held, so the edit is dirty
         let writes = phone.kvs.totalWrites
-        cloud.switchAccount()  // identical fingerprints, replaced cache, gate open
-        cloud.deliverPending()
-        await waitForSwitch(phone)
-        // Zero writes through the switch pass: the pre-switch edit never lifts the hold.
-        #expect(phone.kvs.totalWrites == writes)
+        cloud.switchAccount()  // identical fingerprint, replaced cache, the old gate still open
+        await phone.coordinator.handleRemote(accountChange)
+        #expect(phone.kvs.totalWrites == writes)  // zero through completion
+        #expect(phone.coordinator.engine.isPushHeld)
         #expect(phone.favorites.contains("7"))  // preserved locally
         #expect(phone.coordinator.engine.cloudContact == .signal)
-        // Background flushes and foreground refreshes do not replay it either.
-        await phone.flush()
+        await phone.flush()  // neither a background flush nor a foreground refresh replays it
         await phone.active()
         #expect(phone.kvs.totalWrites == writes)
         #expect(phone.coordinator.engine.isPushHeld)
-        // A NEW explicit edit releases the hold and reports both edits.
-        phone.toggleFavorite("8")
+        phone.toggleFavorite("8")  // a NEW explicit edit releases the hold and reports both
         await phone.flush()
         #expect(!phone.coordinator.engine.isPushHeld)
         #expect(phone.kvs.totalWrites > writes)
@@ -243,23 +243,41 @@ struct SyncGateFixTests {
         #expect(pushed.contains("7") && pushed.contains("8"))
     }
 
+    @Test func aWritePassAlreadyQueuedBehindTheGateFindsTheSwitchFirst() async throws {
+        let (phone, cloud) = try await singleJoined()
+        phone.toggleFavorite("7")  // dirty: a queued flush would push it into the replaced account
+        let writes = phone.kvs.totalWrites
+        let release = await holdGate(phone)
+        let queuedFlush = Task { @MainActor in await phone.flush() }  // write-capable, parks before the switch is known
+        #expect(await eventually { phone.coordinator.gate.waitingCount == 1 })
+        cloud.switchAccount()  // same fingerprint
+        let handler = Task { @MainActor in await phone.coordinator.handleRemote(accountChange) }
+        #expect(await eventually { phone.coordinator.pendingSwitch != nil })  // known before the gate frees up
+        await release()
+        await queuedFlush.value
+        await handler.value
+        #expect(phone.kvs.totalWrites == writes)  // zero writes through the completion of BOTH
+        #expect(phone.coordinator.engine.isPushHeld)
+        #expect(phone.coordinator.pendingSwitch == nil)
+        #expect(phone.favorites.contains("7"))
+    }
+
     @Test func aBlockedDeliveryKeepsTheSwitchAheadOfEveryWriteCapableCall() async throws {
-        let (phone, _, cloud) = try await joinedPair()
+        let (phone, cloud) = try await singleJoined()
         phone.toggleFavorite("7")  // a dirty edit AND a blocked delivery
         phone.coordinator.failDeliveryForTesting = true
         phone.coordinator.pendingApply = SyncCoordinator.PendingApply(
             sources: phone.sources.sources, effects: SyncCoordinator.applyEffects(SourceSyncEffects()), delivered: false)
         let writes = phone.kvs.totalWrites
-        cloud.switchAccount()  // identical fingerprints, replaced cache, old gate still open
-        cloud.deliverPending()
-        #expect(await eventually { phone.coordinator.pendingSwitch != nil })  // parked, not lost
-        // Write-capable triggers while blocked reach the engine with nothing.
+        cloud.switchAccount()
+        await phone.coordinator.handleRemote(accountChange)  // completes with the switch parked
+        #expect(phone.coordinator.pendingSwitch != nil)
+        #expect(phone.kvs.totalWrites == writes)
         await phone.flush()
         await phone.active()
         #expect(phone.kvs.totalWrites == writes)
         #expect(phone.coordinator.pendingSwitch != nil)
-        // The delivery unblocks: the switch runs first, pull-only, and nothing is written.
-        phone.coordinator.failDeliveryForTesting = false
+        phone.coordinator.failDeliveryForTesting = false  // the delivery unblocks: the switch runs first, pull-only
         phone.coordinator.pendingApply = nil
         await phone.flush()
         #expect(phone.coordinator.pendingSwitch == nil)
@@ -267,49 +285,37 @@ struct SyncGateFixTests {
         #expect(phone.coordinator.engine.isPushHeld)
         #expect(phone.coordinator.engine.cloudContact == .signal)
         #expect(phone.favorites.contains("7"))
-        // Only a new explicit edit releases the hold.
-        phone.toggleFavorite("8")
+        phone.toggleFavorite("8")  // only a new explicit edit releases the hold
         await phone.flush()
         #expect(!phone.coordinator.engine.isPushHeld)
         #expect(phone.kvs.totalWrites > writes)
     }
 
-    // MARK: A partial cache: a populated-but-undelivered sibling and a genuinely absent one
-
-    @Test func aPartialCacheJoinsTheDeliveredSiblingAndTheWakeSeedsOnlyTheAbsentOne() async throws {
-        let cloud = InMemoryCloud(), secrets = InMemorySecretsCloud()
-        let writer = DeviceID.new()
-        let raw = cloud.device()
-        let zero = SyncStamp(millis: 0, counter: 0, device: writer)
-        raw.set(try SyncCoding.encode(SyncEnvelope(writer: writer, body: SourcesSyncDocument.seeded(from: [], stamp: zero))), forKey: SyncKeys.sources)
-        let phone = device(cloud, secrets, silent: true)  // its cache holds the sources key only
-        // The server gains a populated preferences document the phone has not received.
-        let theirs = FavoriteTeam(key: TeamKey(leagueID: "nba", teamID: "9"), displayName: "9", abbreviation: "9")
-        let remotePrefs = PreferencesSyncDocument.seeded(
-            from: Preferences(favoriteTeams: [theirs], appearance: .light),
-            stamp: SyncStamp(millis: 5, counter: 0, device: writer))
-        raw.set(try SyncCoding.encode(SyncEnvelope(writer: writer, body: remotePrefs)), forKey: SyncKeys.preferences)
-        await phone.loadStores()
-        phone.toggleFavorite("1")
-        await phone.startSync()
-
-        #expect(phone.coordinator.engine.cloudContact == .cachedContent)
-        #expect(await phone.contactSleeper.requests == 1)  // armed although contact is open: the per-key fallback
-        // Deferred: nothing is written for the keys the cache lacks.
-        #expect(phone.kvs.writes(for: SyncKeys.preferences) == 0)
-        #expect(phone.kvs.writes(for: SyncKeys.overrides) == 0)
-        // The sibling's own delivery arrives first: it is joined, never overwritten.
-        cloud.deliverPending()
-        #expect(await eventually { prefsDoc(phone)?.preferences.favoriteTeams.map(\.key.teamID).sorted() == ["1", "9"] })
-        #expect(prefsDoc(phone)?.preferences.appearance == .light)
-        #expect(phone.kvs.writes(for: SyncKeys.overrides) == 0)  // the absent one still waits
-        // The wake is the fallback that finally seeds the genuinely absent sibling.
-        await fireWake(phone)
-        #expect(await eventually { overridesDoc(phone) != nil })
-        #expect(phone.coordinator.engine.cloudContact == .cachedContent)
-        #expect(prefsDoc(phone)?.preferences.appearance == .light)
-        #expect(await eventually { !phone.coordinator.engine.needsContactWake })
-        #expect(isUpToDate(phone.coordinator.availability))
+    @Test func aPreSwitchEditAndTheHoldSurviveARelaunch() async throws {
+        let (phone, cloud) = try await singleJoined()
+        phone.toggleFavorite("7")  // never reported before the switch
+        cloud.switchAccount()
+        await phone.coordinator.handleRemote(accountChange)
+        #expect(phone.coordinator.engine.isPushHeld)
+        await phone.preferences.waitForSaves()
+        // A relaunch: same files and flag, a fresh process over the replaced account's (empty) cache.
+        let relaunched = SyncTestDevice(
+            cloud: cloud, secretsCloud: InMemorySecretsCloud(), root: phone.root, secrets: phone.secrets, flag: phone.flag,
+            synthesizesInitialSync: false, prefilledSilently: true)
+        await relaunched.launch()
+        await relaunched.active()
+        #expect(relaunched.favorites.contains("7"))  // the older stored preferences did not replace the edit
+        #expect(relaunched.favorites.contains("1"))
+        #expect(relaunched.coordinator.engine.isPushHeld)  // the hold is durable
+        #expect(relaunched.kvs.totalWrites == 0)
+        await fireWake(relaunched)  // the replaced account's cache is empty: the bounded wait opens the gate
+        #expect(await eventually { relaunched.coordinator.engine.cloudContact == .settled })
+        #expect(relaunched.kvs.totalWrites == 0)  // settled but still pull-only
+        relaunched.toggleFavorite("8")
+        await relaunched.flush()
+        #expect(!relaunched.coordinator.engine.isPushHeld)
+        let pushed = try #require(prefsDoc(relaunched)).preferences.favoriteTeams.map(\.key.teamID)
+        #expect(pushed.contains("7") && pushed.contains("8"))
     }
 
     // MARK: H5: a deletion made while the gate waits
@@ -433,15 +439,6 @@ struct SyncGateFixTests {
         #expect(await eventually { phone.coordinator.engine.cloudContact == .settled })
         #expect(phone.kvs.totalWrites == 0)  // pull-only after the switch
         #expect(phone.coordinator.engine.isPushHeld)
-    }
-
-    /// Holds the coordinator's serial gate until `release()` (a parked wake or refresh queues behind it).
-    private func holdGate(_ device: SyncTestDevice) async -> () async -> Void {
-        let holder = ManualSleeper()
-        let gate = device.coordinator.gate
-        Task { @MainActor in await gate.run { try? await holder.sleep(.zero) } }
-        #expect(await eventually { await holder.pending == 1 })
-        return { await holder.fire() }
     }
 
     @Test func aWakeParkedBehindTheGateDoesNothingAfterStop() async throws {

@@ -433,6 +433,69 @@ struct SyncEngineContactTests {
         #expect(a.kvs.writes > writes)
     }
 
+    // An announced account change fences every push, even with an unchanged fingerprint.
+    @Test func anAnnouncedAccountChangeFencesAPassInFlightAndQueuedEvenWithTheSameFingerprint() async throws {
+        let cloud = InMemoryCloud(), clock = ClockBox()
+        let a = SyncTestDevice(cloud: cloud, id: F.devA, clock: clock, local: F.snapshot(sources: [F.source("S")]))
+        await a.start()
+        let writes = a.kvs.writes
+        // In flight: announced while the pass is about to write.
+        a.engine.beforePushForTesting = { a.engine.accountChangeAnnounced() }
+        clock.advance(5)
+        let outcome = await a.engine.localChanged({
+            var snapshot = a.local
+            snapshot.preferences.favoriteTeams.append(F.team("nba", "1"))
+            return snapshot
+        })
+        #expect(outcome == nil)  // the pass was fenced (the epoch moved)
+        #expect(a.kvs.writes == writes)
+        #expect(a.engine.isPushHeld)
+        a.engine.beforePushForTesting = nil
+        // Queued: announced before the pass starts.
+        a.engine.accountChangeAnnounced()
+        clock.advance(5)
+        await a.edit { $0.preferences.favoriteTeams.append(F.team("nba", "2")) }
+        #expect(a.kvs.writes == writes)
+        // The switch itself clears the announcement; a later explicit edit pushes again.
+        await a.deliver(KeyValueSyncChange(reason: .accountChange, keys: []))
+        #expect(a.kvs.writes == writes)
+        clock.advance(5)
+        await a.edit { $0.preferences.favoriteTeams.append(F.team("nba", "3")) }
+        #expect(a.kvs.writes > writes)
+        #expect(!a.engine.isPushHeld)
+    }
+
+    // The pre-switch edit is recorded durably without a pass and without lifting the hold.
+    @Test func aRecordedPreSwitchEditSurvivesARelaunchAndTheHoldStays() async throws {
+        let cloud = InMemoryCloud(), clock = ClockBox()
+        let a = SyncTestDevice(cloud: cloud, id: F.devA, clock: clock, local: F.snapshot(favorites: [F.team("nba", "1")]))
+        await a.start()
+        await a.deliver(KeyValueSyncChange(reason: .accountChange, keys: []))
+        #expect(a.engine.isPushHeld)
+        let writes = a.kvs.writes
+        clock.advance(5)
+        a.local.preferences.favoriteTeams.append(F.team("nba", "2"))  // unreported edit
+        #expect(await a.engine.recordLocalEdit({ a.local }))
+        #expect(a.engine.isPushHeld)
+        #expect(a.kvs.writes == writes)
+        // Durable: the stored preferences document already holds it.
+        let stored = try #require(await a.store.load().state.documents[SyncKeys.preferences])
+        let doc = try SyncCoding.decode(PreferencesSyncDocument.self, from: stored)
+        #expect(doc.preferences.favoriteTeams.map(\.key.teamID).sorted() == ["1", "2"])
+        // A relaunch keeps the edit (the older document cannot replace it) and the hold, and still writes nothing.
+        let restarted = a.restarted()
+        await restarted.start(awaitInitialSync: false)
+        await restarted.engine.refresh(local: { restarted.local })
+        #expect(Set(restarted.local.preferences.favoriteTeams.map(\.key.teamID)) == ["1", "2"])
+        #expect(restarted.engine.isPushHeld)
+        #expect(restarted.kvs.writes == writes)
+        // Only a NEW explicit edit releases the hold, and reports both.
+        clock.advance(5)
+        await restarted.edit { $0.preferences.favoriteTeams.append(F.team("nba", "3")) }
+        #expect(!restarted.engine.isPushHeld)
+        #expect(Set(try #require(restarted.prefsDoc).preferences.favoriteTeams.map(\.key.teamID)) == ["1", "2", "3"])
+    }
+
     // P15
     @Test func anUnavailableAccountMakesNoKeyValueCallAtAll() async {
         let cloud = InMemoryCloud(), clock = ClockBox()

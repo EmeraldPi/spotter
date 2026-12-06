@@ -243,6 +243,12 @@ extension SyncCoordinator {
 
     func handleRemote(_ change: KeyValueSyncChange) async {
         guard !isInert, started else { return }
+        if change.reason == .accountChange {
+            // Known BEFORE the serial gate: an already-queued write-capable pass finds the switch first, and the
+            // engine's write fence refuses any push already in flight (same-fingerprint replacements included).
+            pendingSwitch = change
+            engine.accountChangeAnnounced()
+        }
         await gate.run { await self.remoteLocked(change) }
         // Credentials-missing sources are retried on every remote change.
         await secretsCycle()
