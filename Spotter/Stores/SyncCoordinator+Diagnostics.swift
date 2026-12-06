@@ -52,6 +52,7 @@ extension SyncCoordinator {
             availability: availability,
             accountSignedIn: signedIn,
             initialSyncSeen: engine.hasSeenInitialSync,
+            cloudContact: engine.cloudContact,
             kvsSynchronizeAccepted: lastSynchronizeAccepted,
             pushHeld: engine.isPushHeld,
             lastSyncedAt: engine.lastSyncedAt,

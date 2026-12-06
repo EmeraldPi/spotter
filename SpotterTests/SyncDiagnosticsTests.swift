@@ -27,6 +27,7 @@ struct SyncDiagnosticsTests {
         #expect(snapshot.availability == .syncing)
         #expect(snapshot.accountSignedIn)
         #expect(!snapshot.initialSyncSeen)
+        #expect(snapshot.cloudContact == nil)
         #expect(snapshot.lastSyncedAt == nil)
         // Nothing ever arrived from the system, but the request went out: the exact stuck-phone shape.
         #expect(snapshot.lastKVSNotification == nil)
@@ -36,6 +37,35 @@ struct SyncDiagnosticsTests {
         #expect(text.contains(SyncDiagnosticsPresentation.handshakeWaitingText))
         #expect(text.contains(SyncDiagnosticsPresentation.waitingFooter))
         #expect(text.contains("No signal received yet"))
+        #expect(text.contains(SyncDiagnosticsPresentation.contactWaitingText))
+    }
+
+    @Test func theCloudContactRowNamesEachReasonAndWaitingHelpKeysOnContact() {
+        let base = SyncPreviewData.diagnosticsSnapshot(for: .syncing)
+        let expected: [(SyncContactReason?, String)] = [
+            (.initialSync, "Handshake received"), (.signal, "Change received"),
+            (.cachedContent, "Found iCloud data on this device"),
+            (.settled, "Wait elapsed without an iCloud signal"), (nil, "Waiting for iCloud"),
+        ]
+        for (reason, text) in expected {
+            var snapshot = base
+            snapshot.cloudContact = reason
+            let rows = SyncDiagnosticsPresentation.sections(for: snapshot, locale: Locale(identifier: "en_US"), timeZone: .gmt)
+                .flatMap(\.rows)
+            #expect(rows.first { $0.title == "Cloud contact" }?.detail == text)
+            // Waiting help keys on "no contact yet", never on a handshake (a healthy device may never see one).
+            #expect(SyncDiagnosticsPresentation.showsWaitingHelp(snapshot) == (reason == nil))
+        }
+        var handshakeNever = base
+        handshakeNever.cloudContact = .cachedContent
+        handshakeNever.initialSyncSeen = false
+        #expect(!SyncDiagnosticsPresentation.showsWaitingHelp(handshakeNever))
+        let rows = SyncDiagnosticsPresentation.sections(
+            for: handshakeNever, locale: Locale(identifier: "en_US"), timeZone: .gmt).flatMap(\.rows)
+        #expect(rows.first { $0.title == "First iCloud handshake" }?.detail == "Not seen")  // the handshake row stays factual
+        var signedOut = base
+        signedOut.accountSignedIn = false
+        #expect(!SyncDiagnosticsPresentation.showsWaitingHelp(signedOut))
     }
 
     @Test func aDeliveredServerChangeShowsAsTheLastSignal() async throws {
@@ -135,5 +165,10 @@ struct SyncDiagnosticsTests {
         let text = strings(snapshot).joined(separator: "\n")
         #expect(!text.contains("pw-secret-1"))
         #expect(!text.contains("tok-secret-2"))
+        let reasons: [SyncContactReason?] = [nil, .initialSync, .signal, .cachedContent, .settled]
+        let contactStrings = reasons.map { SyncDiagnosticsPresentation.contactText($0) }
+        for secret in ["pw-secret-1", "tok-secret-2", "example.com"] {
+            #expect(!contactStrings.contains { $0.contains(secret) })
+        }
     }
 }

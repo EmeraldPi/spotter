@@ -171,6 +171,8 @@ struct SyncGateFixTests {
         #expect(isUpToDate(phone.coordinator.availability))
         #expect(snapshot.lastKVSNotification == nil)  // no notification ever arrived
         #expect(phone.coordinator.engine.cloudContact == .cachedContent)
+        #expect(snapshot.cloudContact == .cachedContent)
+        #expect(!SyncDiagnosticsPresentation.showsWaitingHelp(snapshot))
         #expect(phone.favorites == ["1"])
     }
 

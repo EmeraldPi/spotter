@@ -27,7 +27,7 @@ enum SyncPreviewData {
         switch scenario {
         case .syncing:
             SyncDiagnosticsSnapshot(
-                isEnabled: true, availability: .syncing, accountSignedIn: true, initialSyncSeen: false,
+                isEnabled: true, availability: .syncing, accountSignedIn: true, initialSyncSeen: false, cloudContact: nil,
                 kvsSynchronizeAccepted: true, pushHeld: false, lastSyncedAt: nil, kvsKeysPresent: [],
                 lastKVSNotification: nil, lastSynchronizeAt: demoInstant, localChangesPending: false,
                 deferredRemoteChanges: 0, sourcesAwaitingCredentials: 0, uploadsWaiting: 0,
@@ -35,7 +35,7 @@ enum SyncPreviewData {
                 restoredFromCloud: false, openConflicts: 0)
         case .upToDate:
             SyncDiagnosticsSnapshot(
-                isEnabled: true, availability: .upToDate(demoInstant), accountSignedIn: true, initialSyncSeen: true,
+                isEnabled: true, availability: .upToDate(demoInstant), accountSignedIn: true, initialSyncSeen: true, cloudContact: .initialSync,
                 kvsSynchronizeAccepted: true, pushHeld: false, lastSyncedAt: demoInstant, kvsKeysPresent: SyncKeys.all,
                 lastKVSNotification: KVSNotificationRecord(reasonCode: 1, keyCount: 3, at: demoInstant),
                 lastSynchronizeAt: demoInstant,
@@ -46,7 +46,7 @@ enum SyncPreviewData {
                 restoredFromCloud: false, openConflicts: 0)
         case .unavailable:
             SyncDiagnosticsSnapshot(
-                isEnabled: true, availability: .unavailable, accountSignedIn: false, initialSyncSeen: false,
+                isEnabled: true, availability: .unavailable, accountSignedIn: false, initialSyncSeen: false, cloudContact: nil,
                 kvsSynchronizeAccepted: true, pushHeld: false, lastSyncedAt: nil, kvsKeysPresent: [],
                 lastKVSNotification: nil, lastSynchronizeAt: nil, localChangesPending: true,
                 deferredRemoteChanges: 0, sourcesAwaitingCredentials: 0, uploadsWaiting: 0,
@@ -54,7 +54,7 @@ enum SyncPreviewData {
                 restoredFromCloud: false, openConflicts: 0)
         case .fetchFailed:
             SyncDiagnosticsSnapshot(
-                isEnabled: true, availability: .syncing, accountSignedIn: true, initialSyncSeen: true,
+                isEnabled: true, availability: .syncing, accountSignedIn: true, initialSyncSeen: true, cloudContact: .signal,
                 kvsSynchronizeAccepted: true, pushHeld: false, lastSyncedAt: demoInstant.addingTimeInterval(-3600),
                 kvsKeysPresent: [SyncKeys.preferences],
                 lastKVSNotification: KVSNotificationRecord(reasonCode: 0, keyCount: 1, at: demoInstant),
