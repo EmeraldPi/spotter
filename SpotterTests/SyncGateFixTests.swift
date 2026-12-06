@@ -859,6 +859,81 @@ struct SyncGateFixTests {
         #expect(await relaunched.coordinator.service.pendingUploads == 0)
     }
 
+    // MARK: Credential replay after a crash: confirm or retry the ORIGINAL intent, never mint a newer stamp
+
+    /// A phone with an uploaded Xtream source, then an offline credential edit (its intent stamp is persisted before
+    /// anything is sent) and a "crash". Returns the relaunch-ready pieces and the persisted intent.
+    private func crashedAfterStagingACredentialEdit() async throws -> (
+        phone: SyncTestDevice, cloud: InMemoryCloud, id: SourceID, intent: SyncStamp, record: SecretRecord
+    ) {
+        let (phone, cloud) = try await singleJoined()
+        let id = try await phone.add(phone.xtream)
+        await phone.flush()
+        await phone.active()
+        #expect(await eventually { (try? await phone.transport.fetch(id)) != nil })
+        phone.transport.setCondition(.offline)  // the new credentials are validated and staged, not sent
+        var draft = try #require(await phone.sources.draft(for: id))
+        draft.xtreamPassword = "pw-secret-NEW"
+        try await phone.sources.update(id, with: draft)
+        await phone.coordinator.waitForRefreshes()
+        let state = await phone.coordinator.service.state
+        let intent = try #require(state.localIntentStamps[id])
+        let pair = try #require(state.configPairs[id])
+        #expect(intent > (state.appliedStamps[id] ?? intent) || state.appliedStamps[id] == nil)  // owed
+        let source = try #require(phone.sources.sources.first { $0.id == id })
+        let payload = try #require(SecretPayload.make(secrets: SourceSecrets(xtreamPassword: "pw-secret-NEW"), source: source))
+        let record = SecretRecord.live(sourceID: id, payload: payload, configStamps: pair, stamp: intent)
+        phone.coordinator.stop()  // the process ends here
+        await phone.preferences.waitForSaves()
+        return (phone, cloud, id, intent, record)
+    }
+
+    private func relaunch(_ phone: SyncTestDevice, _ cloud: InMemoryCloud) async -> SyncTestDevice {
+        let relaunched = SyncTestDevice(
+            cloud: cloud, secretsCloud: phone.secretsCloud, root: phone.root, secrets: phone.secrets, flag: phone.flag,
+            synthesizesInitialSync: false, prefilledSilently: true)
+        await relaunched.launch()
+        await relaunched.active()
+        await relaunched.coordinator.waitForRefreshes()
+        return relaunched
+    }
+
+    @Test func aCredentialUploadThatLandedBeforeItsConfirmationWasSavedIsConfirmedNotRewritten() async throws {
+        let (phone, cloud, id, intent, record) = try await crashedAfterStagingACredentialEdit()
+        // CloudKit accepted the record, the process died before the local confirmation was saved.
+        try await InMemorySecretsTransport(cloud: phone.secretsCloud).save(record)
+        let relaunched = await relaunch(phone, cloud)
+        #expect(relaunched.transport.saveCount == 0)  // nothing was rewritten
+        #expect(try await relaunched.transport.fetch(id)?.stamp == intent)  // the published credential is untouched
+        let state = await relaunched.coordinator.service.state
+        #expect(state.appliedStamps[id] == intent)  // the watermark moved: confirmed
+        #expect(state.uploadedSources.contains(id))
+        #expect(await relaunched.coordinator.service.pendingUploads == 0)
+        await relaunched.active()  // and it stays settled: no later cycle re-publishes it
+        #expect(relaunched.transport.saveCount == 0)
+    }
+
+    @Test func aCredentialIntentThatNeverLandedIsRetriedWithItsOriginalStamp() async throws {
+        let (phone, cloud, id, intent, _) = try await crashedAfterStagingACredentialEdit()
+        let relaunched = await relaunch(phone, cloud)  // online again; CloudKit still holds the OLD record
+        #expect(await eventually { relaunched.transport.saveCount == 1 })
+        #expect(try await relaunched.transport.fetch(id)?.stamp == intent)  // the same stamp, not a newer one
+        #expect(await relaunched.coordinator.service.state.appliedStamps[id] == intent)
+        #expect(await relaunched.coordinator.service.pendingUploads == 0)
+    }
+
+    @Test func aPeersNewerCredentialEditIsNeverSupersededByTheReplay() async throws {
+        let (phone, cloud, id, intent, record) = try await crashedAfterStagingACredentialEdit()
+        let peerStamp = SyncStamp(millis: intent.millis + 1, counter: 0, device: .new())  // newer than ours, older than any fresh stamp
+        let source = try #require(phone.sources.sources.first { $0.id == id })
+        let peerPayload = try #require(SecretPayload.make(secrets: SourceSecrets(xtreamPassword: "pw-from-peer"), source: source))
+        let peer = SecretRecord.live(sourceID: id, payload: peerPayload, configStamps: record.configStamps!, stamp: peerStamp)
+        try await InMemorySecretsTransport(cloud: phone.secretsCloud).save(peer)  // a peer edited in between
+        let relaunched = await relaunch(phone, cloud)
+        #expect(relaunched.transport.saveCount == 0)  // our stale intent was not written over it
+        #expect(try await relaunched.transport.fetch(id)?.stamp == peerStamp)
+    }
+
     @Test func aValidatedEditIsRetainedWhenQuotaBlocksItsBindingAndSentOnceTheMetadataPublishes() async throws {
         let (phone, cloud) = try await singleJoined()
         let id = try await phone.add(phone.xtream)

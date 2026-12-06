@@ -82,6 +82,8 @@ public actor SecretSyncService {
         case superseded(winner: SecretRecord)
         /// The server's record for this source is unreadable and was kept; ours stays queued.
         case blocked
+        /// `replay` found the cloud already holding exactly the persisted intent's stamp: confirmed, nothing sent.
+        case alreadyPublished
         /// A newer local change of the source arrived while the record was being stamped: nothing was queued
         /// (the newer change publishes its own record).
         case aborted
@@ -238,7 +240,14 @@ public actor SecretSyncService {
 
     /// Publishes the source's secrets after a local connection-affecting commit. Never satisfies the binding; the
     /// watermark (and the upload proof) move only for a confirmed upload.
-    public func publish(secrets: SourceSecrets, source: Source, configStamps: ConfigStamps) async -> PublishOutcome {
+    ///
+    /// `persistIntent` runs after the record's stamp is allocated and queued but BEFORE anything is sent: the caller
+    /// saves the secret state there, so the exact stamp of the intent is durable before CloudKit can accept it.
+    /// After a crash `replay` can then confirm or retry that ORIGINAL intent instead of minting a newer one.
+    public func publish(
+        secrets: SourceSecrets, source: Source, configStamps: ConfigStamps,
+        persistIntent: (@Sendable () async -> Void)? = nil
+    ) async -> PublishOutcome {
         let id = source.id
         let mine = fence[id]
         guard await isSyncEnabled() else { return .skippedSyncOff }
@@ -252,11 +261,51 @@ public actor SecretSyncService {
         await outbox.enqueue(record)
         localIntent[id] = max(localIntent[id] ?? stamp, stamp)
         dirty.insert(id)
+        await persistIntent?()
         let result = await absorb(outbox.flush())
         // Only THIS source's conflict is reported here; other queued records keep their own winners.
         if let winner = result.superseded.first(where: { $0.sourceID == id }) { return .superseded(winner: winner) }
         if result.blocked.contains(id) { return .blocked }
         return result.confirmed[id] == stamp ? .uploaded : .queued
+    }
+
+    /// Replays the source's persisted ORIGINAL intent (`localIntent`, newer than the confirmed watermark) after the
+    /// in-memory queue was lost (a relaunch, a crash). It never allocates a newer stamp:
+    /// - the cloud already holds exactly that stamp (it landed before the confirmation was saved): confirm it, send nothing;
+    /// - the cloud holds an older record or none: send the SAME record (same stamp) once the outbound fence allows it;
+    /// - the cloud holds a strictly newer record (a peer edited meanwhile): never overwrite it, return it as the winner
+    ///   for `receive`.
+    /// An unreachable cloud leaves everything as it was (`queued`); the next cycle retries.
+    public func replay(secrets: SourceSecrets, source: Source, configStamps: ConfigStamps) async -> PublishOutcome {
+        let id = source.id
+        let mine = fence[id]
+        guard await isSyncEnabled() else { return .skippedSyncOff }
+        guard let intent = localIntent[id], applied[id].map({ intent > $0 }) ?? true else { return .aborted }
+        guard let payload = SecretPayload.make(secrets: secrets, source: source) else {
+            dirty.remove(id)
+            return .skippedLocalOnly
+        }
+        let stored: SecretRecord?
+        do { stored = try await transport.fetch(id) } catch { return .queued }
+        guard fence[id] == mine else { return .aborted }
+        if let stored {
+            if stored.stamp > intent {
+                dirty.remove(id)
+                return .superseded(winner: stored)
+            }
+            if stored.stamp == intent, !stored.isDeleted {
+                applied[id] = max(applied[id] ?? intent, intent)
+                uploaded.insert(id)
+                dirty.remove(id)
+                return .alreadyPublished
+            }
+        }
+        await outbox.enqueue(SecretRecord.live(sourceID: id, payload: payload, configStamps: configStamps, stamp: intent))
+        dirty.insert(id)
+        let result = await absorb(outbox.flush())
+        if let winner = result.superseded.first(where: { $0.sourceID == id }) { return .superseded(winner: winner) }
+        if result.blocked.contains(id) { return .blocked }
+        return result.confirmed[id] == intent ? .uploaded : .queued
     }
 
     /// Deletes the source's local secrets (both Keychain variants with sync ON). A tombstone carrying the source's

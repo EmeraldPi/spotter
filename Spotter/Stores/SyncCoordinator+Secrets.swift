@@ -157,7 +157,15 @@ extension SyncCoordinator {
                   let pair = state.configPairs[id], mayUploadSecrets(id, pair: pair),
                   !SecretPayload.staysLocal(source), await service.mayRequest(sourceID: id),
                   let secrets = try? await loadSecrets(id) else { continue }
-            await publish(secrets, source: source, pair: pair)
+            if owed {
+                // The persisted ORIGINAL intent: confirm it if it already landed, or retry it with the SAME stamp;
+                // never mint a newer stamp over a credential CloudKit may already hold (or a peer's later edit).
+                let outcome = await service.replay(secrets: secrets, source: source, configStamps: pair)
+                if case .superseded(let winner) = outcome { await receiveSecrets([winner]) }
+                await persistSecretState()
+            } else {
+                await publish(secrets, source: source, pair: pair)
+            }
         }
     }
 
@@ -165,7 +173,9 @@ extension SyncCoordinator {
         // A validated edit is queued even while its binding is unpublished (quota, a closed gate, a held switch): the
         // send-time fence (`mayUpload`) keeps it queued untouched and the next flush sends it once the metadata is out.
         guard consent.isEnabled, !pair.isLocalPlaceholder else { return }
-        let outcome = await service.publish(secrets: secrets, source: source, configStamps: pair)
+        let outcome = await service.publish(
+            secrets: secrets, source: source, configStamps: pair,
+            persistIntent: { [weak self] in await self?.persistSecretState() })
         if case .superseded(let winner) = outcome { await receiveSecrets([winner]) }
         await persistSecretState()
     }
