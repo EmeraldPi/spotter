@@ -194,6 +194,19 @@ struct SyncCoordinatorEditSafetyTests {
         #expect(await phone.coordinator.service.state.configPairs[id]?.isLocalPlaceholder == false)
     }
 
+    /// Awaits COMPLETION instead of a number of yields: every pass the listener started has finished once the serial gate
+    /// (held by a running pass) has been acquired and released, and no credential refresh is left. Repeated until both stay
+    /// quiet, because finishing a pass can start the next one.
+    private func settled(_ devices: [SyncTestDevice]) async {
+        for _ in 0..<3 {
+            for device in devices {
+                await device.coordinator.gate.run {}
+                await device.coordinator.waitForRefreshes()
+                for source in device.sources.sources { await device.sources.waitForRefresh(source.id) }
+            }
+        }
+    }
+
     // MARK: Sources: add, remove and rename landing mid-pass
 
     @Test func aSourceAddRemoveAndRenameLandingMidPassAreKeptWhileTheRemoteChangesApply() async throws {
@@ -206,6 +219,7 @@ struct SyncCoordinatorEditSafetyTests {
         let e = try await phone.add(draft("E", "e"))
         await phone.flush()
         await phone.deliver([phone, tv])
+        await settled([phone, tv])
         #expect(await eventually { Set(tv.sources.sources.map(\.id)) == [a, b, e] })
 
         // Remote changes: a new source C, A renamed, and E renamed (the same source the TV user edits).
@@ -237,6 +251,7 @@ struct SyncCoordinatorEditSafetyTests {
         }
         await phone.deliver([phone, tv])
         #expect(await eventually { finished })
+        await settled([phone, tv])  // the pass that fired the hook has finished (listener, apply, deliveries), not just "yielded enough"
         let d = try #require(addedLocally)
         func names(_ device: SyncTestDevice) -> [String: String] {
             Dictionary(device.sources.sources.map { ($0.id.rawValue.uuidString, $0.name) }, uniquingKeysWith: { first, _ in first })
@@ -246,7 +261,9 @@ struct SyncCoordinatorEditSafetyTests {
 
         await tv.flush()
         await tv.deliver([phone, tv])
+        await settled([phone, tv])
         await phone.deliver([phone, tv])
+        await settled([phone, tv])
         #expect(await eventually { names(phone) == expected })  // and the edits reached the other device
     }
 
