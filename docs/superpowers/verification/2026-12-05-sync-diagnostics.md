@@ -481,3 +481,21 @@ suite: run 1 failed only on an UNRELATED test, `ScheduleStoreTests.gamesRevision
 that does not touch sync; not investigated here); runs 2, 3 and the final gate run were clean at 751 / 94 (exit 148 only the post-success mirror
 diagnostic), and the target test passed in all four. Other gates on this tip: package 1322 / CloudSyncTests 429; release-check 17 PASS;
 rules-check 22 PASS + 1 INFO; probe grep empty; `SpotterKVSSeedOnce` 0 / 0; TV unit leg 77 / 0 / 0.
+
+### Follow-up round: unknown consent, and deny mode released before delivery
+
+1. **Unknown consent is not an explicit OFF (fixed).** `SyncConsent.held` (the Keychain flag exists but cannot be read) mapped to `isEnabled == false`,
+   and the gate's no-reconciliation readiness used `!isEnabled`, so a damaged toggle opened the untracked gate while the stored password was
+   still readable. The coordinator now records `consentHeld` (cleared when a toggle writes the flag); only an explicit off grants readiness
+   without a reconciliation. Pin (parameterized): library on B with A's password; `held` -> zero provider calls, gate denied, warning shown;
+   explicit `off` -> the stale startup refresh goes through as before.
+2. **Deny-mode release before delivery (fixed).** A pull-only pass can return a sources list although its final `sync.json` save failed; with no
+   readable document readiness stays false, yet `apply` delivered the list, and delivering an added or changed source asks the gate, which waited
+   for `settleStart()` that ran only after `apply` returned (a hang). `apply` now calls `settleStart()` right after `reconcilePairs`, before any
+   delivery, whenever readiness is not granted. Pin: a first pull whose `sync.json` cannot be saved (a directory sits in its place): the list
+   IS delivered (server B), no readable document, readiness false, zero provider calls, warning shown, zero uploads.
+   Mutations: held treated as off -> the `held` case fails; no pre-delivery release -> the failed-save pin fails (hang, bounded by the test time limit).
+
+Gates at 51cc3d9: package 1322 / CloudSyncTests 429 in 33; hosted 753 / 94 clean on two consecutive full runs (exit 148 only the post-success
+mirror diagnostic); release-check 17 PASS; rules-check 22 PASS + 1 INFO; probe grep empty; `SpotterKVSSeedOnce` 0 / 0; TV unit leg 77 / 0 / 0.
+Recorded, not chased: the single earlier `ScheduleStoreTests.gamesRevisionAdvances...` failure (proceed-noted by the reviewer); it did not recur.
