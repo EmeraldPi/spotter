@@ -938,6 +938,67 @@ struct SyncGateFixTests {
         return relaunched
     }
 
+    /// A phone with an uploaded Xtream source (so a credential edit has a prior watermark).
+    private func phoneWithUploadedSource() async throws -> (SyncTestDevice, SourceID) {
+        let (phone, _) = try await singleJoined()
+        let id = try await phone.add(phone.xtream)
+        await phone.flush()
+        await phone.active()
+        #expect(await eventually { (try? await phone.transport.fetch(id)) != nil })
+        return (phone, id)
+    }
+
+    private func editPassword(_ phone: SyncTestDevice, _ id: SourceID) async throws {
+        var draft = try #require(await phone.sources.draft(for: id))
+        draft.xtreamPassword = "pw-secret-NEW"
+        try await phone.sources.update(id, with: draft)
+    }
+
+    @Test func aCompetingSecretsCycleCannotSendTheEditWhileItsIntentSaveIsParked() async throws {
+        let (phone, id) = try await phoneWithUploadedSource()
+        let holder = ManualSleeper()
+        var armed = true
+        phone.coordinator.stageIntentGateForTesting = {  // the write-ahead save is "in flight"
+            guard armed else { return }
+            armed = false
+            try? await holder.sleep(.zero)
+        }
+        let saves = phone.transport.saveCount
+        try await editPassword(phone, id)
+        #expect(await eventually { await holder.pending == 1 })
+        let intent = try #require(await phone.coordinator.service.state.localIntentStamps[id])
+        // Independent secrets work meanwhile: the queue flush and the sweep (which sees the intent as owed).
+        await phone.coordinator.flushSecrets()
+        await phone.coordinator.secretsCycle()
+        #expect(phone.transport.saveCount == saves)  // nothing was sent
+        #expect(await phone.coordinator.service.pendingUploads == 0)  // the record is not even visible to the outbox
+        await holder.fire()  // the save completes
+        await phone.coordinator.waitForRefreshes()
+        #expect(await eventually { phone.transport.saveCount == saves + 1 })
+        #expect(try await phone.transport.fetch(id)?.stamp == intent)  // exactly the persisted stamp
+        phone.coordinator.stageIntentGateForTesting = nil
+    }
+
+    @Test func aFailedIntentSaveSendsNothingAndTheRetryReusesTheExactStamp() async throws {
+        let (phone, id) = try await phoneWithUploadedSource()
+        let file = phone.root.appending(path: "sync-secrets.json")
+        try? FileManager.default.removeItem(at: file)
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)  // every save now fails
+        let saves = phone.transport.saveCount
+        try await editPassword(phone, id)
+        await phone.coordinator.waitForRefreshes()
+        let intent = try #require(await phone.coordinator.service.state.localIntentStamps[id])
+        #expect(phone.transport.saveCount == saves)  // a send never precedes a successful save
+        #expect(await phone.coordinator.service.pendingUploads == 0)
+        // The disk recovers; the next cycle retries the SAME intent and only then sends.
+        try FileManager.default.removeItem(at: file)
+        await phone.coordinator.secretsCycle()
+        #expect(await eventually { phone.transport.saveCount == saves + 1 })
+        #expect(try await phone.transport.fetch(id)?.stamp == intent)  // the exact stamp, none newer
+        #expect(await phone.coordinator.service.state.localIntentStamps[id] == intent)
+        #expect(SyncSecretStateFile.load(from: file).localIntentStamps[id] == intent)  // and it is durable now
+    }
+
     @Test func aCredentialUploadThatLandedBeforeItsConfirmationWasSavedIsConfirmedNotRewritten() async throws {
         let (phone, cloud, id, intent, record) = try await crashedAfterStagingACredentialEdit()
         // CloudKit accepted the record, the process died before the local confirmation was saved.

@@ -64,6 +64,7 @@ struct SecretReplayTests {
             persistIntent: {
                 saved.value = await service.state.localIntentStamps[source.id]  // what the coordinator would save
                 spy.markPersisted()
+                return true
             })
         let persisted = saved.value
         #expect(outcome == .uploaded)
@@ -134,5 +135,87 @@ struct SecretReplayTests {
         #expect(await service.state.appliedStamps[source.id] == nil)
         transport.setCondition(.available)
         #expect(await service.replay(secrets: SourceSecrets(xtreamPassword: "pw"), source: source, configStamps: pair) == .uploaded)
+    }
+
+    /// Parks the caller until `release()`; `waitParked()` returns once someone is parked (no sleeps, no polling).
+    private actor Parker {
+        private var continuation: CheckedContinuation<Void, Never>?
+        private var waiter: CheckedContinuation<Void, Never>?
+        func park() async {
+            await withCheckedContinuation { c in
+                continuation = c
+                waiter?.resume()
+                waiter = nil
+            }
+        }
+        func waitParked() async {
+            if continuation != nil { return }
+            await withCheckedContinuation { waiter = $0 }
+        }
+        func release() {
+            continuation?.resume()
+            continuation = nil
+        }
+    }
+
+    @Test func aCompetingFlushOrSweepCannotSendTheRecordWhileItsIntentIsStillBeingMadeDurable() async throws {
+        let cloud = InMemorySecretsCloud()
+        let transport = InMemorySecretsTransport(cloud: cloud)
+        let service = service(transport)
+        let source = S.xtream()
+        let pair = S.stamps(source, at: S.st(10))
+        let parker = Parker()
+        let publishing = Task {
+            await service.publish(
+                secrets: SourceSecrets(xtreamPassword: "pw"), source: source, configStamps: pair,
+                persistIntent: {
+                    await parker.park()  // the save is "in flight"
+                    return true
+                })
+        }
+        await parker.waitParked()
+        // Independent secrets work runs meanwhile: neither the queue flush nor the upload sweep may send anything.
+        let flushed = await service.flush()
+        #expect(flushed.flushed == 0 && flushed.held.isEmpty)
+        let sweep = await service.replay(secrets: SourceSecrets(xtreamPassword: "pw"), source: source, configStamps: pair)
+        #expect(sweep == .queued)
+        #expect(transport.saveCount == 0)
+        #expect(await service.pendingUploads == 0)  // not even visible to the outbox yet
+        await parker.release()
+        #expect(await publishing.value == .uploaded)
+        #expect(transport.saveCount == 1)
+        let finalState = await service.state
+        #expect(finalState.appliedStamps[source.id] == finalState.localIntentStamps[source.id])
+    }
+
+    @Test func aFailedIntentSaveSendsNothingAndTheRetryReusesTheExactStamp() async throws {
+        let cloud = InMemorySecretsCloud()
+        let transport = InMemorySecretsTransport(cloud: cloud)
+        let service = service(transport)
+        let source = S.xtream()
+        let pair = S.stamps(source, at: S.st(10))
+        let outcome = await service.publish(
+            secrets: SourceSecrets(xtreamPassword: "pw"), source: source, configStamps: pair, persistIntent: { false })
+        #expect(outcome == .queued)
+        #expect(transport.saveCount == 0)  // a send never precedes a successful save
+        #expect(await service.pendingUploads == 0)
+        let intent = try #require(await service.state.localIntentStamps[source.id])  // owed, stamp allocated once
+        // The retry (the next sweep) re-saves the SAME stamp, then sends exactly that record.
+        let retried = await service.replay(
+            secrets: SourceSecrets(xtreamPassword: "pw"), source: source, configStamps: pair, persistIntent: { true })
+        #expect(retried == .uploaded)
+        #expect(try await transport.fetch(source.id)?.stamp == intent)
+        #expect(await service.state.localIntentStamps[source.id] == intent)  // no newer stamp was minted
+        // And a replay whose own save fails also sends nothing.
+        let second = S.xtream()
+        let secondPair = S.stamps(second, at: S.st(10))
+        _ = await service.publish(
+            secrets: SourceSecrets(xtreamPassword: "pw2"), source: second, configStamps: secondPair, persistIntent: { false })
+        let saves = transport.saveCount
+        #expect(
+            await service.replay(
+                secrets: SourceSecrets(xtreamPassword: "pw2"), source: second, configStamps: secondPair, persistIntent: { false })
+                == .queued)
+        #expect(transport.saveCount == saves)
     }
 }

@@ -124,6 +124,8 @@ final class SyncCoordinator: SourceCredentialGating {
     }
     /// Test seam: while set, `deliverPending` reports the synced list as not landed (a blocked delivery).
     @ObservationIgnored var failDeliveryForTesting = false
+    /// Test seam: awaited at the start of every write-ahead intent save (park it to hold the save "in flight").
+    @ObservationIgnored var stageIntentGateForTesting: (@MainActor () async -> Void)?
     @ObservationIgnored var listenTasks: [Task<Void, Never>] = []
     @ObservationIgnored var refreshTasks: [Task<Void, Never>] = []
     @ObservationIgnored var persistSequence = 0

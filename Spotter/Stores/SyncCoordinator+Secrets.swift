@@ -160,7 +160,9 @@ extension SyncCoordinator {
             if owed {
                 // The persisted ORIGINAL intent: confirm it if it already landed, or retry it with the SAME stamp;
                 // never mint a newer stamp over a credential CloudKit may already hold (or a peer's later edit).
-                let outcome = await service.replay(secrets: secrets, source: source, configStamps: pair)
+                let outcome = await service.replay(
+                    secrets: secrets, source: source, configStamps: pair,
+                    persistIntent: { [weak self] in await self?.persistIntentDurably() ?? false })
                 if case .superseded(let winner) = outcome { await receiveSecrets([winner]) }
                 await persistSecretState()
             } else {
@@ -175,7 +177,7 @@ extension SyncCoordinator {
         guard consent.isEnabled, !pair.isLocalPlaceholder else { return }
         let outcome = await service.publish(
             secrets: secrets, source: source, configStamps: pair,
-            persistIntent: { [weak self] in await self?.persistSecretState() })
+            persistIntent: { [weak self] in await self?.persistIntentDurably() ?? false })
         if case .superseded(let winner) = outcome { await receiveSecrets([winner]) }
         await persistSecretState()
     }
@@ -241,11 +243,18 @@ extension SyncCoordinator {
 
     // MARK: Persistence
 
-    func persistSecretState() async {
+    @discardableResult
+    func persistSecretState() async -> Bool {
         persistSequence += 1
         let sequence = persistSequence
         let state = await service.state
-        await secretFile.save(state, sequence: sequence)
+        return await secretFile.save(state, sequence: sequence)
+    }
+
+    /// The write-ahead save of an upload intent: the service queues and sends the record only if this reports success.
+    func persistIntentDurably() async -> Bool {
+        await stageIntentGateForTesting?()
+        return await persistSecretState()
     }
 
     // MARK: Listening

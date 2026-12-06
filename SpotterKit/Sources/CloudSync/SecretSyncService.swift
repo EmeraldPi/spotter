@@ -146,6 +146,8 @@ public actor SecretSyncService {
     /// skip). Incoming records for them are HELD, not adopted. In memory: the coordinator re-publishes from the
     /// Keychain after a restart, which sets it again.
     private var dirty: Set<SourceID> = []
+    /// Sources whose newest intent is being made durable right now (write-ahead): `replay` leaves them alone.
+    private var staging: Set<SourceID> = []
     /// The authoritative current pair per source (restored from `state`).
     private var current: [SourceID: ConfigStamps]
     /// Per source, advanced by every explicit local change of that source.
@@ -241,12 +243,14 @@ public actor SecretSyncService {
     /// Publishes the source's secrets after a local connection-affecting commit. Never satisfies the binding; the
     /// watermark (and the upload proof) move only for a confirmed upload.
     ///
-    /// `persistIntent` runs after the record's stamp is allocated and queued but BEFORE anything is sent: the caller
-    /// saves the secret state there, so the exact stamp of the intent is durable before CloudKit can accept it.
-    /// After a crash `replay` can then confirm or retry that ORIGINAL intent instead of minting a newer one.
+    /// WRITE-AHEAD: `persistIntent` runs after the record's stamp is allocated but BEFORE the record is visible to any
+    /// send path (it is enqueued only afterwards), and it must report success. The caller saves the secret state there,
+    /// so the exact stamp of the intent is durable before CloudKit can accept it. If the save fails nothing is queued
+    /// or sent (`queued`): the intent stays owed in memory and `replay` retries the SAME stamp (a competing flush or
+    /// sweep cannot see it meanwhile). After a crash `replay` likewise confirms or retries that ORIGINAL intent.
     public func publish(
         secrets: SourceSecrets, source: Source, configStamps: ConfigStamps,
-        persistIntent: (@Sendable () async -> Void)? = nil
+        persistIntent: (@Sendable () async -> Bool)? = nil
     ) async -> PublishOutcome {
         let id = source.id
         let mine = fence[id]
@@ -258,10 +262,14 @@ public actor SecretSyncService {
         let stamp = await nextStamp()
         guard fence[id] == mine else { return .aborted }
         let record = SecretRecord.live(sourceID: id, payload: payload, configStamps: configStamps, stamp: stamp)
-        await outbox.enqueue(record)
         localIntent[id] = max(localIntent[id] ?? stamp, stamp)
         dirty.insert(id)
-        await persistIntent?()
+        staging.insert(id)  // the intent exists in memory but is not durable yet: no send path may act on it
+        let durable = await persistIntent?() ?? true
+        staging.remove(id)
+        guard durable else { return .queued }  // nothing was exposed to the outbox; `replay` retries this stamp
+        guard fence[id] == mine else { return .aborted }
+        await outbox.enqueue(record)
         let result = await absorb(outbox.flush())
         // Only THIS source's conflict is reported here; other queued records keep their own winners.
         if let winner = result.superseded.first(where: { $0.sourceID == id }) { return .superseded(winner: winner) }
@@ -276,9 +284,13 @@ public actor SecretSyncService {
     /// - the cloud holds a strictly newer record (a peer edited meanwhile): never overwrite it, return it as the winner
     ///   for `receive`.
     /// An unreachable cloud leaves everything as it was (`queued`); the next cycle retries.
-    public func replay(secrets: SourceSecrets, source: Source, configStamps: ConfigStamps) async -> PublishOutcome {
+    public func replay(
+        secrets: SourceSecrets, source: Source, configStamps: ConfigStamps,
+        persistIntent: (@Sendable () async -> Bool)? = nil
+    ) async -> PublishOutcome {
         let id = source.id
         let mine = fence[id]
+        guard !staging.contains(id) else { return .queued }  // a publish is still making this very intent durable
         guard await isSyncEnabled() else { return .skippedSyncOff }
         guard let intent = localIntent[id], applied[id].map({ intent > $0 }) ?? true else { return .aborted }
         guard let payload = SecretPayload.make(secrets: secrets, source: source) else {
@@ -300,8 +312,14 @@ public actor SecretSyncService {
                 return .alreadyPublished
             }
         }
-        await outbox.enqueue(SecretRecord.live(sourceID: id, payload: payload, configStamps: configStamps, stamp: intent))
+        // Write-ahead again: the exact stamp is durable before the record can reach any send path (an earlier save may
+        // have failed, or the process may have restarted since).
         dirty.insert(id)
+        staging.insert(id)
+        let durable = await persistIntent?() ?? true
+        staging.remove(id)
+        guard durable, fence[id] == mine else { return .queued }
+        await outbox.enqueue(SecretRecord.live(sourceID: id, payload: payload, configStamps: configStamps, stamp: intent))
         let result = await absorb(outbox.flush())
         if let winner = result.superseded.first(where: { $0.sourceID == id }) { return .superseded(winner: winner) }
         if result.blocked.contains(id) { return .blocked }
