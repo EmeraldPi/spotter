@@ -21,6 +21,14 @@ public struct ConfigStamps: Codable, Sendable, Equatable, Hashable {
         self.init(server: record.xtreamServer.stamp, username: record.xtreamUsername.stamp)
     }
 
+    /// True for the pair of a record the engine seeded without reading the cloud: both stamps are the reserved
+    /// seed stamp (zero millis AND zero counter). A local placeholder (made before a source has a synced record)
+    /// also has zero millis but always a non-zero counter, so the two never coincide. Seeded pairs are real,
+    /// uploadable bindings; they are NOT placeholders.
+    public var isSeed: Bool {
+        server.millis == 0 && server.counter == 0 && username.millis == 0 && username.counter == 0
+    }
+
     /// The opaque revision `CredentialBinding` compares: the canonical encoding of the pair.
     public var revision: CredentialBinding.Revision {
         String(decoding: (try? SyncCoding.encode(self)) ?? Data(), as: UTF8.self)

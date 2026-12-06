@@ -25,7 +25,7 @@ extension SyncCoordinator {
     }
 
     func placeholderPair() -> ConfigStamps {
-        placeholderCounter &+= 1
+        repeat { placeholderCounter &+= 1 } while placeholderCounter == 0  // zero is the reserved seed counter
         let stamp = SyncStamp(millis: 0, counter: placeholderCounter, device: deviceID ?? .new())
         return ConfigStamps(server: stamp, username: stamp)
     }
@@ -231,6 +231,8 @@ extension SyncCoordinator {
 
 extension ConfigStamps {
     /// A pair made on this device for a source that has no synced record yet (millis 0 never occurs in a real
-    /// stamp).
-    var isLocalPlaceholder: Bool { server.millis == 0 && username.millis == 0 }
+    /// stamp). The reserved SEED stamp (zero millis and counter, see `isSeed`) is deliberately excluded: a seeded
+    /// KVS record is a real binding, so its pair is uploaded, published and never auto-revalidated by
+    /// `reconcilePairs` on a remote change (only a placeholder rebinds).
+    var isLocalPlaceholder: Bool { server.millis == 0 && username.millis == 0 && !isSeed }
 }
