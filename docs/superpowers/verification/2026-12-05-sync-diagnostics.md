@@ -452,3 +452,21 @@ did not reach a clean rerun.
 Gates: package 1322, CloudSyncTests 429 / 33; hosted 750 / 94 clean on the first run (exit 148 only the post-success mirror diagnostic);
 release-check 17 PASS; rules-check 22 PASS + 1 INFO; probe grep empty; `SpotterKVSSeedOnce` 0 / 0; TV unit leg, single full run: 77 executed,
 0 failed, 0 skipped.
+
+### Follow-up round: an empty outcome is not a verdict
+
+`apply` published the gate verdict whenever the pass returned a current-generation outcome, but an unavailable account or a pass still waiting for
+cloud contact returns an EMPTY one: `reconcilePairs` then returned at once (no readable sources document) and the untracked gate opened, so a
+library on server B with A's password in the Keychain could refresh against B. `reconcilePairs` now reports whether a readable document was
+reconciled; `apply` publishes the verdict only then, or when sync is off (nothing synced can have changed a connection); otherwise the waiters
+are released in deny mode. Trade-off: with sync ON and no readable sources document (an unavailable iCloud account, a never-completed first
+pass) the sources are denied until a pass reconciles one; with sync OFF nothing changes.
+Pin: library on B (a real edit that kept A's password), Keychain on A's password, account unavailable, no readable document; an EXPLICIT
+per-apply checkpoint awaits the startup refresh then appends the provider-call count (no yields, nothing overwritten), at least two follow-up
+passes, a user refresh; zero provider calls, warning shown, zero uploads, `verdictReady == false`. Mutation: the unconditional verdict fails
+the checkpoint, the verdict, the gate answer and the provider-call count.
+
+Gates at 1c2800c: package 1322, CloudSyncTests 429 / 33; release-check 17 PASS; rules-check 22 PASS + 1 INFO; probe grep empty; `SpotterKVSSeedOnce`
+0 / 0; TV unit leg, single full run: 77 executed, 0 failed, 0 skipped. HOSTED leg NOT CLEAN under the rule: 751 tests / 94 suites; the first run
+and the one rerun on the same SHA each failed only on the recorded pre-existing `SyncCoordinatorEditSafetyTests.aSourceAddRemoveAndRename...` flake
+(a recurrence). That suite run alone: 0 of 4 failures at this tip, 1 of 4 at the previous tip 5e98abd, so the flake is independent of this change.
