@@ -63,20 +63,21 @@ check_tv_plist() {
   if [ "$ok" = 1 ]; then pass "$2"; else fail "$2"; fi
 }
 
-check_entitlements_files() { # <label> <ios entitlements> <tvos entitlements> — iOS holds EXACTLY the four
-  # sync keys (no more, no fewer); tvOS holds those plus aps-environment, which tvOS App Store validation
-  # requires on any app containing icloud-services (CloudKit needs it internally; the app registers no push).
+check_entitlements_files() { # <label> <ios entitlements> <tvos entitlements> — both hold EXACTLY the four
+  # sync keys plus aps-environment (App Store validation requires it on any app containing icloud-services:
+  # CloudKit needs it internally; the app registers no push). iOS gained it when TestFlight subscription saves
+  # failed with invalidArguments while dev builds (Xcode-injected development APS) succeeded.
   local label="$1"; shift
   if python3 -I - "$@" <<'PY2'
 import plistlib, sys
 base = {
+    "aps-environment": "development",
     "com.apple.developer.ubiquity-kvstore-identifier": "$(TeamIdentifierPrefix)com.emeraldpi.spotter",
     "com.apple.developer.icloud-container-identifiers": ["iCloud.com.emeraldpi.spotter"],
     "com.apple.developer.icloud-services": ["CloudKit"],
     "keychain-access-groups": ["$(AppIdentifierPrefix)com.emeraldpi.spotter"],
 }
 want_tv = dict(base)
-want_tv["aps-environment"] = "development"
 ios, tvos = sys.argv[1], sys.argv[2]
 with open(ios, "rb") as f:
     got_ios = plistlib.load(f)
