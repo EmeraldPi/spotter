@@ -24,12 +24,15 @@ import Storage
 ///   instead: nothing from it is applied, and the next trigger reports the changes again (the engine arms a
 ///   snapshot-relative pass for exactly that). Appliers (Task 9) MUST also discard an outcome whose `generation`
 ///   differs from the engine's current `generation` by the time they apply it.
-/// - The engine never seeds or pushes before the initial key-value sync has been observed: the gate opens ONLY on
-///   an `.initialSync` notification (with keys, or with none for an empty account, which Task 9 must synthesize
-///   after its wait), is evaluated AFTER the account check (so an `.initialSync` that reveals a new account opens
-///   the gate for that account), and is closed again by `start` and every account change. Cached values and other
-///   notification reasons never open it, so a fresh process cannot overwrite cloud data it has not seen. An
-///   unavailable account makes no cloud call at all.
+/// - The engine never seeds or pushes before it is in CLOUD CONTACT (`SyncContactGate`): an `.initialSync`,
+///   `.serverChange` or `.accountChange` delivered this epoch, bytes already present in the local key-value cache
+///   (trusted only until an account switch), or the coordinator's one-shot `settleContact` wake after a bounded
+///   wait (a genuinely empty or silent store). The gate is evaluated AFTER the account check (so an event that
+///   reveals a new account opens it for that account), latches the first reason for the epoch, and starts a new
+///   epoch at `start` and every account change. A key with no known content is written (seeded) only when it is
+///   authorized: its own bytes are cached, its own delivery arrived, a full download was reported, or the wait
+///   settled; one cached key never authorizes writes to an absent sibling. An unavailable account makes no cloud
+///   call at all.
 ///
 /// ## Rules the engine enforces
 /// - First join (no stored document for a key) uses `joining`, never a merge against a seed, so local defaults
@@ -63,9 +66,13 @@ public final class SyncEngine {
     public private(set) var availability: SyncAvailability = .unavailable
     /// Open conflict rows (also persisted in `SyncLocalState`).
     public var conflicts: [SyncConflict] { state.conflicts }
-    /// True until the initial key-value sync has been observed (the engine neither seeds nor pushes meanwhile).
-    public var isAwaitingInitialSync: Bool { started && !initialSyncSeen }
-    /// True once the initial key-value sync has been observed (diagnostics only; the pass gate reads `isAwaitingInitialSync`).
+    /// True until the engine is in cloud contact for this epoch (it neither seeds nor pushes meanwhile).
+    public var isAwaitingCloudContact: Bool { started && contact.latched == nil && contact.signal == nil }
+    /// Why the gate is open for this epoch (diagnostics), `nil` while waiting.
+    public var cloudContact: SyncContactReason? { contact.latched }
+    /// Bumped by `start` and every account switch; the contact wake carries it so a stale wake is inert.
+    public private(set) var contactEpoch = 0
+    /// True once an `.initialSync` was observed (diagnostics only; no longer gates on its own).
     public var hasSeenInitialSync: Bool { initialSyncSeen }
     /// The last time a pass finished cleanly, if any (diagnostics only; the Settings footer reads `availability`).
     public var lastSyncedAt: Date? { state.lastSyncedAt }
@@ -102,6 +109,7 @@ public final class SyncEngine {
     private var clock = HybridClock(device: .new(), last: nil)
     private var started = false
     private var initialSyncSeen = false
+    private var contact = SyncContactGate()
     private var pendingFresh = false
     /// True while the last state save failed (cleared by the next successful save). Observable in tests only.
     private var durabilityFailed = false
@@ -152,6 +160,8 @@ public final class SyncEngine {
         started = true
         generation += 1
         initialSyncSeen = false
+        contactEpoch += 1
+        contact.reset(cacheTrusted: true)
         pendingFresh = true
         let snapshot = local()
         lastLocal = Self.cleared(snapshot)
@@ -191,7 +201,11 @@ public final class SyncEngine {
         guard consent == .enabled else {
             // Off: no account judgement is possible, but an initial sync is still an observation to remember so
             // re-enabling does not wait for a missed one; and remember that the account moved.
-            if change.reason == .initialSync { initialSyncSeen = true }
+            if change.reason == .initialSync {
+                initialSyncSeen = true
+                contact.note(.initialSync)
+                contact.authorizeAll()
+            }
             if change.reason == .accountChange { state.bases[SyncEngineStateKeys.pendingSwitch] = Data([1]) }
             availability = consent == .disabled ? .disabled : .unavailable
             await persist()
@@ -205,10 +219,42 @@ public final class SyncEngine {
         }
         let snapshot = local()
         await recordReported(snapshot)
-        // Account FIRST: a switch resets the gate, and only then may this event's `.initialSync` open it, under
-        // the (possibly new) account. Cached values and other reasons never open it.
+        // Account FIRST: a switch starts a new contact epoch, and only then does this event count as contact,
+        // under the (possibly new) account.
         let access = await checkAccount(force: change.reason == .accountChange)
-        if change.reason == .initialSync { initialSyncSeen = true }
+        switch change.reason {
+        case .initialSync:
+            initialSyncSeen = true
+            contact.note(.initialSync)
+            contact.authorizeAll()
+        case .serverChange:
+            contact.note(.signal)
+            contact.authorize(keys: change.keys)
+        case .accountChange:
+            // Apple documents that the local values were replaced with the new account's: a full download.
+            contact.note(.signal)
+            contact.authorizeAll()
+        case .quotaViolation:
+            break  // returned above
+        }
+        return await cycle(local: snapshot, fingerprint: access.fingerprint)
+    }
+
+    /// The coordinator's one-shot contact wake: after the bounded wait the store is treated as empty or silent
+    /// and the gate opens for THIS epoch (`.settled`), unless something else opened it first. Inert (`nil`) when
+    /// not started or when `epoch` is no longer current; a switch detected here starts a new epoch, so the settle
+    /// is void and the gate stays closed. Never recorded without an available account.
+    @discardableResult
+    public func settleContact(epoch: Int, local: SyncSnapshotProvider) async -> SyncEngineOutcome? {
+        await acquire()
+        defer { release() }
+        guard started, epoch == contactEpoch else { return nil }
+        let snapshot = local()
+        await recordReported(snapshot)
+        if consent != .enabled { await noteSwitchWhileOff() }
+        let access = await checkAccount()
+        guard epoch == contactEpoch else { return nil }
+        if access.fingerprint != nil { contact.settled = true }
         return await cycle(local: snapshot, fingerprint: access.fingerprint)
     }
 
@@ -383,6 +429,8 @@ public final class SyncEngine {
     private func applySwitch(to fingerprint: Data?) {
         generation += 1
         initialSyncSeen = false  // the new account's cloud copy has not been read yet
+        contactEpoch += 1
+        contact.reset(cacheTrusted: false)  // the cache could predate the system's replacement of the values
         switchUnsaved = true
         state.bases = [:]
         state.conflicts = []
@@ -519,12 +567,17 @@ public final class SyncEngine {
             await persist()
             return stamped(SyncEngineOutcome())
         }
-        // Startup gate: until an `.initialSync` was observed (reset on every start and account change) the cloud
-        // copy is unknown, so neither seeding nor pushing may happen. Cached values do not count.
-        guard initialSyncSeen else {
+        // Startup gate: until the engine is in cloud contact (see `SyncContactGate`; reset on every start and
+        // account change) the cloud copy is unknown, so neither seeding nor pushing may happen.
+        let cachedKeys = Set(SyncKeys.all.filter { kvs.data(forKey: $0) != nil })
+        guard contact.evaluate(cacheHasContent: !cachedKeys.isEmpty) != nil else {
             availability = .syncing
             if switchUnsaved { await persist() }  // a restart must restore the new fingerprint, dropped bases and hold
             return stamped(SyncEngineOutcome())
+        }
+        /// A key with no stored document and no readable body is touched only when authorized (per-key bound).
+        func mayJoin(_ key: String, stored: Bool, remoteReadable: Bool) -> Bool {
+            stored || remoteReadable || contact.mayWrite(key: key, cached: cachedKeys.contains(key))
         }
         let epoch = generation
         let documentsBefore = state.documents  // restored if the account moves mid-pass
@@ -557,7 +610,9 @@ public final class SyncEngine {
         var mergedSources = storedSources
         var effects = SourceSyncEffects()
         var sourcesBaseAdvances = true
-        if !remoteSources.newer {
+        if !remoteSources.newer,
+            mayJoin(SyncKeys.sources, stored: storedSources != nil, remoteReadable: remoteSources.body != nil)
+        {
             var merged: SourcesSyncDocument
             var found: [SyncConflict] = []
             if let localDoc = storedSources {
@@ -629,7 +684,9 @@ public final class SyncEngine {
         let seededPrefs = PreferencesSyncDocument.seeded(from: local.preferences, stamp: dummy)
         let beforePrefs = (fresh || storedPrefs == nil) ? seededPrefs : storedPrefs!
         var mergedPrefs = storedPrefs
-        if !remotePrefs.newer {
+        if !remotePrefs.newer,
+            mayJoin(SyncKeys.preferences, stored: storedPrefs != nil, remoteReadable: remotePrefs.body != nil)
+        {
             var merged: PreferencesSyncDocument
             if let localDoc = storedPrefs {
                 merged = remotePrefs.body.map { localDoc.merged(with: $0) } ?? localDoc
@@ -656,7 +713,9 @@ public final class SyncEngine {
         let sourcesMergeable = !remoteSources.newer
         let deletedByMerge: Set<SourceID> = sourcesMergeable
             ? mergedSources.map { Set($0.tombstones.keys).subtracting($0.sources.map(\.id)) } ?? [] : []
-        if !remoteOverrides.newer {
+        if !remoteOverrides.newer,
+            mayJoin(SyncKeys.overrides, stored: storedOverrides != nil, remoteReadable: remoteOverrides.body != nil)
+        {
             var merged: OverridesSyncDocument
             if let localDoc = storedOverrides {
                 merged = remoteOverrides.body.map { OverridesSyncMerge.merge(local: localDoc, remote: $0, now: current) }

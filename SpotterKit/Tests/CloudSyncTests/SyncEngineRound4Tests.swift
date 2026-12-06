@@ -156,13 +156,13 @@ struct SyncEngineRound4Tests {
         let a = SyncTestDevice(
             cloud: cloud, id: F.devA, clock: clock,
             local: F.snapshot(sources: [s, keep], pins: [F.pin("espn", s.id, "x")]))
-        cloud.deliverPending()
         await a.start(awaitInitialSync: false)
         clock.advance(5)
         await a.edit {
             $0.sources.removeAll { $0.id == s.id }  // the pin stays behind in the snapshot, as a caller may leave it
             $0.deletedSources = [s.id]
         }
+        cloud.deliverPending()  // the cloud copy reaches the cache only after the pre-join deletion was made
         return (a, s, keep)
     }
 
@@ -187,10 +187,10 @@ struct SyncEngineRound4Tests {
             // `s` was never in a snapshot the engine saw: the only report is `deletedSources` in the join call.
             a = SyncTestDevice(
                 cloud: cloud, id: F.devA, clock: clock, local: F.snapshot(sources: [keep], pins: [F.pin("espn", s.id, "x")]))
-            cloud.deliverPending()
             await a.start(awaitInitialSync: false)
             #expect(await a.store.load().state.bases[SyncEngineStateKeys.pendingDeletes] == nil)
             a.local.deletedSources = [s.id]
+            cloud.deliverPending()
         }
         _ = a.kvs.inner.takeDeliveredChanges()
         clock.advance(5)

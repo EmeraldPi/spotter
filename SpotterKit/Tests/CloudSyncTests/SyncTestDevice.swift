@@ -113,7 +113,7 @@ final class SyncTestDevice {
         }
         var outcome = await engine.start(local: { [unowned self] in self.local }) ?? SyncEngineOutcome()
         apply(outcome)
-        if awaitInitialSync, engine.isAwaitingInitialSync {
+        if awaitInitialSync, engine.isAwaitingCloudContact {
             outcome = await deliver(KeyValueSyncChange(reason: .initialSync, keys: []))
         }
         return outcome

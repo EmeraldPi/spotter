@@ -17,50 +17,82 @@ struct SyncEngineRound2Tests {
         return (cloud, clock, b)
     }
 
-    // MARK: 1. The gate opens only on `.initialSync`
+    // MARK: 1. The gate opens on cloud contact (cached content, a signal, or the settle wake)
 
-    @Test func aCachedValueAloneNeverOpensTheGate() async {
-        let (cloud, clock, b) = await Self.populatedCloud()
+    @Test func aCachedValueOpensTheGateAndJoinsWithoutClobbering() async throws {
+        let cloud = InMemoryCloud(), clock = ClockBox()
+        let b = SyncTestDevice(
+            cloud: cloud, id: F.devB, clock: clock,
+            local: F.snapshot(favorites: [F.team("nba", "9")], sources: [F.source("Theirs")], appearance: .dark))
+        await b.start()
         let a = SyncTestDevice(cloud: cloud, id: F.devA, clock: clock, local: F.snapshot(sources: [F.source("Mine")]))
-        cloud.deliverPending()  // A's store now holds B's Sources value; A has not processed any event
+        cloud.deliverPending()  // A's store now holds B's values; A has not processed any event
         #expect(a.kvs.peek(SyncKeys.sources) != nil)
-        let before = SyncKeys.all.map { b.kvs.peek($0) }
+        let theirsRecord = try #require(b.sourcesDoc).records.values.first { $0.name.value == "Theirs" }
         await a.start(awaitInitialSync: false)
-        await a.engine.refresh(local: { a.local })
-        #expect(a.kvs.writes == 0)
-        #expect(a.engine.isAwaitingInitialSync)
-        #expect(SyncKeys.all.map { b.kvs.peek($0) } == before)
+        #expect(!a.engine.isAwaitingCloudContact)
+        #expect(a.engine.cloudContact == .cachedContent)
+        #expect(a.kvs.writes > 0)
+        // It joined: B's records, favorites and appearance survive, A's additions are unioned.
+        #expect(Set(a.local.sources.map(\.name)) == ["Mine", "Theirs"])
+        #expect(a.local.preferences.appearance == .dark)
+        #expect(a.local.preferences.favoriteTeams.map(\.key.teamID) == ["9"])
+        let after = try #require(a.sourcesDoc)
+        #expect(after.records.values.first { $0.name.value == "Theirs" } == theirsRecord)  // not replaced by a seed
+        #expect(try #require(a.prefsDoc).appearance.stamp == b.prefsDoc?.appearance.stamp)
     }
 
-    @Test func noReasonOtherThanInitialSyncOpensTheGate() async {
+    @Test func serverChangeOpensTheGateButQuotaDoesNot() async {
         let (cloud, clock, _) = await Self.populatedCloud()
         let a = SyncTestDevice(cloud: cloud, id: F.devA, clock: clock, local: F.snapshot(sources: [F.source("Mine")]))
-        cloud.deliverPending()
         await a.start(awaitInitialSync: false)
-        for reason in [KeyValueSyncChange.Reason.serverChange, .quotaViolation] {
-            await a.deliver(KeyValueSyncChange(reason: reason, keys: SyncKeys.all))
-            #expect(a.kvs.writes == 0, "\(reason)")
-            #expect(a.engine.isAwaitingInitialSync, "\(reason)")
-        }
-        await a.deliver(KeyValueSyncChange(reason: .initialSync, keys: SyncKeys.all))
-        #expect(!a.engine.isAwaitingInitialSync)
+        cloud.deliverPending()  // the values reach A's cache after the start, with no event processed
+        await a.deliver(KeyValueSyncChange(reason: .quotaViolation, keys: SyncKeys.all))
+        #expect(a.kvs.writes == 0)
+        #expect(a.engine.isAwaitingCloudContact)
+        await a.deliver(KeyValueSyncChange(reason: .serverChange, keys: SyncKeys.all))
+        #expect(!a.engine.isAwaitingCloudContact)
+        #expect(a.engine.cloudContact == .signal)
         #expect(a.kvs.writes > 0)
     }
 
-    @Test func anAccountSwitchResetsAPreviouslyOpenGate() async {
+    @Test func anAccountSwitchStartsANewEpochAndTheAccountChangeIsContact() async {
         let (cloud, clock, _) = await Self.populatedCloud()
         let a = SyncTestDevice(cloud: cloud, id: F.devA, clock: clock, local: F.snapshot(favorites: [F.team("nba", "1")]))
         cloud.deliverPending()
         await a.start()
-        #expect(!a.engine.isAwaitingInitialSync)
-        await a.deliver(KeyValueSyncChange(reason: .accountChange, keys: []))
-        #expect(a.engine.isAwaitingInitialSync)
+        #expect(!a.engine.isAwaitingCloudContact)
+        let epoch = a.engine.contactEpoch
         let writes = a.kvs.writes
+        await a.deliver(KeyValueSyncChange(reason: .accountChange, keys: []))
+        #expect(a.engine.contactEpoch > epoch)
+        #expect(!a.engine.isAwaitingCloudContact)  // the event itself is contact
+        #expect(a.engine.cloudContact == .signal)
+        #expect(a.engine.isPushHeld)
+        #expect(a.kvs.writes == writes)  // pull-only
         clock.advance(5)
         await a.edit { $0.preferences.favoriteTeams.append(F.team("nba", "2")) }
+        #expect(!a.engine.isPushHeld)
+        #expect(a.kvs.writes > writes)
+    }
+
+    @Test func aProbeOnlySwitchReturnsAtTheClosedGateDespiteCachedBytes() async {
+        let (cloud, clock, _) = await Self.populatedCloud()
+        let a = SyncTestDevice(cloud: cloud, id: F.devA, clock: clock, local: F.snapshot(favorites: [F.team("nba", "1")]))
+        cloud.deliverPending()
+        await a.start()
+        #expect(!a.engine.isAwaitingCloudContact)
+        let writes = a.kvs.writes
+        a.probe.state = .available(fingerprint: Data(repeating: 4, count: 32))  // switched, no event
+        await a.engine.refresh(local: { a.local })
+        #expect(a.engine.isAwaitingCloudContact)  // the cache is untrusted after a switch
+        #expect(a.engine.isPushHeld)
         #expect(a.kvs.writes == writes)
+        clock.advance(5)
+        await a.edit { $0.preferences.favoriteTeams.append(F.team("nba", "2")) }
+        #expect(a.kvs.writes == writes)  // still closed: no signal, no settle
         await a.deliver(KeyValueSyncChange(reason: .initialSync, keys: []))
-        #expect(!a.engine.isAwaitingInitialSync)
+        #expect(!a.engine.isAwaitingCloudContact)
     }
 
     // MARK: 2. Deletions made before the first join
@@ -74,7 +106,6 @@ struct SyncEngineRound2Tests {
         // A: fresh state, the same library locally (never synced), cloud populated but not yet read.
         let a = SyncTestDevice(
             cloud: cloud, id: F.devA, clock: clock, local: F.snapshot(sources: [s, keep], pins: [F.pin("espn", s.id, "x")]))
-        cloud.deliverPending()
         await a.start(awaitInitialSync: false)
         clock.advance(5)
         await a.edit {
@@ -82,6 +113,7 @@ struct SyncEngineRound2Tests {
             $0.deletedSources = [s.id]
         }
         #expect(a.kvs.writes == 0)  // still waiting for the initial sync
+        cloud.deliverPending()  // the cloud copy reaches the cache only after the pre-join deletion was made
         await a.deliver(KeyValueSyncChange(reason: .initialSync, keys: SyncKeys.all))  // first join
         let sources = try #require(a.sourcesDoc)
         #expect(sources.tombstones[s.id] != nil)

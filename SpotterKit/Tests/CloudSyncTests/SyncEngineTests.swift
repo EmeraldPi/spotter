@@ -231,6 +231,7 @@ struct SyncEngineTests {
         let a = Self.kvsDevice(cloud, F.devA, clock, local: F.snapshot(favorites: [F.team("nba", "1")], sources: [F.source("S")]))
         cloud.deliverPending()
         await a.start()
+        await a.deliver(KeyValueSyncChange(reason: .initialSync, keys: [SyncKeys.preferences]))
         clock.advance(5)
         await a.edit { $0.preferences.favoriteTeams.append(F.team("nba", "2")) }
         #expect(a.kvs.peek(SyncKeys.preferences) == future)
