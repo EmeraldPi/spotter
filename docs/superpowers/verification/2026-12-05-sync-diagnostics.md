@@ -289,3 +289,20 @@ Gate counts after round 6: CloudSyncTests 426 tests / 33 suites (baseline 382 / 
 `test.sh` exit 148 only from the explicit post-success mirror diagnostic; release-check 17 PASS; rules-check 22 PASS + 1 INFO; TV unit leg
 77 executed, 0 failed, 0 skipped; probe-removal grep empty; `SpotterKVSSeedOnce` 0 / 0 in the Release iOS / tvOS apps; both new shared files
 are in the compiled `SpotterTV.SwiftFileList`.
+
+### Review round 7 fix (one ordering left in the credential write-ahead)
+
+A replay that started first could capture intent A, park in the CloudKit fetch while a separate publisher advanced the same source's
+intent to B (the source fence does not change), and then enqueue its captured A. Fixed: the write-ahead acknowledgement must match the
+stamp being enqueued (`persistIntent` receives the stamp; `persistIntentDurably(id:stamp:)` refuses any stamp that is not the current
+intent), `replay` re-checks that the captured intent is still THE intent after the fetch and after the save, `publish` re-checks after
+its save, and the staging flag is a per-source count. Pins (package): replay parked in its fetch, replay parked in its save, publish
+parked in its save, each with a newer publisher in between and `savedStamps == [newer]`; (hosted): the acknowledgement is given only for
+the current intent. Mutation evidence: post-fetch recheck removed -> the fetch-park pin fails; post-save recheck removed -> the save-park
+pin fails; publish recheck removed -> the publish-park pin fails; acknowledgement unchecked -> the hosted acknowledgement pin fails.
+
+**Flake disposition (recorded outcomes, kept separate).** Round 6's first `test.sh` attempt ended in exit 65 because the pre-existing
+edit-safety flake (`aSourceAddRemoveAndRenameLandingMidPass...`) was the SOLE failure; the one full rerun on the same SHA was clean
+(hosted 736 / 93 passed) and ended in exit 148, which is a DIFFERENT outcome: the script's explicit post-success mirror diagnostic
+(the owner simulator is shut down), not a test result. Rule applied: a rerun on the same SHA is allowed when the flake is the sole known
+failure; recurrence on the rerun or any additional failure blocks; no quarantine.
