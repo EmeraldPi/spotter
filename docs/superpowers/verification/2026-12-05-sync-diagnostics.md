@@ -335,3 +335,9 @@ the old password bound to the new pair; the credentials are then rejected by the
 password re-entry fixes only the edited source". It did NOT reproduce the edited source re-blocking afterwards (it stayed bound in every
 variant tried: seeded and joined, visible and password-only edits, peer rounds, relaunch), so that part of the device report is not
 explained by this mechanism alone.
+
+Gate counts after the follow-up: CloudSyncTests 429 / 33 (unchanged; baseline 382 / 29); full package 1323 (+1: `CredentialBinding.isNeverBound`); hosted
+744 tests / 94 suites (baseline 696 / 92, +48 new; this round +7 in the new `SyncLegacyCredentialBindingTests` suite); `test.sh` exit 148 only
+from the explicit post-success mirror diagnostic; release-check 17 PASS; rules-check 22 PASS + 1 INFO; TV unit leg 77 executed, 0 failed,
+0 skipped (the first attempt hit the recorded pre-existing `TVSyncPurgeRestoreTests` flake, `aPurgeWithSyncOffStaysOffAndTouchesNothing`, as its
+sole failure; the one rerun on the same SHA was clean); probe-removal grep empty; `SpotterKVSSeedOnce` 0 / 0 in the Release iOS / tvOS apps.
