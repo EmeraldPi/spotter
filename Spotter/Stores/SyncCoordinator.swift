@@ -70,6 +70,10 @@ final class SyncCoordinator: SourceCredentialGating {
     @ObservationIgnored let synthesizesInitialSync: Bool
     @ObservationIgnored let debounce: Duration
     @ObservationIgnored let sleep: @Sendable (Duration) async throws -> Void
+    /// The bounded wait before the contact wake settles an epoch that nothing else opened, and its sleeper
+    /// (separate from the debounce `sleep`).
+    @ObservationIgnored let contactWait: Duration
+    @ObservationIgnored let contactSleep: @Sendable (Duration) async throws -> Void
     @ObservationIgnored let now: @Sendable () -> Date
     @ObservationIgnored let consent = SyncConsentBox()
     @ObservationIgnored let issuer: SyncStampIssuer
@@ -101,6 +105,13 @@ final class SyncCoordinator: SourceCredentialGating {
     /// Remote changes that arrived while a synced list had not landed; replayed once it does.
     @ObservationIgnored var deferredChanges: [KeyValueSyncChange] = []
     @ObservationIgnored var debounceTask: Task<Void, Never>?
+    /// The one live contact wake of the current epoch, and the token that lets a finishing wake clear only itself.
+    @ObservationIgnored var contactWakeTask: Task<Void, Never>?
+    @ObservationIgnored var contactWakeToken = UUID()
+    @ObservationIgnored var contactWakeEpoch = -1
+    /// What the engine last saw of the stores (the snapshot it was given, plus the outcome applied on top): the
+    /// baseline for the account-change barrier when local edits are still unreported.
+    @ObservationIgnored var engineView: SyncSnapshot?
     @ObservationIgnored var listenTasks: [Task<Void, Never>] = []
     @ObservationIgnored var refreshTasks: [Task<Void, Never>] = []
     @ObservationIgnored var persistSequence = 0
@@ -140,6 +151,8 @@ final class SyncCoordinator: SourceCredentialGating {
         synthesizesInitialSync: Bool = false,
         debounce: Duration = .seconds(1),
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        contactWait: Duration = .seconds(10),
+        contactSleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         now: @escaping @Sendable () -> Date = { Date() },
         inert: Bool = false
     ) {
@@ -156,6 +169,8 @@ final class SyncCoordinator: SourceCredentialGating {
         self.synthesizesInitialSync = synthesizesInitialSync
         self.debounce = debounce
         self.sleep = sleep
+        self.contactWait = contactWait
+        self.contactSleep = contactSleep
         self.now = now
         self.isInert = inert
         let box = consent
@@ -213,14 +228,12 @@ final class SyncCoordinator: SourceCredentialGating {
         } else {
             await refreshLocked()
         }
-        #if DEBUG
-        if KVSSeedOnceFlag.isSet { seedCloudOnceLocked() }
-        #endif
         if enabled { await subscribeForPush() }
+        armContactWake()  // once per epoch, after the first request (see `SyncCoordinator+ContactWake.swift`)
         // 4. Secrets.
         await secretsCycle()
         ready = true
-        if dirty { await publishLocal(rebind: true) }
+        if dirty { await publishLocalLocked(rebind: true) }  // the gate is already held here
     }
 
     func handleScenePhase(_ phase: ScenePhase) async {
@@ -268,6 +281,7 @@ final class SyncCoordinator: SourceCredentialGating {
             }
         }
         if enabled {
+            armContactWake()
             await subscribeForPush()
             await secretsCycle()
         }
@@ -296,6 +310,7 @@ final class SyncCoordinator: SourceCredentialGating {
     /// Stops listening (tests and teardown).
     func stop() {
         debounceTask?.cancel()
+        cancelContactWake()
         listenTasks.forEach { $0.cancel() }
         listenTasks = []
     }
@@ -409,6 +424,10 @@ final class SyncCoordinator: SourceCredentialGating {
 
     /// One key-value change: local edits first, then the change (deferred while a synced list is stuck).
     func remoteLocked(_ change: KeyValueSyncChange) async {
+        if change.reason == .accountChange {
+            await accountBarrierLocked(change)
+            return
+        }
         await publishLocalLocked(rebind: true)
         guard isDeliveredOrNone else {
             deferredChanges.append(change)
@@ -419,34 +438,43 @@ final class SyncCoordinator: SourceCredentialGating {
         }
     }
 
+    /// An account change must reach the engine BEFORE any write-capable flush: with identical (or empty, tvOS)
+    /// fingerprints a plain `localChanged` would not see the switch and could write the old account's retained
+    /// documents into the new one before the push hold installs. So the change goes straight to
+    /// `remoteChanged` (which forces the switch and runs pull-only). Local edits still unreported are hidden
+    /// from that pass (the engine is shown what it last saw) and replayed right after it.
+    private func accountBarrierLocked(_ change: KeyValueSyncChange) async {
+        await deliverPending()
+        guard isDeliveredOrNone else {
+            deferredChanges.append(change)
+            return
+        }
+        let rebased = await apply(await engine.remoteChanged(change, local: barrierSnapshotProvider), rebind: true)
+        if rebased || dirty { await publishLocalLocked(rebind: true) }
+        armContactWake()
+    }
+
+    /// The plain snapshot when nothing is unreported; otherwise what the engine last saw, marked as raced so the
+    /// outcome is rebased onto the live stores (the user's edit kept) and the edit stays dirty.
+    private var barrierSnapshotProvider: SyncSnapshotProvider {
+        guard dirty, let view = engineView else { return snapshotProvider }
+        return { [self] in
+            lastProvidedDeleted = []
+            passBase = view
+            providedGeneration = localGeneration &- 1
+            afterSnapshotForTesting?()
+            return view
+        }
+    }
+
     func refreshLocked() async {
         await publishLocalLocked(rebind: true)
         guard isDeliveredOrNone else { return }
         if await apply(await engine.refresh(local: snapshotProvider), rebind: true) {
             await publishLocalLocked(rebind: true)
         }
+        armContactWake()
     }
-
-    #if DEBUG
-    /// DEBUG-only probe (`-SpotterKVSSeedOnce`): writes the current local snapshot to the cloud store for keys
-    /// with no known content, bypassing the initial-sync gate, then asks the system to sync. Idempotent per key.
-    /// Never merges and never touches the engine: the next engine pass reconciles the seed like any other remote
-    /// content. Compiled out of Release entirely.
-    func seedCloudOnceLocked() {
-        guard isEnabled, let deviceID else { return }
-        let snapshot = snapshotProvider()
-        let stamp = SyncStamp(millis: 0, counter: 0, device: deviceID)
-        seedCloud(key: SyncKeys.preferences, doc: try? SyncCoding.encode(PreferencesSyncDocument.seeded(from: snapshot.preferences, stamp: stamp)))
-        seedCloud(key: SyncKeys.sources, doc: try? SyncCoding.encode(SourcesSyncDocument.seeded(from: snapshot.sources, stamp: stamp)))
-        seedCloud(key: SyncKeys.overrides, doc: try? SyncCoding.encode(OverridesSyncDocument.seeded(from: snapshot.overrides, stamp: stamp)))
-        _ = requestSynchronize()
-    }
-
-    private func seedCloud(key: String, doc: Data?) {
-        guard let doc, store.data(forKey: key) == nil else { return }
-        store.set(doc, forKey: key)
-    }
-    #endif
 
     // MARK: Snapshots
 
@@ -507,6 +535,13 @@ final class SyncCoordinator: SourceCredentialGating {
             return false
         }
         needsRetry = false
+        if var view = passBase {  // what the engine will treat as the stores' content once this outcome is applied
+            if let applied = outcome.preferences { view.preferences = applied }
+            if let applied = outcome.sources { view.sources = applied }
+            if let applied = outcome.overrides { view.overrides = applied }
+            view.deletedSources = []
+            engineView = view
+        }
         await beforeApplyForTesting?(outcome)
         await reconcilePairs(rebind: rebind)
         var rebased = false
