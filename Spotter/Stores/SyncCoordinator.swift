@@ -102,6 +102,9 @@ final class SyncCoordinator: SourceCredentialGating {
     /// outcome is about to be applied (an edit made here lands "mid-pass", after the engine read its snapshot);
     /// `beforeWriteForTesting` runs between computing what to write and writing it (the apply's own await window).
     @ObservationIgnored var beforeApplyForTesting: (@MainActor (SyncEngineOutcome) async -> Void)?
+    /// TEST-ONLY: runs right after the engine's first pass returned, before it is applied (an account change here makes the
+    /// outcome stale, the same abort an account change at the push fence causes).
+    @ObservationIgnored var afterEngineStartForTesting: (@MainActor () async -> Void)?
     @ObservationIgnored var beforeWriteForTesting: (@MainActor () async -> Void)?
     /// Remote changes that arrived while a synced list had not landed; replayed once it does.
     @ObservationIgnored var deferredChanges: [KeyValueSyncChange] = []
@@ -119,6 +122,8 @@ final class SyncCoordinator: SourceCredentialGating {
     /// gate answers nothing, because the binding file may be stale or lost and the pairs not yet reconciled with the
     /// synced document. Waiters resume when it becomes true.
     @ObservationIgnored var verdictReady = false
+    /// True once `startLocked` has passed its first reconciliation attempt, successful or not; waiters never park after it.
+    @ObservationIgnored var startSettled = false
     @ObservationIgnored var verdictWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
     /// True until the pass that CREATES this install's first synced sources document has been reconciled. Only that
     /// pass can bind a source whose credentials predate sync: its pair is born from the local snapshot, so the stored
@@ -244,12 +249,13 @@ final class SyncCoordinator: SourceCredentialGating {
         // 2. Hooks before the engine starts, so an edit made while it starts is not lost (it flushes at the end).
         installHooks()
         let outcome = await engine.start(local: snapshotProvider)
+        await afterEngineStartForTesting?()
         let saved = await stateStore.load().state
         deviceID = saved.device
         await issuer.configure(device: saved.device, floor: await secretClockFloor(saved))
         sources.credentialGate = self
         await apply(outcome, rebind: true)
-        markVerdictReady()  // the pairs are reconciled: the gate may now answer
+        settleStart()  // an aborted first pass (apply(nil)) has NO verdict: the gate keeps denying, it never falls back to allow
         // 3. Listen, then ask the system to sync.
         startListening()
         _ = requestSynchronize()

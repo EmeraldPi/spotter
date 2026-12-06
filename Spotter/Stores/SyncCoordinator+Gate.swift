@@ -17,11 +17,22 @@ import Storage
 extension SyncCoordinator {
     func mayRequest(sourceID: SourceID) async -> Bool {
         await waitForVerdict()  // never answer from state the first reconciliation has not yet checked
+        guard verdictReady else { return false }  // the first pass ended with no reconciliation: stay denied until one succeeds
         return await service.mayRequest(sourceID: sourceID)
+    }
+
+    /// The first pass is over. Without a verdict (an aborted pass) the gate denies; waiters are released either way.
+    func settleStart() {
+        startSettled = true
+        releaseVerdictWaiters()
     }
 
     func markVerdictReady() {
         verdictReady = true
+        releaseVerdictWaiters()
+    }
+
+    private func releaseVerdictWaiters() {
         let waiting = verdictWaiters
         verdictWaiters = [:]
         for continuation in waiting.values { continuation.resume() }
@@ -29,11 +40,11 @@ extension SyncCoordinator {
 
     /// Cancellation-aware, so a cancelled refresh never stays parked.
     private func waitForVerdict() async {
-        guard !verdictReady else { return }
+        guard !verdictReady, !startSettled else { return }
         let token = UUID()
         await withTaskCancellationHandler {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                if verdictReady || Task.isCancelled {
+                if verdictReady || startSettled || Task.isCancelled {
                     continuation.resume()
                 } else {
                     verdictWaiters[token] = continuation

@@ -221,6 +221,37 @@ struct SyncLegacyCredentialBindingTests {
         #expect(relaunched.transport.saveCount == 0)
     }
 
+    /// An ABORTED first pass (the account changes after the engine's pass, so its outcome is stale and `apply` skips the
+    /// reconciliation) is no verdict: with no binding file the stale source is untracked, and an allow here would send the
+    /// stored password. The gate keeps denying until a reconciliation really succeeds.
+    @Test func anAbortedFirstPassIsNotAVerdictAndStaleSourcesStayDenied() async throws {
+        let cloud = InMemoryCloud(), secrets = InMemorySecretsCloud()
+        let phone = SyncTestDevice(cloud: cloud, secretsCloud: secrets, synthesizesInitialSync: false, prefilledSilently: true)
+        await phone.loadStores()
+        let id = try await phone.add(phone.xtream)
+        let relaunched = SyncTestDevice(
+            cloud: cloud, secretsCloud: secrets, root: phone.root, secrets: phone.secrets, flag: phone.flag,
+            synthesizesInitialSync: false, prefilledSilently: true, sourcesNow: { Date().addingTimeInterval(7 * 86_400) })
+        let baseline = await relaunched.loading.channelCalls + relaunched.loading.guideCalls
+        relaunched.coordinator.afterEngineStartForTesting = {
+            relaunched.probe.state = .available(fingerprint: Data([5, 5, 5]))
+            _ = await relaunched.coordinator.engine.refresh(local: relaunched.coordinator.snapshotProvider)  // the switch
+        }
+        // The next pass (a real one) comes only after the waiting startup refresh has had every chance to run: that refresh
+        // was released by the ABORTED pass, so it must have been denied, not allowed by a verdict nobody reached.
+        var callsBeforeTheNextPass: Int?
+        relaunched.coordinator.beforeApplyForTesting = { _ in
+            for _ in 0..<300 { await Task.yield() }
+            callsBeforeTheNextPass = await relaunched.loading.channelCalls + relaunched.loading.guideCalls
+        }
+        await relaunched.launchLikeTheApp()
+        relaunched.coordinator.afterEngineStartForTesting = nil
+        relaunched.coordinator.beforeApplyForTesting = nil
+        #expect(callsBeforeTheNextPass == baseline)  // ZERO provider calls
+        #expect(relaunched.sources.statuses[id]?.channelsProblem == .credentialsMissing)  // the warning shows
+        #expect(relaunched.transport.saveCount == 0)
+    }
+
     /// The wait is only for the verdict: a source whose credentials ARE bound still refreshes at startup, and the launch
     /// itself is never serialized behind sync.
     @Test func aBoundStaleSourceStillRefreshesAtStartupOnceTheVerdictIsIn() async throws {
