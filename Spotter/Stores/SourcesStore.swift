@@ -198,11 +198,17 @@ final class SourcesStore {
         guard self.checkToken == checkToken else { throw CancellationError() }
         let parsed = try Self.parse(draft, existing: oldSecrets)
 
+        // Explicitly re-entering the credentials of a source the gate denies is a validation request even when nothing
+        // differs from what is stored (the owner's recovery path): it validates, binds and publishes them. A typed
+        // password (Xtream) or the address (M3U, which IS the connection) counts; a blank Xtream password keeps the
+        // stored one and never makes the gate's verdict "validated" by itself.
+        let explicitRevalidation = await isGateDenied(id) && (parsed.kind == .m3u || !draft.xtreamPassword.isEmpty)
         let connectionChanged = old.kind != parsed.kind
             || old.xtreamServer != parsed.server
             || old.xtreamUsername != parsed.username
             || oldSecrets?.m3uURL != parsed.secrets.m3uURL
             || oldSecrets?.xtreamPassword != parsed.secrets.xtreamPassword
+            || explicitRevalidation
         let overrideChanged = oldSecrets?.guideOverrideURL != parsed.secrets.guideOverrideURL
 
         let load: ChannelLoad?

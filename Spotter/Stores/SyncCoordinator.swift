@@ -115,6 +115,12 @@ final class SyncCoordinator: SourceCredentialGating {
     /// engine call: nothing may reach the engine's `localChanged` before the forced switch ran.
     @ObservationIgnored var pendingSwitch: PendingSwitch?
     @ObservationIgnored var switchSequence = 0
+    /// True until the pass that CREATES this install's first synced sources document has been reconciled. Only that
+    /// pass can bind a source whose credentials predate sync: its pair is born from the local snapshot, so the stored
+    /// credentials and the pair describe the same connection. Once a sources document exists (loaded from disk at start,
+    /// or created by a pass) a missing or lost pair carries no such evidence, whatever the local metadata says now:
+    /// the app may have exited after the store persisted a peer's new connection and before the binding file was saved.
+    @ObservationIgnored var firstJoinOpen = false
 
     /// One announced `.accountChange`. Each announcement is consumed exactly once, by whichever operation reaches the
     /// engine first; the id keeps a newer announcement from being cleared by an older pass.
@@ -219,6 +225,7 @@ final class SyncCoordinator: SourceCredentialGating {
     private func startLocked() async {
         // 1. Consent first, so the Keychain policy is right before anything else touches an item.
         let load = await stateStore.load()
+        firstJoinOpen = load.state.documents[SyncKeys.sources] == nil
         let enabled = load.consent == .enabled
         await setConsent(enabled)
         if enabled, !load.state.keychainMigrated, let migrateKeychain {

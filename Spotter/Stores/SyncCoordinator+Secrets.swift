@@ -34,7 +34,8 @@ extension SyncCoordinator {
     /// (a source with no known pair would otherwise read as "nothing to wait for"). A changed pair blocks
     /// requests until matching credentials are applied. `rebind` re-satisfies a source whose credentials this device
     /// already holds and that has no pair they were bound to: one bound under a local placeholder (its real record
-    /// just appeared) and one whose stored credentials PREDATE sync (its FIRST pair arrives with a join).
+    /// just appeared) and one whose stored credentials PREDATE sync (its FIRST pair arrives with the FIRST join of
+    /// this install, `firstJoinOpen`; after that a missing pair is never taken as "predates sync").
     ///
     /// Holding a Keychain item is NOT evidence that it belongs to the connection being bound. The rebind therefore
     /// requires `credentialsBelong(to:id:)`: the local source (whose stored credentials were validated against ITS
@@ -46,15 +47,18 @@ extension SyncCoordinator {
     func reconcilePairs(rebind: Bool) async {
         guard let document = await currentDocument() else { return }
         let state = await service.state
+        let firstJoin = firstJoinOpen
         for (id, record) in document.records where Self.isLive(record, in: document) {
             let pair = ConfigStamps(record)
             let current = state.configPairs[id]
             if current == pair { continue }
             let wasSatisfied = await service.mayRequest(sourceID: id)
             await service.setConfig(pair, for: id)
-            guard rebind, wasSatisfied, current == nil || current?.isLocalPlaceholder == true else { continue }
-            if await credentialsBelong(to: record, id: id) { _ = await service.markValidated(pair, for: id) }
+            guard rebind, wasSatisfied else { continue }
+            let eligible = current == nil ? firstJoin : current?.isLocalPlaceholder == true
+            if eligible, await credentialsBelong(to: record, id: id) { _ = await service.markValidated(pair, for: id) }
         }
+        if rebind { firstJoinOpen = false }  // the first join has been reconciled
     }
 
     /// Evidence that the credentials stored for `id` belong to the connection `record` names: the local source

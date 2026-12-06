@@ -85,7 +85,18 @@ struct SyncLegacyCredentialBindingTests {
         await phone.active()
         #expect(await gates(phone, ids) == [true, true])
         #expect(await eventually { (try? await phone.transport.fetch(ids[0]))?.payload?.secrets.xtreamPassword == "pw-NEW" })
-        // Durable: CloudKit is unreachable at relaunch, so only the persisted binding can supply the verdict.
+        // Durable, checked DIRECTLY on the saved file before any new coordinator exists: bound revisions equal to the
+        // config revisions (not "untracked"), and the persisted pairs.
+        phone.coordinator.stop()
+        await phone.coordinator.waitForRefreshes()
+        for _ in 0..<80 { await Task.yield() }
+        let saved = SyncSecretStateFile.load(from: phone.root.appending(path: "sync-secrets.json"))
+        for id in ids {
+            #expect(saved.binding.credential[id] != nil)
+            #expect(saved.binding.credential[id] == saved.binding.config[id])
+            #expect(saved.configPairs[id] != nil)
+        }
+        // CloudKit is unreachable at relaunch, so only the persisted binding can supply the verdict.
         let relaunched = await relaunch(phone, cloud, secrets, cloudKitOffline: true)
         #expect(await gates(relaunched, ids) == [true, true])
         let bound = await relaunched.coordinator.service.state.binding
@@ -98,19 +109,19 @@ struct SyncLegacyCredentialBindingTests {
         #expect(firstGates == [true, true])  // no window in which refreshes are denied and "needs login" is set
     }
 
-    /// A peer changed the source's server before this device ever bound credentials: the Keychain item is for the OLD
-    /// connection. Nothing may be sent anywhere with it, on the first pass or on any later one.
-    @Test func aPeerChangedConnectionIsNeverBoundToTheOldPasswordAndNothingIsSent() async throws {
+    /// A cloud that names a DIFFERENT connection (only `field` differs) for a source the phone already has, with the
+    /// phone's own library loaded but sync not yet started.
+    private func peerChangedPhone(_ field: String) async throws -> (phone: SyncTestDevice, cloud: InMemoryCloud, secrets: InMemorySecretsCloud, id: SourceID) {
         let cloud = InMemoryCloud(), secrets = InMemorySecretsCloud()
         let phone = SyncTestDevice(cloud: cloud, secretsCloud: secrets, synthesizesInitialSync: false, prefilledSilently: true)
         await phone.loadStores()
         let id = try await phone.add(phone.xtream)  // example.com:8080 / user, password pw-secret-1
-        let providerCallsBefore = await phone.loading.channelCalls + phone.loading.guideCalls
-        // The cloud already names a DIFFERENT connection for the same source (a peer edited it).
+        let local = try #require(phone.sources.sources.first { $0.id == id })
         let peer = DeviceID.new()
         let moved = Source(
-            id: id, name: "Panel", kind: .xtream, xtreamServer: URL(string: "http://moved.example.com:8080"),
-            xtreamUsername: "peer-user", addedAt: Date(timeIntervalSince1970: 1_700_000_000))
+            id: id, name: local.name, kind: .xtream,
+            xtreamServer: field == "server" ? URL(string: "http://moved.example.com:8080") : local.xtreamServer,
+            xtreamUsername: field == "username" ? "peer-user" : local.xtreamUsername, addedAt: local.addedAt)
         let stamp = SyncStamp(millis: 4_000_000_000_000, counter: 0, device: peer)
         let raw = cloud.device()
         func put<D: Codable & Sendable>(_ document: D, _ key: String) throws {
@@ -120,21 +131,58 @@ struct SyncLegacyCredentialBindingTests {
         try put(PreferencesSyncDocument.seeded(from: Preferences(), stamp: stamp), SyncKeys.preferences)
         try put(OverridesSyncDocument.seeded(from: MatchOverrides(), stamp: stamp), SyncKeys.overrides)
         cloud.silentlyRefill(phone.kvs.base)
+        return (phone, cloud, secrets, id)
+    }
+
+    /// Nothing may be sent anywhere with the old password: zero provider requests, zero credential uploads.
+    private func expectNothingSent(_ device: SyncTestDevice, _ id: SourceID, providerCallsBefore: Int) async throws {
+        await device.sources.refresh(id, force: true)  // a refresh is denied before any request is built
+        await device.sources.waitForRefresh(id)
+        #expect(device.sources.statuses[id]?.channelsProblem == .credentialsMissing)
+        let providerCallsAfter = await device.loading.channelCalls + device.loading.guideCalls
+        #expect(providerCallsAfter == providerCallsBefore)  // ZERO provider requests
+        #expect(device.transport.saveCount == 0)  // ZERO credential uploads
+        #expect(try await device.transport.fetch(id) == nil)
+        #expect(await device.coordinator.service.pendingUploads == 0)
+    }
+
+    /// A peer changed the source's connection before this device ever bound credentials: the Keychain item is for the OLD
+    /// connection. Each compared field is pinned independently. Nothing may be sent with it, on the first pass or any later.
+    @Test(arguments: ["server", "username"])
+    func aPeerChangedConnectionIsNeverBoundToTheOldPasswordAndNothingIsSent(field: String) async throws {
+        let (phone, _, _, id) = try await peerChangedPhone(field)
+        let before = await phone.loading.channelCalls + phone.loading.guideCalls
         await phone.startSync()  // the first pass: the pair names the peer's connection, the local source still has the old one
         #expect(phone.coordinator.engine.cloudContact == .cachedContent)
         #expect(await gates(phone, [id]) == [false])
         await phone.active()  // the SECOND reconciliation pass: the pair now matches the current one
         await phone.coordinator.secretsCycle()
         #expect(await gates(phone, [id]) == [false])
-        // A refresh is denied before any request is built, and nothing was uploaded.
-        await phone.sources.refresh(id, force: true)
+        try await expectNothingSent(phone, id, providerCallsBefore: before)
+    }
+
+    /// The restart that loses the evidence: the store already persisted the peer's NEW connection, but the binding file was
+    /// never saved (or is gone or unreadable). The relaunch sees local metadata B, no previous pair and A's password in the
+    /// Keychain: projection-matching alone would open the gate. It must stay gated and send nothing.
+    @Test(arguments: ["missing", "corrupt"])
+    func aRelaunchAfterAPeerChangeWithALostBindingFileStaysGatedAndSendsNothing(damage: String) async throws {
+        let (phone, cloud, secrets, id) = try await peerChangedPhone("server")
+        await phone.startSync()
+        #expect(await gates(phone, [id]) == [false])
+        phone.coordinator.stop()
+        await phone.coordinator.waitForRefreshes()
         await phone.sources.waitForRefresh(id)
-        #expect(phone.sources.statuses[id]?.channelsProblem == .credentialsMissing)
-        let providerCallsAfter = await phone.loading.channelCalls + phone.loading.guideCalls
-        #expect(providerCallsAfter == providerCallsBefore)  // ZERO provider requests
-        #expect(phone.transport.saveCount == 0)  // ZERO credential uploads
-        #expect(try await phone.transport.fetch(id) == nil)
-        #expect(await phone.coordinator.service.pendingUploads == 0)
+        for _ in 0..<80 { await Task.yield() }
+        let file = phone.root.appending(path: "sync-secrets.json")
+        if damage == "missing" { try? FileManager.default.removeItem(at: file) } else { try Data("not json".utf8).write(to: file) }
+        let relaunched = await relaunch(phone, cloud, secrets)  // CloudKit reachable: an upload would show
+        // The persisted local metadata already names the peer's connection (the precondition of this race).
+        #expect(relaunched.sources.sources.first?.xtreamServer?.host() == "moved.example.com")
+        #expect(await gates(relaunched, [id]) == [false])
+        await relaunched.coordinator.secretsCycle()
+        await relaunched.active()
+        #expect(await gates(relaunched, [id]) == [false])
+        try await expectNothingSent(relaunched, id, providerCallsBefore: 0)
     }
 
     @Test func aKeychainItemThatIsNotTheSecretItsKindNeedsIsNotEvidence() async throws {
@@ -198,6 +246,44 @@ struct SyncLegacyCredentialBindingTests {
         await relaunched.sources.refresh(ids[1], force: true)
         await relaunched.sources.waitForRefresh(ids[1])
         #expect(relaunched.sources.statuses[ids[1]]?.channelsProblem == .credentialsMissing)
+    }
+
+    /// The owner's actual recovery path: a gated source, Edit Source, the SAME password typed, Save. It must validate
+    /// (a provider request), bind, and publish the credentials, although nothing in the form differs from what is stored.
+    @Test func reEnteringTheSamePasswordOnAGatedSourceValidatesBindsAndUploads() async throws {
+        let (phone, _, cloud, secrets, ids, _) = try await legacyPhone()
+        try await writeStuckState(phone, ids: ids)
+        let relaunched = await relaunch(phone, cloud, secrets, cloudKitOffline: true)  // only local state can speak
+        #expect(await gates(relaunched, ids) == [false, false])
+        relaunched.transport.setCondition(.available)  // CloudKit comes back before the user acts
+        let providerCallsBefore = await relaunched.loading.channelCalls
+        let saves = relaunched.transport.saveCount
+        var draft = try #require(await relaunched.sources.draft(for: ids[0]))
+        #expect(draft.xtreamPassword.isEmpty)  // the form never shows the stored password
+        draft.xtreamPassword = "pw-secret-1"  // exactly the password already in the Keychain
+        try await relaunched.sources.update(ids[0], with: draft)
+        await relaunched.coordinator.waitForRefreshes()
+        let providerCallsAfter = await relaunched.loading.channelCalls
+        #expect(providerCallsAfter > providerCallsBefore)  // validated (a live provider request)
+        #expect(await gates(relaunched, ids) == [true, false])  // bound; the sibling the user did not touch stays gated
+        #expect(await eventually { relaunched.transport.saveCount > saves })  // published
+        #expect(await eventually { (try? await relaunched.transport.fetch(ids[0]))?.payload?.secrets.xtreamPassword == "pw-secret-1" })
+        await relaunched.coordinator.secretsCycle()  // recomputes who is still waiting
+        #expect(!relaunched.coordinator.awaitingCredentials.contains(ids[0]))  // the validated source no longer waits
+    }
+
+    /// Saving WITHOUT retyping the password never turns a gated source into a validated one (nothing is sent).
+    @Test func savingAGatedSourceWithABlankPasswordDoesNotValidateOrBind() async throws {
+        let (phone, _, cloud, secrets, ids, _) = try await legacyPhone()
+        try await writeStuckState(phone, ids: ids)
+        let relaunched = await relaunch(phone, cloud, secrets, cloudKitOffline: true)
+        let providerCallsBefore = await relaunched.loading.channelCalls
+        var draft = try #require(await relaunched.sources.draft(for: ids[0]))
+        draft.name = "Renamed"  // only the name; the password field stays blank
+        try await relaunched.sources.update(ids[0], with: draft)
+        await relaunched.coordinator.waitForRefreshes()
+        #expect(await relaunched.loading.channelCalls == providerCallsBefore)
+        #expect(await gates(relaunched, ids) == [false, false])
     }
 
     @Test func aSourceThatArrivesBySyncWithoutLocalCredentialsStaysBlockedUntilCredentialsArrive() async throws {
