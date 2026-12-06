@@ -130,12 +130,47 @@ fixture-only exception (§6.3) added one `.initialSync` delivery line to `SyncEn
   - `scripts/test.sh`: tests passed; exit 148 only from the script's explicit post-success diagnostic "mirroring the app
     to the owner simulator failed" (owner simulator Shutdown), accepted per plan §8.
   - `release-check.sh`: 17 PASS (9 iOS + tv-*, plus entitlements). `rules-check.sh`: 22 PASS + 1 INFO.
-  - TV hosted unit leg (`-only-testing:SpotterTVTests`): 77 executed (72 `@Test` functions), 0 failed, 0 skipped, exit 0.
-    The plan quoted a "98-function baseline"; `SpotterTVTests` is untouched by this work, so the discrepancy is in the
-    plan's number, not a regression. `SyncCoordinator+ContactWake.swift` is in the compiled `SpotterTV.SwiftFileList`.
+  - TV hosted unit leg (`-only-testing:SpotterTVTests`): 77 executed, 0 failed, 0 skipped, exit 0. **Count
+    correction (implementation review):** the plan's "98-function baseline" label was wrong. The reviewer's count is
+    72 `@Test` functions under `SpotterTVTests/` + 5 shared `PrivacyManifestTests` = 77 functions, 98 executions
+    (parameterized cases). `SpotterTVTests` is untouched by this work. The run here reports 77 test records in 24 suites
+    (xcresult total 77; it does not reproduce a separate 98-execution figure), so the comparison is 77 functions /
+    77 executed records, never "98 functions". `SyncCoordinator+ContactWake.swift` is in the compiled
+    `SpotterTV.SwiftFileList`.
   - Not run (deferred per plan §8): the full 85-test TV UI suite.
 - **Owner device checks (not executed by the agent):** plan §9 sequence. (1) Phone first: Sync Diagnostics shows Cloud
   contact "Found iCloud data on this device", Status "Up to date", 3/3 keys. (2) Then the TV: "Change received" or
   "Found iCloud data on this device" and the phone's sources, favorites and appearance appear. (3) Edit a favorite on
   each device. (4) Copy review of the new "Cloud contact" strings. (5) Credentials actually arrive on the TV (username
   autofill works), not just sources. Owner rollout mitigation: phone first, wait for "Up to date", then the TV.
+
+### Review round 1 fixes (implementation reviewer: APPROVE WITH CHANGES, 5 items; rollout blocked until done)
+
+1. **D4 fence (`71c6c4b`).** A switch outranks every write-capable engine call (`pendingSwitch`, drained inside
+   `publishLocalLocked` before `localChanged`; a blocked delivery parks it instead of queueing it behind a write). An edit
+   unreported at the switch stays local (`heldEditGeneration`; the engine is shown what it last saw); only a NEW explicit
+   edit releases the hold. H4 pins zero writes with a dirty edit and with a blocked delivery. The earlier H4 flake had a
+   test-side cause: a stray queued `.serverChange` detected the switch first, so the "switch handled" wait was vacuous
+   (setup is now quiesced and the listener is the single delivery path).
+2. **Outbound secrets fence (`d75b27d`).** `mayUploadSecrets` = sync on, no held push, real pair, and the live record with
+   the SAME pair present in the current account's KVS cache. Local validation is unchanged. Pins: credentials reach the TV
+   in the malformed-byte case; a held switch adopts the seed locally with zero uploads and zero KVS writes until the
+   next explicit edit.
+3. **Wake lifecycle (`859d4c7`).** A parked wake re-checks cancellation, token, epoch and consent when it runs; a wake
+   that finds the new fingerprint leaves a successor; `settleContact` persists a switch it found before returning void.
+   Pins: parked stop, parked switch (replacement epoch and hold on disk), self-discovered switch, blocked delivery.
+4. **Partial cache (`1373ce0`).** Rule resolved: the wake arms whenever `engine.needsContactWake` (no contact, OR contact
+   through a partial cache with a virgin sibling deferred), so production seeds the genuinely absent sibling.
+   A delivered sibling is joined, never overwritten. Pins: P16 (package) and a hosted partial-cache case.
+5. **P14 (`a1af7e6`).** Same source ID, divergent A/B names, an unpushed A edit; mutation-checked (keeping the base across
+   a switch fails only this test).
+
+Gate counts after the fixes: CloudSyncTests 408 tests / 31 suites (full package 1301); hosted 720 tests / 93 suites
+(baseline 696 + 24 new); `test.sh` exit 148 only from the explicit post-success mirror diagnostic; release-check 17
+PASS; rules-check 22 PASS + 1 INFO; TV unit leg 77 executed, 0 failed, 0 skipped; probe-removal grep empty and
+`SpotterKVSSeedOnce` 0 / 0 in the Release iOS / tvOS apps.
+
+**Rollout note (staged rollout, blocking for older peers):** peers still running `origin/main` classify EVERY zero-millis
+pair as a local placeholder, so they treat this build's zero-stamp seeded pairs as placeholders and can revalidate old
+credentials after a connection change. Keep older sync-enabled peers closed (sync off or app not running) until all
+devices run this build; roll out phone first, wait for "Up to date", then the TV.

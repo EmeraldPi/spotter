@@ -501,7 +501,7 @@ strings <iOS Release app> <tvOS Release app> | grep -c "SpotterKVSSeedOnce"  # 0
 D=$(mktemp -d); xcodebuild test -project Spotter.xcodeproj -scheme SpotterTV \
   -destination 'platform=tvOS Simulator,id=8D12AB7B-BBAA-418F-BE22-3F2A0879688C' \
   -derivedDataPath "$D" -resultBundlePath "$D/r.xcresult" -only-testing:SpotterTVTests; echo "EXIT=$?"; rm -rf "$D"
-#   suite-level filter; check the executed count equals the 98-function baseline (no zero-run false pass)
+#   suite-level filter; check the executed count equals the baseline (no zero-run false pass). CORRECTION: the "98-function" label was wrong: 72 functions under SpotterTVTests/ + 5 shared PrivacyManifestTests = 77 functions (reviewer: 98 executions; this run: 77 executed records)
 ```
 Why the 85-test TV UI run is deferred: no TV view, focus path or route changes. The new diagnostics row renders through the
 already-audited generic `ForEach(section.rows)`. The coordinator change is exercised by the hosted iOS pins (shared file) and
