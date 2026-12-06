@@ -174,3 +174,32 @@ PASS; rules-check 22 PASS + 1 INFO; TV unit leg 77 executed, 0 failed, 0 skipped
 pair as a local placeholder, so they treat this build's zero-stamp seeded pairs as placeholders and can revalidate old
 credentials after a connection change. Keep older sync-enabled peers closed (sync off or app not running) until all
 devices run this build; roll out phone first, wait for "Up to date", then the TV.
+
+### Review round 2 fixes (implementation reviewer: DO NOT ROLL OUT until items 1-4 closed; P14 already closed)
+
+1. **Switch barrier (`e9ceee7`).** `handleRemote` sets `pendingSwitch` and calls `engine.accountChangeAnnounced()` BEFORE
+   waiting for the serial gate, so an already-queued write pass finds the switch first; the engine's write fence refuses any
+   push once a switch is announced (same-fingerprint replacements included). The pre-switch edit is recorded durably without a
+   pass (`SyncEngine.recordLocalEdit`: documents, baseline, disk; no cloud call, hold not lifted), which replaces the
+   in-memory held-edit machinery: it survives a relaunch and only a NEW explicit edit releases the hold. H4 now samples after
+   real handler completion over a single delivery path (the fake's `.accountChange` is injected through `handleRemote`, never
+   emitted by a `deliverPending`, and the pair has no peer to echo): queued-pass, blocked-delivery and relaunch pins.
+   H4 flake: the earlier root cause (a stray `.serverChange` made the wait vacuous) was plausible but not proven; the new
+   structure removes the mechanism entirely instead of arguing it.
+2. **Outbound secrets (`6ee8a0d`).** `SecretsOutbox` asks a fence for EACH record right before the save (`canSend`; refused
+   records stay queued untouched, reported as `held`); the coordinator's `mayUpload` requires sync on, no parked or installed
+   switch, and for a live record the published binding with exactly its pair, so publish/remove/flush all pass through it.
+   `publish()` queues a validated edit even while its binding is unpublished (quota, closed gate, held switch) and the next
+   flush sends it once the metadata is out. Remaining limit: the outbox is in memory, so a validated edit that has a prior
+   watermark and is still unpublished at a relaunch is not re-published by the upload sweep.
+3. **Wake (`3500710`).** `settleContact` takes an `isCurrent` veto (asked on entry and after the account check); the wake's
+   secrets cycle runs only when that wake settled and is still ours. The parked-stop pin awaits the cancelled task's
+   completion before asserting no effects.
+4. **Partial cache (`2408084`).** Eligibility is what a completed pass processed (a stored document or its own delivery),
+   not byte presence; a sibling that fills the cache silently after arming is still read and joined by the wake. The pins
+   make the filling key the LAST missing sibling (a first version of the pin was vacuous because another absent key kept the
+   wake needed; the mutation check caught it).
+
+**Pre-existing flake (not from this work):** `SyncCoordinatorEditSafetyTests.aSourceAddRemoveAndRenameLandingMidPass...`
+fails intermittently in full-suite runs (2 of 6 on the ORIGINAL base `7566b6e`, 2 of 5 on `0d91fde`), never in isolation
+(8 of 8 pass). It is a two-device timing test that needs load to fail; left alone.

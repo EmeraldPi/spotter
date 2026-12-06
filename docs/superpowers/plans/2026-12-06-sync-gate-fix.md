@@ -42,6 +42,10 @@ moves the seed onto a zero stamp, as the brief asks, and §3.3 explains why that
      when no account switch was applied since `start` (see §3.4);
    - **settled**: the coordinator's one-shot contact wake fired for this epoch (default 10 s after the launch's first
      `synchronize()` request) while nothing else opened the gate, i.e. a genuinely empty account or a cache that never filled.
+     **Wake wording (review round 2):** the wake is NOT limited to the no-contact case. It stays armed while the engine
+     `needsContactWake`: no contact yet, OR contact through a partial cache while some virgin key has not been PROCESSED by a
+     completed pass (a stored document or its own delivery; byte presence alone does not count, so a sibling that fills the
+     cache silently is still read and joined). Settling authorizes the remaining virgin keys; it never overwrites a readable one.
    Once found, the reason is **latched** for the epoch (no flapping if the cache empties without an event). `start()` and every
    `applySwitch` start a new epoch and clear the latch.
 2. **Zero-stamp seeding, per key, production code.** A key is seeded only when it has **no known content**: no stored document
@@ -512,6 +516,10 @@ else building, delete the dir after, and report the known `TVPlayerUITests` choo
 Subagent cleanup per AGENTS.md: delete every derived-data dir, result bundle and scratch copy; clear `/private/tmp/claude-<uid>/…/scratchpad`.
 
 ## 9. Rollout and owner checks
+- **Older-peer restriction (blocking, review round 2):** peers still on `origin/main` classify EVERY zero-millis connection pair
+  as a local placeholder, so they treat this build's zero-stamp seeded pairs as placeholders and can revalidate old
+  credentials after a connection change. Keep older sync-enabled peers closed (sync off or the app not running) until every
+  device runs this build. Roll out the phone first, wait for "Up to date", then the TV.
 - Stage on a local branch `fix/sync-gate-contact` branched from the commit this plan lands on (review item 7: no new commits on
   local `main` for this work unless the owner explicitly authorizes it). **No push** to `origin/main`
   (that ships TestFlight via Xcode Cloud) without the owner's explicit order.
