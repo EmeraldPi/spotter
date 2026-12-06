@@ -75,14 +75,6 @@ public struct CredentialBinding: Sendable, Equatable, Codable {
         credentialGeneration[id] = nil
     }
 
-    /// True when a connection revision is known for the source but credentials were NEVER bound to any revision on this
-    /// device and were not explicitly invalidated: the state a source is in when its first sync pair arrived while its
-    /// locally stored credentials predate sync. (An invalidated source has the never-issued generation; a source that
-    /// was bound once keeps its old credential revision, so a later connection change is NOT this state.)
-    public func isNeverBound(_ id: SourceID) -> Bool {
-        config[id] != nil && credential[id] == nil && credentialGeneration[id] == nil
-    }
-
     public func mayRequest(sourceID id: SourceID) -> Bool {
         config[id] == credential[id] && configGeneration[id] == credentialGeneration[id]
     }

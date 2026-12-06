@@ -33,38 +33,44 @@ extension SyncCoordinator {
     /// Tells the secrets service every live source's current connection pair, BEFORE the sources are applied
     /// (a source with no known pair would otherwise read as "nothing to wait for"). A changed pair blocks
     /// requests until matching credentials are applied. `rebind` re-satisfies a source whose credentials this device
-    /// already holds and never bound to any pair: one bound under a local placeholder (its real record just appeared),
-    /// and one whose stored credentials PREDATE sync (its FIRST pair arrives with a join, so there is no previous pair).
-    /// A source whose pair CHANGED after it was bound is never rebound here: it blocks until matching credentials
-    /// are applied.
+    /// already holds and that has no pair they were bound to: one bound under a local placeholder (its real record
+    /// just appeared) and one whose stored credentials PREDATE sync (its FIRST pair arrives with a join).
     ///
-    /// It also heals a source already stuck in that never-bound state (it joined before this rule existed): the
-    /// pair is current, the binding never saw any credentials, and the Keychain holds some. Without it the gate
-    /// stays closed for good: the sweep needs the gate open to upload, nothing else supplies credentials, and the
-    /// sources read "needs login" while their stored password still works.
+    /// Holding a Keychain item is NOT evidence that it belongs to the connection being bound. The rebind therefore
+    /// requires `credentialsBelong(to:id:)`: the local source (whose stored credentials were validated against ITS
+    /// connection) must carry exactly the connection the record names, and the Keychain must hold the secret that kind
+    /// needs. A first pair that names a DIFFERENT connection (a peer changed it before this device ever bound) stays
+    /// gated: no provider request, no upload, until a matching synced record arrives or the user validates the
+    /// credentials. A source that is already stuck without that history is not healed either, for the same reason.
+    /// A pair that CHANGED after binding never rebinds here: it blocks until matching credentials are applied.
     func reconcilePairs(rebind: Bool) async {
         guard let document = await currentDocument() else { return }
         let state = await service.state
         for (id, record) in document.records where Self.isLive(record, in: document) {
             let pair = ConfigStamps(record)
             let current = state.configPairs[id]
-            if current == pair {
-                if rebind, state.binding.isNeverBound(id), await hasLocalCredentials(id) {
-                    _ = await service.markValidated(pair, for: id)
-                }
-                continue
-            }
+            if current == pair { continue }
             let wasSatisfied = await service.mayRequest(sourceID: id)
             await service.setConfig(pair, for: id)
-            guard rebind, wasSatisfied else { continue }
-            let predatesSync = current == nil ? await hasLocalCredentials(id) : current?.isLocalPlaceholder == true
-            if predatesSync { _ = await service.markValidated(pair, for: id) }
+            guard rebind, wasSatisfied, current == nil || current?.isLocalPlaceholder == true else { continue }
+            if await credentialsBelong(to: record, id: id) { _ = await service.markValidated(pair, for: id) }
         }
     }
 
-    /// Whether this device's Keychain holds credentials for the source (read errors count as none).
-    private func hasLocalCredentials(_ id: SourceID) async -> Bool {
-        ((try? await loadSecrets(id)) ?? nil) != nil
+    /// Evidence that the credentials stored for `id` belong to the connection `record` names: the local source
+    /// projects to the same kind, server and username, and the Keychain holds the secret that kind needs (an Xtream
+    /// password, an M3U address). Read errors count as no evidence.
+    func credentialsBelong(to record: SourceSyncRecord, id: SourceID) async -> Bool {
+        guard let local = sources.sources.first(where: { $0.id == id }) else { return false }
+        let projected = SourceSyncProjection.record(from: local, stamp: SyncStamp(millis: 0, counter: 0, device: .new()))
+        guard projected.kind.value == record.kind.value,
+              projected.xtreamServer.value == record.xtreamServer.value,
+              projected.xtreamUsername.value == record.xtreamUsername.value,
+              let secrets = (try? await loadSecrets(id)) ?? nil else { return false }
+        switch local.kind {
+        case .xtream: return !(secrets.xtreamPassword ?? "").isEmpty
+        case .m3u: return secrets.m3uURL != nil
+        }
     }
 
     // MARK: Cycle
