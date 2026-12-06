@@ -300,6 +300,62 @@ struct SyncLegacyCredentialBindingTests {
         #expect(relaunched.transport.saveCount == 0)
     }
 
+    /// UNKNOWN consent is not an explicit OFF. The consent flag exists but cannot be read (`held`): sync neither runs nor is it
+    /// declared off, so the untracked gate must not open for a library on B whose Keychain holds A's password. An explicit OFF
+    /// behaves as before (nothing synced can have changed a connection): the stale startup refresh goes through.
+    @Test(arguments: ["held", "off"])
+    func unknownConsentStaysDeniedWhileAnExplicitOffAllowsTheStartupRefresh(consent: String) async throws {
+        let cloud = InMemoryCloud(), secrets = InMemorySecretsCloud()
+        let phone = SyncTestDevice(cloud: cloud, secretsCloud: secrets, synthesizesInitialSync: false, prefilledSilently: true)
+        await phone.loadStores()
+        let id = try await phone.add(phone.xtream)  // A, password pw-secret-1
+        var draft = try #require(await phone.sources.draft(for: id))
+        draft.xtreamServer = "moved.example.com:8080"  // the library says B; the blank password keeps A's
+        try await phone.sources.update(id, with: draft)
+        if consent == "held" { await phone.flag.setReadFails(true) } else { try await phone.flag.write(false) }
+        let relaunched = SyncTestDevice(
+            cloud: cloud, secretsCloud: secrets, root: phone.root, secrets: phone.secrets, flag: phone.flag,
+            synthesizesInitialSync: false, prefilledSilently: true, sourcesNow: { Date().addingTimeInterval(7 * 86_400) })
+        let baseline = await relaunched.loading.channelCalls + relaunched.loading.guideCalls
+        await relaunched.launchLikeTheApp()
+        await relaunched.sources.waitForRefresh(id)
+        let calls = await relaunched.loading.channelCalls + relaunched.loading.guideCalls
+        if consent == "held" {
+            #expect(calls == baseline)  // ZERO provider calls with A's password against B
+            #expect(await relaunched.coordinator.mayRequest(sourceID: id) == false)
+            #expect(relaunched.coordinator.verdictReady == false)
+            #expect(relaunched.sources.statuses[id]?.channelsProblem == .credentialsMissing)
+        } else {
+            #expect(calls > baseline)  // an explicit off: the stale source refreshes as it always did
+            #expect(await relaunched.coordinator.mayRequest(sourceID: id))
+            #expect(relaunched.sources.statuses[id]?.channelsProblem == nil)
+        }
+        #expect(relaunched.transport.saveCount == 0)
+    }
+
+    /// The deny-mode release must come BEFORE the list is delivered. A first pull returns a deliverable list although its
+    /// sync.json save failed, so reconciliation finds no readable document and readiness stays false; delivering the changed
+    /// source asks the gate, which would otherwise wait for a release that only came after `apply` returned (a hang), and
+    /// nothing may reach the new server with the old password.
+    @Test func aFirstPullWhoseSyncDocumentSaveFailedReleasesDenyModeBeforeDelivery() async throws {
+        let (phone, _, _, id) = try await peerChangedPhone("server")
+        // sync.json cannot be written (or read back): a directory sits where the file belongs.
+        try FileManager.default.createDirectory(at: phone.root.appending(path: "sync.json"), withIntermediateDirectories: true)
+        let baseline = await phone.loading.channelCalls + phone.loading.guideCalls
+        await phone.startSync()  // would hang before the fix: the delivery waits for a release that comes after it
+        #expect(await phone.coordinator.currentDocument() == nil)  // no readable document: nothing reconciled
+        #expect(await eventually { phone.sources.sources.first?.xtreamServer?.host() == "moved.example.com" })  // the list WAS delivered
+        #expect(phone.coordinator.verdictReady == false)
+        #expect(await phone.coordinator.mayRequest(sourceID: id) == false)
+        await phone.sources.refresh(id, force: true)
+        await phone.sources.waitForRefresh(id)
+        let calls = await phone.loading.channelCalls + phone.loading.guideCalls
+        #expect(calls == baseline)  // ZERO provider calls to the wrong connection
+        #expect(phone.sources.statuses[id]?.channelsProblem == .credentialsMissing)
+        #expect(phone.transport.saveCount == 0)  // no uploads
+        #expect(try await phone.transport.fetch(id) == nil)
+    }
+
     /// The wait is only for the verdict: a source whose credentials ARE bound still refreshes at startup, and the launch
     /// itself is never serialized behind sync.
     @Test func aBoundStaleSourceStillRefreshesAtStartupOnceTheVerdictIsIn() async throws {

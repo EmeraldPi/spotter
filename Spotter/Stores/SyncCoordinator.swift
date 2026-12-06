@@ -124,6 +124,9 @@ final class SyncCoordinator: SourceCredentialGating {
     @ObservationIgnored var verdictReady = false
     /// True once `startLocked` has passed its first reconciliation attempt, successful or not; waiters never park after it.
     @ObservationIgnored var startSettled = false
+    /// True while the consent flag exists but cannot be read (`SyncConsent.held`): UNKNOWN consent, which is never the same as an
+    /// explicit OFF. Only an explicit off lets the gate answer without a reconciliation.
+    @ObservationIgnored var consentHeld = false
     @ObservationIgnored var verdictWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
     /// True until the pass that CREATES this install's first synced sources document has been reconciled. Only that
     /// pass can bind a source whose credentials predate sync: its pair is born from the local snapshot, so the stored
@@ -237,6 +240,7 @@ final class SyncCoordinator: SourceCredentialGating {
         let load = await stateStore.load()
         firstJoinOpen = load.state.documents[SyncKeys.sources] == nil
         let enabled = load.consent == .enabled
+        consentHeld = load.consent == .held
         await setConsent(enabled)
         if enabled, !load.state.keychainMigrated, let migrateKeychain {
             if let report = try? await migrateKeychain(), report.failed == 0 {
@@ -304,6 +308,7 @@ final class SyncCoordinator: SourceCredentialGating {
             if !enabled { await self.setConsent(false) }
             do {
                 let outcome = try await self.engine.setEnabled(enabled, local: self.snapshotProvider)
+                self.consentHeld = false  // the flag was just written: consent is known again
                 if enabled {
                     await self.setConsent(true)
                     if !self.keychainMigrationDone, let migrate = self.migrateKeychain {
@@ -581,7 +586,11 @@ final class SyncCoordinator: SourceCredentialGating {
         // A verdict exists only if the pairs were really reconciled (or sync is off: nothing synced can have changed a
         // connection). An empty outcome (account unavailable, still waiting for cloud contact) is NOT one. The gate may answer NOW. Delivering the synced library below can start refreshes that ask
         // the gate, and `apply` must not wait on them while they wait on the verdict (a deadlock).
-        if rebind, reconciled || !isEnabled { markVerdictReady() }
+        // The deny-mode release (`settleStart`) happens HERE, before any delivery below: a delivered list can start refreshes that
+        // wait on the gate, and `apply` must not wait on them (a deadlock) while readiness is false.
+        if rebind {
+            if reconciled || (!isEnabled && !consentHeld) { markVerdictReady() } else { settleStart() }
+        }
         var rebased = false
         var attempts = 0
         while true {
