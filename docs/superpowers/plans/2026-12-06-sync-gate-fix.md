@@ -442,6 +442,14 @@ payload, pin-survival and restart assertions stay byte-for-byte unless the scena
   original scenario in each of: that test, the Round 3 deletion helper, the Round 4 pre-join paths, and the Round 5 failed-save/quota
   fixtures (in some of which the fault is injected only after the newly successful join — move the fault before the join).
 
+- **Reviewer ruling (2026-12-06, fixture-only exception to §6.4):** `SyncEngineTests.newerSchemaKeyStaysByteIdenticalAndIsReported`
+  gains exactly one line, immediately after `await a.start()` and before `clock.advance(5)`:
+  `await a.deliver(KeyValueSyncChange(reason: .initialSync, keys: [SyncKeys.preferences]))`. The local edit and all three
+  assertions stay unchanged. It models an account that holds only the populated preferences key; under §2.3 the initial-sync
+  signal authorizes writing the absent sibling. Alternative B (synthesizing an `.initialSync` in the shared `start()` helper) is
+  **rejected**: a partial cache alone does not establish that an initial sync occurred, and synthesizing it would mask the wait
+  §2.3 requires; §5.4 and §6.4 stand for everything else.
+
 **Rule for every other existing test:** none may change except by the §5.4 mechanical rename. If the zero-stamp seed breaks an
 assertion that encoded the old real-stamp seed (for example an expected stamp ordering after a first seed), the coder **stops**
 and reports the test, the assertion and why. The fix then goes back to the reviewers. No silent test edits.
