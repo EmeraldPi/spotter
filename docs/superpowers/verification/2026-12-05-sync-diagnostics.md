@@ -209,3 +209,31 @@ hosted 725 tests / 93 suites (baseline 696 / 92, +29 new); `test.sh` exit 148 on
 diagnostic; release-check 17 PASS; rules-check 22 PASS + 1 INFO; TV unit leg 77 executed, 0 failed, 0 skipped; probe-removal
 grep empty; `SpotterKVSSeedOnce` 0 / 0 in the Release iOS / tvOS apps; `SyncCoordinator+ContactWake.swift` and
 `SyncOutboundFence.swift` are in the compiled `SpotterTV.SwiftFileList`.
+
+### Review round 3 fixes (implementation reviewer: items 1-3 still open with narrower gaps; item 4 closed)
+
+1. **Switch fence, restart and consume-once.** `handleRemote` now also persists the announcement (`SyncEngine.persistAnnouncedSwitch`, the
+   same durable `pendingSwitch` marker sync-off uses) before it can park or return, and `SyncEngine.start` applies a marked switch (forced
+   switch: hold, dropped bases, new epoch, untrusted cache) before anything can push. So a process that ends with the delivery still
+   blocked restarts pull-only against a replaced cache with an UNCHANGED fingerprint. Each announcement is consumed exactly once: the
+   handler no longer re-queues a switch an earlier queued pass already consumed (`PendingSwitch` carries an id; a newer announcement is
+   never cleared by an older pass). Pins: package `aPersistedAnnouncement...` (with a no-marker control), hosted blocked-restart and
+   consume-once (`contactEpoch == epoch + 1`).
+2. **Outbound fence through the handoff, queued deletions, relaunch.** `pendingSwitch` is cleared only AFTER the engine installed the hold
+   (the fence stays active through the edit's persistence), so `mayUpload` sees a fence at every point; a hosted pin samples it from the
+   snapshot hooks of both engine calls with a queued tombstone, including the window before the hold exists, and a second pin walks a
+   queued deletion through a parked switch and the hold. The owed-upload rule: `ensureUploaded` also re-publishes a source whose persisted
+   local intent is newer than its last confirmed/applied record (from the Keychain), so a validated edit blocked by quota survives a
+   relaunch (pin: relaunch between validation and quota recovery).
+3. **Wake ownership at the last point before writing.** `settleContact`'s `isCurrent` is also the final check in `push` (after the account
+   probe, before the first `kvs.set`). A wake that loses ownership in that window writes nothing: the pass is rolled back whole, the
+   contact gate is restored to its pre-settle value, and the epoch still needs a wake. Package pin flips ownership inside `beforePush`.
+   The coordinator now hands the engine the ownership check (`ours()`), not the "still needed" check, which the settle itself turns false.
+
+Mutation evidence (each new pin fails alone when its fix is reverted): no durable marker -> blocked-restart pin; marker not applied at
+start -> package restart pin; announcement re-queued -> consume-once pin; fence cleared before the hold -> handoff-window pin; `owed`
+rule removed -> relaunch-recovery pin; ownership guard removed -> package ownership pin.
+
+Gate counts after round 3: CloudSyncTests 416 tests / 32 suites (full package 1309); hosted 729 / 93 (baseline 696 + 33 new);
+`test.sh` exit 148 only from the explicit post-success mirror diagnostic; release-check 17 PASS; rules-check 22 PASS + 1 INFO; TV unit
+leg 77 executed, 0 failed, 0 skipped; probe-removal grep empty; `SpotterKVSSeedOnce` 0 / 0 in the Release iOS / tvOS apps.

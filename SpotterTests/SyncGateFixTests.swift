@@ -247,6 +247,7 @@ struct SyncGateFixTests {
         let (phone, cloud) = try await singleJoined()
         phone.toggleFavorite("7")  // dirty: a queued flush would push it into the replaced account
         let writes = phone.kvs.totalWrites
+        let epoch = phone.coordinator.engine.contactEpoch
         let release = await holdGate(phone)
         let queuedFlush = Task { @MainActor in await phone.flush() }  // write-capable, parks before the switch is known
         #expect(await eventually { phone.coordinator.gate.waitingCount == 1 })
@@ -260,6 +261,55 @@ struct SyncGateFixTests {
         #expect(phone.coordinator.engine.isPushHeld)
         #expect(phone.coordinator.pendingSwitch == nil)
         #expect(phone.favorites.contains("7"))
+        // The announcement was consumed ONCE: the queued flush ran the switch, the handler did not queue it again.
+        #expect(phone.coordinator.engine.contactEpoch == epoch + 1)
+    }
+
+    @Test func aSwitchStillBlockedWhenTheProcessEndsIsEnforcedAfterTheRelaunch() async throws {
+        let (phone, cloud) = try await singleJoined()
+        phone.toggleFavorite("7")
+        phone.coordinator.failDeliveryForTesting = true
+        phone.coordinator.pendingApply = SyncCoordinator.PendingApply(
+            sources: phone.sources.sources, effects: SyncCoordinator.applyEffects(SourceSyncEffects()), delivered: false)
+        cloud.switchAccount()  // same fingerprint: the probe cannot tell
+        // Account B already holds content (another device's), and the replaced cache has it.
+        let other = SyncTestDevice(cloud: cloud, secretsCloud: InMemorySecretsCloud())
+        await other.launch()
+        other.toggleFavorite("5")
+        await other.flush()
+        await phone.coordinator.handleRemote(accountChange)  // returns with the switch parked (delivery blocked)
+        #expect(phone.coordinator.pendingSwitch != nil)
+        // The fence is DURABLE before the handler returned.
+        #expect(await phone.coordinator.stateStore.load().state.bases["engine.pendingSwitch"] != nil)
+        phone.coordinator.stop()
+        await phone.preferences.waitForSaves()
+        cloud.deliverPending()  // B's content reaches the cache; the process ends before it is ever processed
+        _ = phone.kvs.base.takeDeliveredChanges()
+        let relaunched = SyncTestDevice(
+            cloud: cloud, secretsCloud: InMemorySecretsCloud(), root: phone.root, secrets: phone.secrets, flag: phone.flag,
+            synthesizesInitialSync: false, prefilledSilently: true)
+        await relaunched.launch()
+        await relaunched.active()
+        #expect(relaunched.coordinator.engine.isPushHeld)  // pull-only despite the trusted-looking cache
+        #expect(relaunched.kvs.totalWrites == 0)  // nothing of account A reaches account B
+        #expect(relaunched.favorites.contains("7"))
+    }
+
+    @Test func everyOutboundFenceStaysActiveThroughTheEditPersistenceAndTheHoldInstallation() async throws {
+        let (phone, cloud) = try await singleJoined()
+        phone.toggleFavorite("7")  // dirty: the edit is recorded durably before the pass
+        let tombstone = SecretRecord.tombstone(sourceID: .new(), stamp: SyncStamp(millis: 1, counter: 0, device: .new()))
+        var samples: [(allowed: Bool, held: Bool, parked: Bool)] = []
+        phone.coordinator.afterSnapshotForTesting = {
+            samples.append((phone.coordinator.mayUpload(tombstone), phone.coordinator.engine.isPushHeld, phone.coordinator.pendingSwitch != nil))
+        }
+        cloud.switchAccount()
+        await phone.coordinator.handleRemote(accountChange)
+        phone.coordinator.afterSnapshotForTesting = nil
+        #expect(samples.count >= 2)  // the edit's recording and the forced switch pass both read a snapshot
+        #expect(samples.allSatisfy { !$0.allowed })  // a queued deletion is fenced at every point of the handoff
+        #expect(samples.contains { !$0.held && $0.parked })  // including the window before the hold exists
+        #expect(phone.coordinator.pendingSwitch == nil && phone.coordinator.engine.isPushHeld)
     }
 
     @Test func aBlockedDeliveryKeepsTheSwitchAheadOfEveryWriteCapableCall() async throws {
@@ -716,6 +766,72 @@ struct SyncGateFixTests {
         await phone.coordinator.flushSecrets()
         #expect(await eventually { phone.transport.saveCount > saves })
         #expect(await phone.coordinator.service.pendingUploads == 0)
+    }
+
+    @Test func aQueuedDeletionWaitsThroughAParkedSwitchAndTheHoldLikeALiveRecord() async throws {
+        let (phone, cloud) = try await singleJoined()
+        let id = try await phone.add(phone.xtream)
+        await phone.flush()
+        await phone.active()
+        #expect(await eventually { (try? await phone.transport.fetch(id)) != nil })  // the upload proof exists
+        phone.transport.setCondition(.offline)
+        await phone.sources.delete(id)  // the tombstone is queued, not sent
+        await phone.coordinator.waitForRefreshes()
+        phone.transport.setCondition(.available)
+        #expect(await phone.coordinator.service.pendingUploads == 1)
+        let saves = phone.transport.saveCount
+        phone.coordinator.failDeliveryForTesting = true
+        phone.coordinator.pendingApply = SyncCoordinator.PendingApply(
+            sources: phone.sources.sources, effects: SyncCoordinator.applyEffects(SourceSyncEffects()), delivered: false)
+        cloud.switchAccount()
+        await phone.coordinator.handleRemote(accountChange)
+        #expect(phone.coordinator.pendingSwitch != nil)
+        await phone.coordinator.flushSecrets()
+        #expect(phone.transport.saveCount == saves)
+        phone.coordinator.failDeliveryForTesting = false
+        phone.coordinator.pendingApply = nil
+        await phone.flush()
+        #expect(phone.coordinator.engine.isPushHeld)
+        await phone.coordinator.flushSecrets()
+        #expect(phone.transport.saveCount == saves)  // still queued: the hold is on
+        phone.toggleFavorite("2")
+        await phone.flush()
+        await phone.coordinator.flushSecrets()
+        #expect(await eventually { phone.transport.saveCount > saves })
+        #expect(await phone.coordinator.service.pendingUploads == 0)
+    }
+
+    @Test func aValidatedEditBlockedByQuotaIsRecoveredFromDurableIntentAfterARelaunch() async throws {
+        let (phone, cloud) = try await singleJoined()
+        let id = try await phone.add(phone.xtream)
+        await phone.flush()
+        await phone.active()
+        #expect(await eventually { (try? await phone.transport.fetch(id)) != nil })  // a prior watermark exists
+        cloud.quotaExceeded = true
+        var draft = try #require(await phone.sources.draft(for: id))
+        draft.xtreamServer = "other.example.com:8080"
+        try await phone.sources.update(id, with: draft)
+        await phone.flush()
+        await phone.coordinator.waitForRefreshes()
+        #expect(await phone.coordinator.service.pendingUploads == 1)  // validated, queued, unpublished
+        phone.coordinator.stop()
+        await phone.preferences.waitForSaves()
+        // The process ends between validation and quota recovery: the in-memory queue is gone.
+        let relaunched = SyncTestDevice(
+            cloud: cloud, secretsCloud: phone.secretsCloud, root: phone.root, secrets: phone.secrets, flag: phone.flag,
+            synthesizesInitialSync: false, prefilledSilently: true)
+        await relaunched.launch()
+        #expect(await relaunched.coordinator.service.pendingUploads == 0)
+        let saves = relaunched.transport.saveCount
+        await relaunched.active()
+        #expect(relaunched.transport.saveCount == saves)  // quota still blocks the binding: nothing is sent
+        cloud.quotaExceeded = false
+        await relaunched.active()
+        await relaunched.coordinator.waitForRefreshes()
+        #expect(await eventually { relaunched.transport.saveCount > saves })
+        let record = try #require(try await relaunched.transport.fetch(id))
+        #expect(record.configStamps == ConfigStamps(try #require(sourcesDoc(relaunched)?.records[id])))  // the NEW binding
+        #expect(await relaunched.coordinator.service.pendingUploads == 0)
     }
 
     @Test func aValidatedEditIsRetainedWhenQuotaBlocksItsBindingAndSentOnceTheMetadataPublishes() async throws {

@@ -125,6 +125,9 @@ public final class SyncEngine {
     private var contact = SyncContactGate()
     /// Set by `accountChangeAnnounced()`; cleared by the switch itself (and `start`). While set, every push is fenced.
     private var switchAnnounced = false
+    /// Set only while `settleContact` runs: whether the wake that asked still owns this pass, and the gate as it was.
+    private var ownership: (@MainActor () -> Bool)?
+    private var settleRollback: SyncContactGate?
     private var pendingFresh = false
     /// True while the last state save failed (cleared by the next successful save). Observable in tests only.
     private var durabilityFailed = false
@@ -182,8 +185,22 @@ public final class SyncEngine {
         let snapshot = local()
         lastLocal = Self.cleared(snapshot)
         await recordReported(snapshot)
-        let access = await checkAccount()
+        // A durable announcement (`persistAnnouncedSwitch`) that no pass consumed before the process ended means the
+        // account may have been replaced under an unchanged fingerprint: the replacement cache is NOT trusted, and the
+        // switch (hold, dropped bases, new epoch) is applied now, before anything can push.
+        let access = await checkAccount(force: state.bases[SyncEngineStateKeys.pendingSwitch] != nil)
         return await cycle(local: snapshot, fingerprint: access.fingerprint)
+    }
+
+    /// Persists the announcement of an account change (the same durable marker sync-off uses), so a process that ends
+    /// before the forced switch ran still starts pull-only against the replaced account. Idempotent; the switch itself
+    /// clears it.
+    public func persistAnnouncedSwitch() async {
+        await acquire()
+        defer { release() }
+        guard started else { return }
+        state.bases[SyncEngineStateKeys.pendingSwitch] = Data([1])
+        await persist()
     }
 
     /// Announces, synchronously and BEFORE the engine gate is free, that an `.accountChange` is on its way. Until the
@@ -285,13 +302,21 @@ public final class SyncEngine {
     /// is void and the gate stays closed. Never recorded without an available account.
     @discardableResult
     public func settleContact(
-        epoch: Int, local: SyncSnapshotProvider, isCurrent: @MainActor () -> Bool = { true }
+        epoch: Int, local: SyncSnapshotProvider, isCurrent: @escaping @MainActor () -> Bool = { true }
     ) async -> SyncEngineOutcome? {
         await acquire()
         defer { release() }
         // `isCurrent` lets the caller veto a settle whose wake was cancelled or superseded while it was parked or
         // suspended; it is asked again after the account check, right before anything is recorded as settled.
         guard started, epoch == contactEpoch, isCurrent() else { return nil }
+        // Ownership is also the LAST thing checked before any write (`push`), and a vetoed settle is rolled back whole.
+        let before = contact
+        settleRollback = before
+        ownership = isCurrent
+        defer {
+            ownership = nil
+            settleRollback = nil
+        }
         let snapshot = local()
         await recordReported(snapshot)
         if consent != .enabled { await noteSwitchWhileOff() }
@@ -831,6 +856,7 @@ public final class SyncEngine {
 
         var blocked = false
         var fenced = false
+        var vetoed = false
         if !pending.isEmpty, !isPushHeld {
             // Split persistence, save 1 (pre-push): the advanced `lastStamp` with the PRE-PASS documents and bases
             // only. If it fails, nothing is pushed (an undurable stamp must not leave the device).
@@ -844,6 +870,7 @@ public final class SyncEngine {
                         state.bases[SyncKeys.sources] = sourcesBody
                     }
                 case .quota: quota = true
+                case .vetoed: vetoed = true
                 case .fenced:
                     // The account moved under us: finish the switch (pull-only, bases dropped) instead of
                     // pretending the pass succeeded.
@@ -853,7 +880,7 @@ public final class SyncEngine {
             }
         }
 
-        if (quota || blocked) && !fenced, let committed = passCommitted {
+        if (quota || blocked || vetoed) && !fenced, let committed = passCommitted {
             // A failed push: the pass's working state is never adopted, in memory or on disk (save 2 only follows
             // a successful push). The committed state stays what it was before the pass, plus the advanced
             // `lastStamp` (already durable through save 1, or never pushed). The outcome carries NO store payload
@@ -864,7 +891,8 @@ public final class SyncEngine {
             state = committed
             state.lastStamp = issued
             state.problem = newerSchema ? .newerSchema : (quota ? .quotaExceeded : committed.problem)
-            availability = blocked ? .unavailable : .problem(state.problem ?? .quotaExceeded)
+            availability = blocked ? .unavailable : (vetoed ? .syncing : .problem(state.problem ?? .quotaExceeded))
+            if vetoed, let rollback = settleRollback { contact = rollback }  // the settle never happened
             pendingFresh = fresh  // a start-relative report is still owed
             passFailed = true
             passCommitted = nil
@@ -910,7 +938,7 @@ public final class SyncEngine {
         return outcome
     }
 
-    private enum PushResult { case written, quota, fenced }
+    private enum PushResult { case written, quota, fenced, vetoed }
 
     /// Writes the planned keys unless a budget or the account fence says no. A rejected write leaves that key's
     /// bytes as they were; keys already written by this batch are put back (best effort), so the batch is never
@@ -924,6 +952,8 @@ public final class SyncEngine {
         // even when the fingerprint did not move (a same-fingerprint replacement, or empty tvOS fingerprints).
         guard !switchAnnounced, await account.current() == .available(fingerprint: fingerprint), !switchAnnounced
         else { return .fenced }
+        // The wake that asked for this settle must still own it at the very last point before the first write.
+        guard ownership?() ?? true else { return .vetoed }
         var written: [(key: String, prior: Data?)] = []
         for write in pending {
             let prior = kvs.data(forKey: write.key)

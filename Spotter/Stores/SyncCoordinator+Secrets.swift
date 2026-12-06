@@ -141,15 +141,19 @@ extension SyncCoordinator {
         await persistSecretState()
     }
 
-    /// Uploads the credentials of every local source this device has no CloudKit evidence for (a relaunch lost
-    /// the in-memory queue, or sync was off when they were saved). A source whose record this device applied or
-    /// confirmed is skipped, so a receiving device never writes the record back.
+    /// Uploads the credentials of every local source this device owes CloudKit: one it has no evidence for (a relaunch
+    /// lost the in-memory queue, or sync was off when they were saved), or one whose newest LOCAL intent (a validated
+    /// commit or a queued upload, persisted in `localIntentStamps`) is newer than the last confirmed or applied
+    /// record (a validated edit that never confirmed, e.g. blocked by quota across a relaunch). A source whose record
+    /// this device applied or confirmed, with no newer local intent, is skipped, so a receiving device never writes
+    /// the record back.
     private func ensureUploaded() async {
         guard consent.isEnabled else { return }
         let state = await service.state
         for source in sources.sources {
             let id = source.id
-            guard state.appliedStamps[id] == nil, !state.uploadedSources.contains(id),
+            let owed = state.localIntentStamps[id].map { intent in state.appliedStamps[id].map { intent > $0 } ?? true } ?? false
+            guard (state.appliedStamps[id] == nil && !state.uploadedSources.contains(id)) || owed,
                   let pair = state.configPairs[id], mayUploadSecrets(id, pair: pair),
                   !SecretPayload.staysLocal(source), await service.mayRequest(sourceID: id),
                   let secrets = try? await loadSecrets(id) else { continue }
@@ -258,8 +262,12 @@ extension SyncCoordinator {
         if change.reason == .accountChange {
             // Known BEFORE the serial gate: an already-queued write-capable pass finds the switch first, and the
             // engine's write fence refuses any push already in flight (same-fingerprint replacements included).
-            pendingSwitch = change
+            switchSequence += 1
+            pendingSwitch = PendingSwitch(change: change, id: switchSequence)
             engine.accountChangeAnnounced()
+            // Durable BEFORE anything can park or end: a process that dies with the delivery still blocked restarts
+            // pull-only against the replaced account (the engine applies the marked switch at `start`).
+            await engine.persistAnnouncedSwitch()
         }
         await gate.run { await self.remoteLocked(change) }
         // Credentials-missing sources are retried on every remote change.

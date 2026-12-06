@@ -113,7 +113,15 @@ final class SyncCoordinator: SourceCredentialGating {
     /// An `.accountChange` the engine has not seen yet. `handleRemote` sets it BEFORE waiting for the serial gate
     /// (and announces it to the engine), and a blocked delivery keeps it parked. It outranks every write-capable
     /// engine call: nothing may reach the engine's `localChanged` before the forced switch ran.
-    @ObservationIgnored var pendingSwitch: KeyValueSyncChange?
+    @ObservationIgnored var pendingSwitch: PendingSwitch?
+    @ObservationIgnored var switchSequence = 0
+
+    /// One announced `.accountChange`. Each announcement is consumed exactly once, by whichever operation reaches the
+    /// engine first; the id keeps a newer announcement from being cleared by an older pass.
+    struct PendingSwitch {
+        let change: KeyValueSyncChange
+        let id: Int
+    }
     /// Test seam: while set, `deliverPending` reports the synced list as not landed (a blocked delivery).
     @ObservationIgnored var failDeliveryForTesting = false
     @ObservationIgnored var listenTasks: [Task<Void, Never>] = []
@@ -440,9 +448,8 @@ final class SyncCoordinator: SourceCredentialGating {
     /// One key-value change: local edits first, then the change (deferred while a synced list is stuck).
     func remoteLocked(_ change: KeyValueSyncChange) async {
         if change.reason == .accountChange {
-            // `handleRemote` parked it in `pendingSwitch` before the gate; an earlier queued operation may already
-            // have run it (then there is nothing left to do).
-            if pendingSwitch == nil { pendingSwitch = change }
+            // `handleRemote` announced it before the gate; an earlier queued operation may already have consumed it
+            // (then there is nothing left to do: an announcement is never queued twice).
             await runPendingSwitchLocked()
             return
         }
@@ -465,15 +472,17 @@ final class SyncCoordinator: SourceCredentialGating {
     /// pass (`recordLocalEdit`: it survives a relaunch and never lifts the hold); only a NEW explicit edit releases
     /// the hold.
     func runPendingSwitchLocked() async {
-        guard let change = pendingSwitch else { return }
+        guard let announced = pendingSwitch else { return }
         await deliverPending()
-        guard isDeliveredOrNone else { return }
-        pendingSwitch = nil
+        guard isDeliveredOrNone else { return }  // still blocked: the durable marker (`handleRemote`) keeps the fence
         if dirty {
             dirty = false
             if await engine.recordLocalEdit(snapshotProvider) { pendingDeleted.subtract(lastProvidedDeleted) } else { dirty = true }
         }
-        await apply(await engine.remoteChanged(change, local: snapshotProvider), rebind: true)
+        await apply(await engine.remoteChanged(announced.change, local: snapshotProvider), rebind: true)
+        // Consumed only NOW, after the engine installed the hold: through the edit's persistence and the switch pass
+        // every outbound fence (`mayUpload`, the engine's write fence) stays active. A newer announcement survives.
+        if pendingSwitch?.id == announced.id { pendingSwitch = nil }
         armContactWake()
     }
 

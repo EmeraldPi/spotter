@@ -548,6 +548,55 @@ struct SyncEngineContactTests {
         #expect(Set(try #require(restarted.prefsDoc).preferences.favoriteTeams.map(\.key.teamID)) == ["1", "2", "3"])
     }
 
+    // A durable announcement makes a restart pull-only even though the fingerprint is unchanged and the replaced cache has content.
+    @Test func aPersistedAnnouncementMakesARestartPullOnlyAgainstAReplacedCache() async throws {
+        for announced in [true, false] {
+            let cloud = InMemoryCloud(), clock = ClockBox()
+            let a = SyncTestDevice(cloud: cloud, id: F.devA, clock: clock, local: F.snapshot(sources: [F.source("AccountA")]))
+            await a.start()
+            cloud.switchAccount()  // same fingerprint: the probe cannot tell
+            let other = SyncTestDevice(cloud: cloud, id: F.devC, clock: clock, local: F.snapshot(sources: [F.source("AccountB")]))
+            await other.start()
+            cloud.deliverPending()
+            _ = a.kvs.inner.takeDeliveredChanges()  // the notification never reaches the process before it ends
+            if announced { await a.engine.persistAnnouncedSwitch() }
+            let writes = a.kvs.writes
+            let restarted = a.restarted()
+            await restarted.start(awaitInitialSync: false)
+            await restarted.engine.refresh(local: { restarted.local })
+            if announced {
+                #expect(restarted.engine.isPushHeld, "announced")
+                #expect(restarted.kvs.writes == writes, "announced")  // pull-only: nothing of A reaches B
+                #expect(await restarted.store.load().state.bases["engine.pendingSwitch"] == nil)  // consumed once
+            } else {
+                #expect(restarted.kvs.writes > writes, "control: without the marker the restart trusts the cache")
+            }
+        }
+    }
+
+    // Ownership is the LAST check before the first write: a wake that loses it in that window records nothing.
+    @Test func aSettleThatLosesOwnershipRightBeforeTheFirstWriteWritesAndRecordsNothing() async throws {
+        let cloud = InMemoryCloud(), clock = ClockBox()
+        let a = SyncTestDevice(cloud: cloud, id: F.devA, clock: clock, local: F.snapshot(favorites: [F.team("nba", "1")]))
+        await a.start(awaitInitialSync: false)
+        var owned = true
+        a.engine.beforePushForTesting = { owned = false }  // cancelled while the pass is past every earlier guard
+        let outcome = await a.engine.settleContact(epoch: a.engine.contactEpoch, local: { a.local }, isCurrent: { owned })
+        #expect(a.kvs.writes == 0)
+        #expect(a.kvs.peek(SyncKeys.preferences) == nil)
+        #expect(!a.engine.hasSettledContact)
+        #expect(a.engine.isAwaitingCloudContact)
+        #expect(a.engine.documents.isEmpty)  // the seeded documents were rolled back with the pass
+        #expect(outcome?.isEmpty ?? true)
+        // A later, still-owned settle works normally.
+        a.engine.beforePushForTesting = nil
+        owned = true
+        a.apply(await a.engine.settleContact(epoch: a.engine.contactEpoch, local: { a.local }, isCurrent: { owned }))
+        #expect(a.kvs.writes > 0)
+        #expect(a.engine.hasSettledContact)
+        #expect(a.engine.cloudContact == .settled)
+    }
+
     // P15
     @Test func anUnavailableAccountMakesNoKeyValueCallAtAll() async {
         let cloud = InMemoryCloud(), clock = ClockBox()

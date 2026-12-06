@@ -60,7 +60,7 @@ extension SyncCoordinator {
         guard current() else { return false }
         await publishLocalLocked(rebind: true)
         guard isDeliveredOrNone, current() else { return false }
-        let outcome = await engine.settleContact(epoch: epoch, local: snapshotProvider, isCurrent: { current() })
+        let outcome = await engine.settleContact(epoch: epoch, local: snapshotProvider, isCurrent: { ours() })
         // An outcome the engine produced is ALWAYS applied (it assumes it was), cancelled wake or not.
         if await apply(outcome, rebind: true) { await publishLocalLocked(rebind: true) }
         return outcome != nil && ours() && engine.hasSettledContact
