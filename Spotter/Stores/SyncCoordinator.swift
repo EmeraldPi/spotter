@@ -479,7 +479,8 @@ final class SyncCoordinator: SourceCredentialGating {
             dirty = false
             if await engine.recordLocalEdit(snapshotProvider) { pendingDeleted.subtract(lastProvidedDeleted) } else { dirty = true }
         }
-        await apply(await engine.remoteChanged(announced.change, local: snapshotProvider), rebind: true)
+        await apply(
+            await engine.remoteChanged(announced.change, local: snapshotProvider, announcement: announced.id), rebind: true)
         // Consumed only NOW, after the engine installed the hold: through the edit's persistence and the switch pass
         // every outbound fence (`mayUpload`, the engine's write fence) stays active. A newer announcement survives.
         if pendingSwitch?.id == announced.id { pendingSwitch = nil }

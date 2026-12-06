@@ -125,6 +125,11 @@ public final class SyncEngine {
     private var contact = SyncContactGate()
     /// Set by `accountChangeAnnounced()`; cleared by the switch itself (and `start`). While set, every push is fenced.
     private var switchAnnounced = false
+    /// Announcement identities. Every announced account change carries the caller's increasing id; a switch (from a
+    /// forced `.accountChange`, a fenced in-flight push, or a probe-detected fingerprint change) consumes every
+    /// announcement known at that moment, and a later request to apply an already-consumed announcement is a no-op.
+    private var announcedID = 0
+    private var consumedID = 0
     /// Set only while `settleContact` runs: whether the wake that asked still owns this pass, and the gate as it was.
     private var ownership: (@MainActor () -> Bool)?
     private var settleRollback: SyncContactGate?
@@ -181,6 +186,8 @@ public final class SyncEngine {
         contactEpoch += 1
         contact.reset(cacheTrusted: true)
         switchAnnounced = false
+        announcedID = 0
+        consumedID = 0
         pendingFresh = true
         let snapshot = local()
         lastLocal = Self.cleared(snapshot)
@@ -195,18 +202,23 @@ public final class SyncEngine {
     /// Persists the announcement of an account change (the same durable marker sync-off uses), so a process that ends
     /// before the forced switch ran still starts pull-only against the replaced account. Idempotent; the switch itself
     /// clears it.
-    public func persistAnnouncedSwitch() async {
+    public func persistAnnouncedSwitch(id: Int) async {
         await acquire()
         defer { release() }
-        guard started else { return }
-        state.bases[SyncEngineStateKeys.pendingSwitch] = Data([1])
+        // An announcement a switch already consumed (an in-flight pass was fenced first) must not resurrect the marker.
+        guard started, id > consumedID else { return }
+        state.bases[SyncEngineStateKeys.pendingSwitch] = Data(String(id).utf8)
         await persist()
     }
 
     /// Announces, synchronously and BEFORE the engine gate is free, that an `.accountChange` is on its way. Until the
     /// forced switch runs, no push may leave: the write fence refuses, so a pass already queued or in flight cannot
     /// write the old account's documents into a replaced account that has the same fingerprint.
-    public func accountChangeAnnounced() { switchAnnounced = true }
+    public func accountChangeAnnounced(id: Int) {
+        guard id > consumedID else { return }
+        announcedID = max(announcedID, id)
+        switchAnnounced = true
+    }
 
     /// Records an unreported local edit durably (documents, baseline, disk) WITHOUT a pass: no cloud call, no push,
     /// and the post-switch hold is NOT lifted. The coordinator uses it for an edit made before an account switch,
@@ -250,7 +262,9 @@ public final class SyncEngine {
     /// Reacts to a key-value notification: merges what arrived, reports what changed locally, and writes back
     /// only when the merge differs from the remote bytes.
     @discardableResult
-    public func remoteChanged(_ change: KeyValueSyncChange, local: SyncSnapshotProvider) async -> SyncEngineOutcome? {
+    public func remoteChanged(
+        _ change: KeyValueSyncChange, local: SyncSnapshotProvider, announcement: Int? = nil
+    ) async -> SyncEngineOutcome? {
         await acquire()
         defer { release() }
         guard started else { return SyncEngineOutcome() }
@@ -277,7 +291,10 @@ public final class SyncEngine {
         await recordReported(snapshot)
         // Account FIRST: a switch starts a new contact epoch, and only then does this event count as contact,
         // under the (possibly new) account.
-        let access = await checkAccount(force: change.reason == .accountChange)
+        // An announced change is applied once: if a switch (say a fenced in-flight push) already consumed this
+        // announcement, the forced switch is NOT repeated (one epoch bump, no second hold or base drop).
+        let alreadyConsumed = announcement.map { $0 <= consumedID } ?? false
+        let access = await checkAccount(force: change.reason == .accountChange && !alreadyConsumed)
         switch change.reason {
         case .initialSync:
             initialSyncSeen = true
@@ -504,6 +521,7 @@ public final class SyncEngine {
         initialSyncSeen = false  // the new account's cloud copy has not been read yet
         contactEpoch += 1
         switchAnnounced = false
+        consumedID = max(consumedID, announcedID)  // every announcement known now is consumed by this switch
         contact.reset(cacheTrusted: false)  // the cache could predate the system's replacement of the values
         switchUnsaved = true
         state.bases = [:]

@@ -492,7 +492,7 @@ struct SyncEngineContactTests {
         await a.start()
         let writes = a.kvs.writes
         // In flight: announced while the pass is about to write.
-        a.engine.beforePushForTesting = { a.engine.accountChangeAnnounced() }
+        a.engine.beforePushForTesting = { a.engine.accountChangeAnnounced(id: 1) }
         clock.advance(5)
         let outcome = await a.engine.localChanged({
             var snapshot = a.local
@@ -504,7 +504,7 @@ struct SyncEngineContactTests {
         #expect(a.engine.isPushHeld)
         a.engine.beforePushForTesting = nil
         // Queued: announced before the pass starts.
-        a.engine.accountChangeAnnounced()
+        a.engine.accountChangeAnnounced(id: 2)
         clock.advance(5)
         await a.edit { $0.preferences.favoriteTeams.append(F.team("nba", "2")) }
         #expect(a.kvs.writes == writes)
@@ -548,6 +548,66 @@ struct SyncEngineContactTests {
         #expect(Set(try #require(restarted.prefsDoc).preferences.favoriteTeams.map(\.key.teamID)) == ["1", "2", "3"])
     }
 
+    // An announcement is consumed ONCE, even when a pass was already in flight: the fenced push applies the switch, and
+    // the later request to apply the same announcement is a no-op (one epoch bump).
+    @Test func anInFlightPassConsumesTheAnnouncementAndTheLaterForcedSwitchIsNotRepeated() async throws {
+        for pass in ["identity", "control: no identity"] {
+            let cloud = InMemoryCloud(), clock = ClockBox()
+            let a = SyncTestDevice(cloud: cloud, id: F.devA, clock: clock, local: F.snapshot(sources: [F.source("S")]))
+            await a.start()
+            let epoch = a.engine.contactEpoch
+            a.engine.beforePushForTesting = { a.engine.accountChangeAnnounced(id: 1) }
+            clock.advance(5)
+            _ = await a.engine.localChanged({
+                var snapshot = a.local
+                snapshot.preferences.favoriteTeams.append(F.team("nba", "1"))
+                return snapshot
+            })
+            a.engine.beforePushForTesting = nil
+            #expect(a.engine.contactEpoch == epoch + 1, Comment(rawValue: pass))  // the fenced in-flight push applied the switch
+            let writes = a.kvs.writes
+            let identity: Int? = pass == "identity" ? 1 : nil
+            await a.engine.remoteChanged(
+                KeyValueSyncChange(reason: .accountChange, keys: []), local: { a.local }, announcement: identity)
+            if identity != nil {
+                #expect(a.engine.contactEpoch == epoch + 1, Comment(rawValue: pass))  // exactly ONE bump for ONE announcement
+            } else {
+                #expect(a.engine.contactEpoch == epoch + 2, Comment(rawValue: pass))  // the control shows what the identity prevents
+            }
+            #expect(a.engine.isPushHeld)
+            #expect(a.engine.cloudContact == .signal)  // the event is still contact for the new epoch
+            #expect(a.kvs.writes == writes)
+        }
+    }
+
+    // Identity is carried through consumption: a switch consumes every announcement known at that moment, so a stale
+    // persisted marker is never resurrected and a repeat of a consumed announcement does nothing.
+    @Test func aSwitchConsumesEveryKnownAnnouncementAndNeverResurrectsAConsumedMarker() async throws {
+        let cloud = InMemoryCloud(), clock = ClockBox()
+        let a = SyncTestDevice(cloud: cloud, id: F.devA, clock: clock, local: F.snapshot(sources: [F.source("S")]))
+        await a.start()
+        let epoch = a.engine.contactEpoch
+        a.engine.accountChangeAnnounced(id: 1)
+        await a.engine.persistAnnouncedSwitch(id: 1)
+        a.engine.accountChangeAnnounced(id: 2)
+        await a.engine.persistAnnouncedSwitch(id: 2)
+        #expect(await a.store.load().state.bases["engine.pendingSwitch"] != nil)
+        let change = KeyValueSyncChange(reason: .accountChange, keys: [])
+        await a.engine.remoteChanged(change, local: { a.local }, announcement: 1)  // the older announcement's pass
+        #expect(a.engine.contactEpoch == epoch + 1)
+        #expect(await a.store.load().state.bases["engine.pendingSwitch"] == nil)  // one switch consumed both markers
+        await a.engine.remoteChanged(change, local: { a.local }, announcement: 2)  // the newer one: already consumed
+        #expect(a.engine.contactEpoch == epoch + 1)
+        await a.engine.persistAnnouncedSwitch(id: 2)  // a late persist of a consumed announcement writes nothing
+        #expect(await a.store.load().state.bases["engine.pendingSwitch"] == nil)
+        // A genuinely NEWER announcement still applies and persists.
+        a.engine.accountChangeAnnounced(id: 3)
+        await a.engine.persistAnnouncedSwitch(id: 3)
+        #expect(await a.store.load().state.bases["engine.pendingSwitch"] != nil)
+        await a.engine.remoteChanged(change, local: { a.local }, announcement: 3)
+        #expect(a.engine.contactEpoch == epoch + 2)
+    }
+
     // A durable announcement makes a restart pull-only even though the fingerprint is unchanged and the replaced cache has content.
     @Test func aPersistedAnnouncementMakesARestartPullOnlyAgainstAReplacedCache() async throws {
         for announced in [true, false] {
@@ -559,7 +619,7 @@ struct SyncEngineContactTests {
             await other.start()
             cloud.deliverPending()
             _ = a.kvs.inner.takeDeliveredChanges()  // the notification never reaches the process before it ends
-            if announced { await a.engine.persistAnnouncedSwitch() }
+            if announced { await a.engine.persistAnnouncedSwitch(id: 1) }
             let writes = a.kvs.writes
             let restarted = a.restarted()
             await restarted.start(awaitInitialSync: false)

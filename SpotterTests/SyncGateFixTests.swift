@@ -265,6 +265,31 @@ struct SyncGateFixTests {
         #expect(phone.coordinator.engine.contactEpoch == epoch + 1)
     }
 
+    @Test func anAnnouncementArrivingDuringAnInFlightPassIsAppliedOnceByTheFencedPush() async throws {
+        let (phone, cloud) = try await singleJoined()
+        let epoch = phone.coordinator.engine.contactEpoch
+        phone.toggleFavorite("7")  // a write pass is about to run...
+        var announced = false
+        phone.coordinator.afterSnapshotForTesting = {  // ...and the announcement lands while it is in flight
+            guard !announced else { return }
+            announced = true
+            cloud.switchAccount()
+            phone.coordinator.announceSwitch(accountChange)
+        }
+        let writes = phone.kvs.totalWrites
+        await phone.flush()
+        phone.coordinator.afterSnapshotForTesting = nil
+        #expect(announced)
+        #expect(phone.kvs.totalWrites == writes)  // the in-flight push was fenced
+        #expect(phone.coordinator.engine.contactEpoch == epoch + 1)  // the fenced push applied the switch
+        #expect(phone.coordinator.engine.isPushHeld)
+        await phone.active()  // the coordinator's own entry runs: the engine already consumed this announcement
+        #expect(phone.coordinator.pendingSwitch == nil)
+        #expect(phone.coordinator.engine.contactEpoch == epoch + 1)  // exactly ONE bump for ONE announcement
+        #expect(phone.kvs.totalWrites == writes)
+        #expect(phone.favorites.contains("7"))
+    }
+
     @Test func aSwitchStillBlockedWhenTheProcessEndsIsEnforcedAfterTheRelaunch() async throws {
         let (phone, cloud) = try await singleJoined()
         phone.toggleFavorite("7")

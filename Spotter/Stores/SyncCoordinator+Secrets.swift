@@ -257,17 +257,25 @@ extension SyncCoordinator {
         })
     }
 
+    /// The synchronous half of an account-change announcement: the coordinator entry (`pendingSwitch`) and the engine's
+    /// write fence, both with the announcement's identity. Returns the id.
+    @discardableResult
+    func announceSwitch(_ change: KeyValueSyncChange) -> Int {
+        switchSequence += 1
+        pendingSwitch = PendingSwitch(change: change, id: switchSequence)
+        engine.accountChangeAnnounced(id: switchSequence)
+        return switchSequence
+    }
+
     func handleRemote(_ change: KeyValueSyncChange) async {
         guard !isInert, started else { return }
         if change.reason == .accountChange {
             // Known BEFORE the serial gate: an already-queued write-capable pass finds the switch first, and the
             // engine's write fence refuses any push already in flight (same-fingerprint replacements included).
-            switchSequence += 1
-            pendingSwitch = PendingSwitch(change: change, id: switchSequence)
-            engine.accountChangeAnnounced()
+            let id = announceSwitch(change)
             // Durable BEFORE anything can park or end: a process that dies with the delivery still blocked restarts
             // pull-only against the replaced account (the engine applies the marked switch at `start`).
-            await engine.persistAnnouncedSwitch()
+            await engine.persistAnnouncedSwitch(id: id)
         }
         await gate.run { await self.remoteLocked(change) }
         // Credentials-missing sources are retried on every remote change.
