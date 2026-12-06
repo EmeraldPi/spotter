@@ -527,3 +527,12 @@ mirror diagnostic); release-check 17 PASS; rules-check 22 PASS + 1 INFO; probe g
   SpotterTV.ipa delivery `9bd69124-de95-4611-8b58-de48c110aa28`. Both reported success with no errors.
 - At upload time ASC still listed max build 13: build 14 was processing (normal; appears when Apple finishes).
   Beta groups auto-receive (`hasAccessToAllBuilds=true`).
+
+## TestFlight upload of `3dd3532` as build 15 (manual, owner-ordered)
+
+- Same owner order as build 14. Base: `3dd3532` (gate fix + iOS `aps-environment` + release-check
+  expectation). `CURRENT_PROJECT_VERSION=15`. No merge and no push; `main` untouched.
+- Archive initially failed: the App ID lacked the Push Notifications service, so the provisioning profile
+  could not include `aps-environment`. Retried with `-allowProvisioningUpdates` + API key auth; Xcode enabled
+  the service on the App ID and regenerated the profile, then both archives and both exports succeeded.
+- Both IPAs uploaded with `altool --upload-app -t ios`, no errors.
