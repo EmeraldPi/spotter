@@ -91,3 +91,21 @@ Runners: always pass an explicit derived-data dir you delete afterwards.
    keys present, Status "Up to date".
 2. Copy review: every string in `SyncDiagnosticsPresentation` + the waiting footer is new and unreviewed.
 3. VoiceOver pass over the new screen (iOS) and focus walk (tvOS): rows read as title + detail, in order.
+
+## Probe outcome (same session): the channel is healthy, the gate is the bug
+
+- DEBUG-only `-SpotterKVSSeedOnce` (commit `7595215`, `KVSSeedOnceFlag` + `seedCloudOnceLocked`, shared with tvOS
+  via the `…0104` exception set; compiled out of Release entirely): writes seeded docs for keys with no known
+  content, bypassing the gate, then synchronizes. Installed as dev builds on the iPhone (which already had the v4
+  rows) and the Basement Apple TV; launched with the flag on the TV only.
+- Result: the iPhone — whose build cannot seed itself — now reads **3/3 keys present** with **still no signal
+  received**. TV → iCloud → phone disk, end to end, with zero notifications anywhere. The transport was never
+  broken.
+- Mechanism: the seed arrived while the phone app was away, so it is simply present at launch; the system posts
+  no event for that, and our gate demands a fresh `.initialSync` on every launch — an event the system fires (at
+  most) once per store lifetime, if ever against a virgin store. A self-sealing loop, fully consistent with
+  zero-events-everywhere across builds, devices, networks, reboots and the Drive resync.
+- No data at risk: both KVS copies hold the TV's empty seed; the phone's real library is intact locally and
+  merges back over it (union) once the gate is fixed. Next: replace the wait-for-handshake gate (first-launch
+  seed + contact-based readiness) and remove the probe flag. That is a sync-correctness design change, so it gets
+  its own plan, not a drive-by edit.
