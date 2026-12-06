@@ -499,3 +499,18 @@ rules-check 22 PASS + 1 INFO; probe grep empty; `SpotterKVSSeedOnce` 0 / 0; TV u
 Gates at 51cc3d9: package 1322 / CloudSyncTests 429 in 33; hosted 753 / 94 clean on two consecutive full runs (exit 148 only the post-success
 mirror diagnostic); release-check 17 PASS; rules-check 22 PASS + 1 INFO; probe grep empty; `SpotterKVSSeedOnce` 0 / 0; TV unit leg 77 / 0 / 0.
 Recorded, not chased: the single earlier `ScheduleStoreTests.gamesRevisionAdvances...` failure (proceed-noted by the reviewer); it did not recur.
+
+### Follow-up round: no verdict before startup has read consent
+
+`start()` marks the coordinator started before it waits for the sources store and takes the serial gate, so a background flush in that window
+reached `apply` through the not-yet-started engine, which answers with an empty generation-0 outcome (equal to the engine's initial generation).
+The initial `isEnabled == false` / `consentHeld == false` then granted a verdict that a later unreadable consent flag could not take back
+(`settleStart` leaves an earlier verdict in place), so once the gate was installed a stale refresh could send A's password to B. `consentRead`
+is set by `startLocked` the moment the flag has been read; every verdict grant and deny-mode release in `apply` requires it, so no verdict exists
+before startup has read consent and completed the first pass. Pin (parameterized): a pre-start background flush while the sources store is still
+loading, then startup with (a) an unreadable flag: zero provider calls, gate denied, readiness false, warning shown, zero uploads; (b) a readable
+flag on a bound library: the later real verdict opens normally (both sources refresh, gate allows). Mutation: removing the guard fails (a) on the
+sanity check, the gate answer, the call count and the warning (the early request is made). Code-path finding confirmed reproducible by the pin.
+
+Gates at 657cfd2: package 1322 / CloudSyncTests 429 in 33; hosted 754 / 94 clean on two consecutive full runs (exit 148 only the post-success
+mirror diagnostic); release-check 17 PASS; rules-check 22 PASS + 1 INFO; probe grep empty; `SpotterKVSSeedOnce` 0 / 0; TV unit leg 77 / 0 / 0.
