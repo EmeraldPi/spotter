@@ -608,6 +608,40 @@ struct SyncEngineContactTests {
         #expect(a.engine.contactEpoch == epoch + 2)
     }
 
+    // The sync-off branch honors announcement identity too: a consumed switch received while off must not be
+    // re-applied by re-enabling, and a genuinely new one must survive.
+    @Test func aSwitchReceivedWhileSyncIsOffFollowsTheSameConsumptionRule() async throws {
+        let cloud = InMemoryCloud(), clock = ClockBox()
+        let a = SyncTestDevice(cloud: cloud, id: F.devA, clock: clock, local: F.snapshot(sources: [F.source("S")]))
+        await a.start()
+        let epoch = a.engine.contactEpoch
+        let change = KeyValueSyncChange(reason: .accountChange, keys: [])
+        // Two announcements; the older one's pass consumes BOTH (the newer arrived while it was draining).
+        a.engine.accountChangeAnnounced(id: 1)
+        a.engine.accountChangeAnnounced(id: 2)
+        await a.engine.remoteChanged(change, local: { a.local }, announcement: 1)
+        #expect(a.engine.contactEpoch == epoch + 1)
+        // Sync is turned off before the newer announcement's own handler runs.
+        try await a.engine.setEnabled(false, local: { a.local })
+        await a.engine.remoteChanged(change, local: { a.local }, announcement: 2)  // already consumed: NOT remembered
+        #expect(await a.store.load().state.bases["engine.pendingSwitch"] == nil)
+        try await a.engine.setEnabled(true, local: { a.local })
+        #expect(a.engine.contactEpoch == epoch + 1)  // no second bump for the same fingerprint
+        // A genuinely NEW switch received while off is remembered, and re-enabling applies it exactly once.
+        try await a.engine.setEnabled(false, local: { a.local })
+        a.engine.accountChangeAnnounced(id: 3)
+        await a.engine.remoteChanged(change, local: { a.local }, announcement: 3)
+        #expect(await a.store.load().state.bases["engine.pendingSwitch"] != nil)
+        try await a.engine.setEnabled(true, local: { a.local })
+        #expect(a.engine.contactEpoch == epoch + 2)
+        #expect(a.engine.isPushHeld)
+        #expect(await a.store.load().state.bases["engine.pendingSwitch"] == nil)
+        // An announcement-less change while off is still remembered (the legacy rule).
+        try await a.engine.setEnabled(false, local: { a.local })
+        await a.engine.remoteChanged(change, local: { a.local })
+        #expect(await a.store.load().state.bases["engine.pendingSwitch"] != nil)
+    }
+
     // A durable announcement makes a restart pull-only even though the fingerprint is unchanged and the replaced cache has content.
     @Test func aPersistedAnnouncementMakesARestartPullOnlyAgainstAReplacedCache() async throws {
         for announced in [true, false] {

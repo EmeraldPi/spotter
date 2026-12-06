@@ -290,6 +290,46 @@ struct SyncGateFixTests {
         #expect(phone.favorites.contains("7"))
     }
 
+    @Test func aNewerSwitchAnnouncedWhileTheToggleOffDrainsAnOlderOneIsNotReappliedOnReEnable() async throws {
+        let (phone, cloud) = try await singleJoined()
+        let epoch = phone.coordinator.engine.contactEpoch
+        // An older switch is parked behind a blocked delivery.
+        phone.coordinator.failDeliveryForTesting = true
+        phone.coordinator.pendingApply = SyncCoordinator.PendingApply(
+            sources: phone.sources.sources, effects: SyncCoordinator.applyEffects(SourceSyncEffects()), delivered: false)
+        cloud.switchAccount()
+        await phone.coordinator.handleRemote(accountChange)
+        #expect(phone.coordinator.pendingSwitch != nil)
+        phone.coordinator.failDeliveryForTesting = false
+        phone.coordinator.pendingApply = nil
+        // Turning sync off drains the older one; a newer announcement lands while the engine reads its snapshot.
+        var announcedNewer = false
+        phone.coordinator.afterSnapshotForTesting = {
+            guard !announcedNewer else { return }
+            announcedNewer = true
+            phone.coordinator.announceSwitch(accountChange)
+        }
+        await phone.coordinator.setEnabled(false)
+        phone.coordinator.afterSnapshotForTesting = nil
+        #expect(announcedNewer)
+        #expect(!phone.coordinator.isEnabled)
+        #expect(phone.coordinator.engine.contactEpoch == epoch + 1)  // one switch consumed BOTH announcements
+        // The newer announcement's own handler now runs while sync is off: already consumed, nothing remembered.
+        await phone.coordinator.gate.run { await phone.coordinator.runPendingSwitchLocked() }
+        #expect(phone.coordinator.pendingSwitch == nil)
+        #expect(await phone.coordinator.stateStore.load().state.bases["engine.pendingSwitch"] == nil)
+        await phone.coordinator.setEnabled(true)
+        #expect(phone.coordinator.isEnabled)
+        #expect(phone.coordinator.engine.contactEpoch == epoch + 1)  // re-enabling does NOT bump again
+        // A genuinely new switch received while off survives and applies exactly once on re-enable.
+        await phone.coordinator.setEnabled(false)
+        await phone.coordinator.handleRemote(accountChange)
+        #expect(await phone.coordinator.stateStore.load().state.bases["engine.pendingSwitch"] != nil)
+        await phone.coordinator.setEnabled(true)
+        #expect(phone.coordinator.engine.contactEpoch == epoch + 2)
+        #expect(phone.coordinator.engine.isPushHeld)
+    }
+
     @Test func aSwitchStillBlockedWhenTheProcessEndsIsEnforcedAfterTheRelaunch() async throws {
         let (phone, cloud) = try await singleJoined()
         phone.toggleFavorite("7")

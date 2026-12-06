@@ -276,7 +276,11 @@ public final class SyncEngine {
                 contact.note(.initialSync)
                 contact.authorizeAll()
             }
-            if change.reason == .accountChange { state.bases[SyncEngineStateKeys.pendingSwitch] = Data([1]) }
+            // Remember that the account moved, unless this announcement was already consumed by a switch (re-enabling
+            // would otherwise force the same switch again). A genuinely new announcement received while off survives.
+            if change.reason == .accountChange, !(announcement.map { $0 <= consumedID } ?? false) {
+                state.bases[SyncEngineStateKeys.pendingSwitch] = Data([1])
+            }
             availability = consent == .disabled ? .disabled : .unavailable
             await persist()
             return SyncEngineOutcome()
