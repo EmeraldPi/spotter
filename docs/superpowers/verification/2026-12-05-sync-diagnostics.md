@@ -256,4 +256,13 @@ peer-edit case is a regression guard only (the pull applies a newer peer record 
 peer pin is the mutation-sensitive one. The in-flight-vs-crash staging window itself is only observable at package level (spy
 transport), because the hosted device cannot crash between staging and send.
 
-Gate counts after round 5: see the final line of this section.
+Gate counts after round 5: CloudSyncTests 423 tests / 33 suites (baseline 382 / 29; full package 1316, baseline 1275); hosted 733 tests /
+93 suites (baseline 696 / 92, +37 new; the pre-existing edit-safety flake did not fire in the `test.sh` run); `test.sh` exit 148 only from the
+explicit post-success mirror diagnostic; release-check 17 PASS; rules-check 22 PASS + 1 INFO; TV unit leg 77 executed, 0 failed, 0 skipped
+(4 consecutive clean runs after one flaky run); probe-removal grep empty; `SpotterKVSSeedOnce` 0 / 0 in the Release iOS / tvOS apps;
+`SyncCoordinator+ContactWake.swift` and `SyncOutboundFence.swift` are in the compiled `SpotterTV.SwiftFileList`.
+
+**Second pre-existing flake (not from this work):** the TV unit leg's purge/restore tests (`TVSyncPurgeRestoreTests`: the total purge,
+files-only purge and sync-off purge cases) fail intermittently, with or without this branch: on the ORIGINAL base `7566b6e` 4 of 11 full
+`-only-testing:SpotterTVTests` runs failed (an old device's background work rewrites `sources.json` after the simulated purge), and one of
+five runs failed on this branch's tip while the next four passed. Left alone, like the edit-safety flake.
