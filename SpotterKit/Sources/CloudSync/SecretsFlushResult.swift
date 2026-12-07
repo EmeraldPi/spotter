@@ -24,11 +24,14 @@ public struct SecretsFlushResult: Sendable, Equatable {
     public var cancelledTombstones: [SourceID]
     /// The transport was unavailable (offline, signed out, quota): the remaining records stay queued.
     public var unavailable: Bool
+    /// Records the outbound fence refused at send time (wrong account, binding not published yet, switch pending):
+    /// they stay queued, untouched, and are retried by the next flush.
+    public var held: [SourceID]
 
     public init(
         flushed: Int = 0, confirmed: [SourceID: SyncStamp] = [:], confirmedTombstones: Set<SourceID> = [], superseded: [SecretRecord] = [],
         blocked: [SourceID] = [], unconfirmed: [SourceID] = [], cancelledTombstones: [SourceID] = [],
-        unavailable: Bool = false
+        unavailable: Bool = false, held: [SourceID] = []
     ) {
         self.flushed = flushed
         self.confirmed = confirmed
@@ -38,5 +41,6 @@ public struct SecretsFlushResult: Sendable, Equatable {
         self.unconfirmed = unconfirmed
         self.cancelledTombstones = cancelledTombstones
         self.unavailable = unavailable
+        self.held = held
     }
 }

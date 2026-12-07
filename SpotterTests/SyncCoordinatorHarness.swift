@@ -77,6 +77,8 @@ final class SyncTestDevice {
     let matches: MatchStore
     let sources: SourcesStore
     let sleeper = ManualSleeper()
+    /// The contact wake's own sleeper: `fire()` plays the elapsed bounded wait (`requests` counts armed wakes).
+    let contactSleeper = ManualSleeper()
     let policy = PolicySpy()
     let coordinator: SyncCoordinator
 
@@ -84,7 +86,8 @@ final class SyncTestDevice {
         cloud: InMemoryCloud, secretsCloud: InMemorySecretsCloud, root: URL? = nil,
         secrets: InMemorySecretStore = InMemorySecretStore(), flag: InMemorySyncEnabledFlag = InMemorySyncEnabledFlag(),
         fileStore: (any SourcesFileStoring)? = nil, synthesizesInitialSync: Bool = true,
-        cloudInitialSync: Bool = false, loading: StubSourceLoading = StubSourceLoading()
+        cloudInitialSync: Bool = false, prefilledSilently: Bool = false, loading: StubSourceLoading = StubSourceLoading(),
+        sourcesNow: @escaping () -> Date = Date.init
     ) {
         let root = root ?? URL.temporaryDirectory.appending(path: "SpotterSync-\(UUID().uuidString)", directoryHint: .isDirectory)
         self.root = root
@@ -94,7 +97,8 @@ final class SyncTestDevice {
         self.flag = flag
         self.loading = loading
         probe = InMemoryAccountProbe(.available(fingerprint: Data([1, 2, 3])))
-        kvs = CountingKeyValueStore(cloud.device(startsWithInitialSync: cloudInitialSync))
+        kvs = CountingKeyValueStore(
+            prefilledSilently ? cloud.silentlyPrefilledDevice() : cloud.device(startsWithInitialSync: cloudInitialSync))
         transport = InMemorySecretsTransport(cloud: secretsCloud)
         let cacheRoot: @Sendable (SourceID) -> URL = { id in
             root.appending(path: id.rawValue.uuidString, directoryHint: .isDirectory)
@@ -106,10 +110,11 @@ final class SyncTestDevice {
         }
         preferences = PreferencesStore(store: JSONFileStore(fileURL: root.appending(path: "preferences.json")))
         matches = MatchStore(store: JSONFileStore(fileURL: root.appending(path: "overrides.json")))
-        sources = SourcesStore(library: library, loading: loading)
+        sources = SourcesStore(library: library, loading: loading, now: sourcesNow)
         let state = SyncLocalStateStore(fileURL: root.appending(path: "sync.json"), flag: flag)
         let engine = SyncEngine(store: kvs, account: probe, state: state)
         let sleeper = sleeper
+        let contactSleeper = contactSleeper
         let policy = policy
         let library = library
         coordinator = SyncCoordinator(
@@ -120,14 +125,38 @@ final class SyncTestDevice {
             applyPolicy: { await policy.record($0) },
             migrateKeychain: { KeychainMigrationReport() },
             synthesizesInitialSync: synthesizesInitialSync,
-            sleep: { try await sleeper.sleep($0) })
+            sleep: { try await sleeper.sleep($0) },
+            contactSleep: { try await contactSleeper.sleep($0) })
     }
 
     /// The app's startup order: all three stores load, then sync starts.
     func launch() async {
+        await loadStores()
+        await startSync()
+    }
+
+    /// The app's REAL ordering: the sources store starts concurrently with sync (a live coordinator is expected to install
+    /// the gate), without waiting for the first channel downloads. A startup refresh can therefore race the gate.
+    func launchLikeTheApp() async {
+        await preferences.load()
+        await matches.load()
+        sources.expectCredentialGate()
+        async let started: Void = sources.start()
+        await coordinator.start()
+        sources.stopExpectingCredentialGate()
+        await started
+        await coordinator.waitForRefreshes()
+    }
+
+    /// The first half of `launch()`: the stores load (a library prepared now is what the engine first sees).
+    func loadStores() async {
         await preferences.load()
         await matches.load()
         await sources.start()
+    }
+
+    /// The second half of `launch()`: sync starts.
+    func startSync() async {
         await coordinator.start()
         await coordinator.waitForRefreshes()
     }

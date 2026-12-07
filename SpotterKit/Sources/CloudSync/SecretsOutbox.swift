@@ -17,11 +17,15 @@ import SpotterModels
 /// metadata merge's decision, not the secrets'. An equal, older or absent remote record never cancels it.
 public actor SecretsOutbox {
     private let transport: any SecretsTransport
+    /// Consulted for EACH record immediately before it is sent. `false` keeps it queued, untouched: nothing leaves
+    /// for an account or a binding the caller cannot vouch for right now.
+    private let canSend: @Sendable (SecretRecord) async -> Bool
     private var pending: [SourceID: SecretRecord] = [:]
     private var winners: [SourceID: SecretRecord] = [:]
 
-    public init(transport: any SecretsTransport) {
+    public init(transport: any SecretsTransport, canSend: @escaping @Sendable (SecretRecord) async -> Bool = { _ in true }) {
         self.transport = transport
+        self.canSend = canSend
     }
 
     public var pendingCount: Int { pending.count }
@@ -55,6 +59,11 @@ public actor SecretsOutbox {
             if let winner = winners[record.sourceID], winner.stamp > record.stamp {
                 // Known loser: no network call. A tombstone losing to a cached LIVE winner is cancelled.
                 conflict(record, winner: winner, into: &result)
+                continue
+            }
+            // The fence is evaluated at send time (after any earlier record's await), never at enqueue time.
+            guard await canSend(record), pending[record.sourceID]?.stamp == record.stamp else {
+                result.held.append(record.sourceID)
                 continue
             }
             do {

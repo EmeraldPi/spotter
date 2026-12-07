@@ -8,6 +8,9 @@ struct SyncDiagnosticsSnapshot: Equatable {
     var availability: SyncAvailability
     var accountSignedIn: Bool
     var initialSyncSeen: Bool
+    /// Why the engine considers this device in contact with iCloud (`nil` = still waiting). A healthy device may
+    /// never see a handshake again, so waiting is derived from this, not from `initialSyncSeen`.
+    var cloudContact: SyncContactReason?
     var kvsSynchronizeAccepted: Bool?
     var pushHeld: Bool
     var lastSyncedAt: Date?

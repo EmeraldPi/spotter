@@ -35,7 +35,7 @@ struct SyncEngineFixRoundTests {
         let outcome = await a.start(awaitInitialSync: false)  // the cloud copy has not been delivered yet
         #expect(outcome.isEmpty)
         #expect(a.kvs.writes == 0)
-        #expect(a.engine.isAwaitingInitialSync)
+        #expect(a.engine.isAwaitingCloudContact)
         #expect(a.engine.availability != .upToDate(clock.date))
         // Even a local edit does not seed or push while the cloud is unknown.
         clock.advance(1)
@@ -180,7 +180,7 @@ struct SyncEngineFixRoundTests {
         a.engine.beforePushForTesting = nil
         await a.engine.refresh(local: { a.local })
         #expect(a.kvs.writes == writes)
-        #expect(a.engine.isAwaitingInitialSync)  // the new account has not been read yet
+        #expect(a.engine.isAwaitingCloudContact)  // the new account has not been read yet
         await a.deliver(KeyValueSyncChange(reason: .initialSync, keys: []))
         #expect(a.kvs.writes == writes)  // still pull-only
         clock.advance(10)

@@ -7,6 +7,8 @@ import Foundation
 final class SyncSerialGate {
     private var locked = false
     private var waiters: [CheckedContinuation<Void, Never>] = []
+    /// Test seam: how many operations are parked behind the holder.
+    var waitingCount: Int { waiters.count }
 
     func run<T>(_ body: () async -> T) async -> T {
         if locked {

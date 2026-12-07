@@ -19,12 +19,18 @@ enum SyncDiagnosticsPresentation {
     static let signedInText = "Signed in to iCloud"
     static let signedOutText = "Not signed in"
     static let handshakeSeenText = "Seen"
-    static let handshakeWaitingText = "Not seen yet — waiting for iCloud's first sync"
+    static let handshakeWaitingText = "Not seen"
+    static let handshakeNotNeededText = "Not needed"
+    static let contactWaitingText = "Waiting for iCloud"
+    static let contactInitialSyncText = "Handshake received"
+    static let contactSignalText = "Change received"
+    static let contactCachedText = "Found iCloud data on this device"
+    static let contactSettledText = "Wait elapsed without an iCloud signal"
     static let containerText = "Container iCloud.com.emeraldpi.spotter"
     static let environmentText =
         "TestFlight and App Store builds use the production CloudKit environment. Development builds use development."
     static let waitingFooter =
-        "Sync is waiting for iCloud's first key-value sync. If this persists, check that this device is signed in to iCloud with iCloud Drive on, has a working network path to Apple (no VPN or content filter blocking it), then relaunch Spotter. Your data stays on this device meanwhile."
+        "Sync has not heard from iCloud yet. If this persists, check that this device is signed in to iCloud with iCloud Drive on, has a working network path to Apple (no VPN or content filter blocking it), then relaunch Spotter. Your data stays on this device meanwhile."
 
     static func sections(for snapshot: SyncDiagnosticsSnapshot, locale: Locale, timeZone: TimeZone) -> [SyncDiagnosticsSection] {
         [
@@ -36,7 +42,8 @@ enum SyncDiagnosticsPresentation {
                     row("iCloud account", snapshot.accountSignedIn ? signedInText : signedOutText),
                     row(
                         "First iCloud handshake",
-                        snapshot.initialSyncSeen ? handshakeSeenText : handshakeWaitingText),
+                        handshakeText(snapshot)),
+                    row("Cloud contact", contactText(snapshot.cloudContact)),
                     row("Last synced", lastSyncedText(snapshot.lastSyncedAt, locale: locale, timeZone: timeZone)),
                 ],
                 footer: showsWaitingHelp(snapshot) ? waitingFooter : nil),
@@ -81,7 +88,26 @@ enum SyncDiagnosticsPresentation {
     }
 
     static func showsWaitingHelp(_ snapshot: SyncDiagnosticsSnapshot) -> Bool {
-        snapshot.isEnabled && !snapshot.initialSyncSeen && snapshot.accountSignedIn
+        snapshot.isEnabled && snapshot.accountSignedIn && snapshot.cloudContact == nil
+    }
+
+    static func contactText(_ reason: SyncContactReason?) -> String {
+        switch reason {
+        case .initialSync: contactInitialSyncText
+        case .signal: contactSignalText
+        case .cachedContent: contactCachedText
+        case .settled: contactSettledText
+        case nil: contactWaitingText
+        }
+    }
+
+    /// The handshake is the record of one specific signal. A device that found iCloud another way (cache,
+    /// change, settled wait) is healthy without ever seeing it, so the row says so instead of "Not seen".
+    /// With no contact at all it still reads "Not seen" alongside the waiting help below.
+    private static func handshakeText(_ snapshot: SyncDiagnosticsSnapshot) -> String {
+        if snapshot.initialSyncSeen { return handshakeSeenText }
+        if snapshot.cloudContact != nil { return handshakeNotNeededText }
+        return handshakeWaitingText
     }
 
     private static func row(_ title: String, _ detail: String) -> SyncDiagnosticsRow {

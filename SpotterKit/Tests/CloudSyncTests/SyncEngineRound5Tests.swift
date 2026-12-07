@@ -75,8 +75,8 @@ struct SyncEngineRound5Tests {
         await b.start()
         let a = SyncTestDevice(
             cloud: cloud, id: F.devA, clock: clock, local: F.snapshot(favorites: [F.team("nba", "1")], sources: [F.source("Mine")]))
-        cloud.deliverPending()
         await a.start(awaitInitialSync: false)
+        cloud.deliverPending()  // the cloud copy reaches the cache only after the start
         _ = a.kvs.inner.takeDeliveredChanges()
         let dir = a.file.deletingLastPathComponent()
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path) }
@@ -153,8 +153,8 @@ struct SyncEngineRound5Tests {
         let b = SyncTestDevice(cloud: cloud, id: F.devB, clock: clock, local: F.snapshot(sources: [s, other]))
         await b.start()
         let a = SyncTestDevice(cloud: cloud, id: F.devA, clock: clock, local: F.snapshot(sources: [mine]))
-        cloud.deliverPending()
         await a.start(awaitInitialSync: false)
+        cloud.deliverPending()  // the cloud copy reaches the cache only after the start
         _ = a.kvs.inner.takeDeliveredChanges()
         cloud.quotaExceeded = true
         clock.advance(5)

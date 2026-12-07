@@ -58,16 +58,25 @@ struct TVSyncPurgeRestoreTests {
         func launch() async {
             await preferences.load()
             await matches.load()
-            await sources.start()
+            // The apps' wiring: the sources store starts concurrently with sync, expecting the coordinator's credential gate.
+            sources.expectCredentialGate()
+            async let started: Void = sources.start()
             await coordinator.start()
+            sources.stopExpectingCredentialGate()
+            await started
             cloud.deliverPending()
             for _ in 0..<60 { await Task.yield() }
             await coordinator.waitForRefreshes()
         }
 
         /// A purge: the OS drops Caches files; the Keychain is a separate store.
-        func purgeFiles(includingSecretState: Bool) throws {
+        func purgeFiles(includingSecretState: Bool) async throws {
             coordinator.stop()
+            // Quiesce the old process before its files go: stopping only cancels, and a still-running pass, refresh or save
+            // would otherwise rewrite (or race the removal of) the very files this purge deletes.
+            await coordinator.waitForRefreshes()
+            for source in sources.sources { await sources.waitForRefresh(source.id) }
+            for _ in 0..<200 { await Task.yield() }
             for name in ["sources.json", "sync.json"] + (includingSecretState ? ["sync-secrets.json"] : []) {
                 try? FileManager.default.removeItem(at: root.appending(path: name))
             }
@@ -113,7 +122,7 @@ struct TVSyncPurgeRestoreTests {
         #expect(await eventually { (try? await tv.library.secrets(for: id))?.xtreamPassword == "pw-secret-1" })
 
         // The purge: files gone AND the Keychain empty (the worst case). A relaunch builds fresh stores.
-        try tv.purgeFiles(includingSecretState: true)
+        try await tv.purgeFiles(includingSecretState: true)
         let relaunched = tv.relaunched(keepingKeychain: false)
         await relaunched.launch()
         #expect(relaunched.sources.loadOrigin == .missing)
@@ -142,7 +151,7 @@ struct TVSyncPurgeRestoreTests {
         cloud.deliverPending()
         #expect(await eventually { (try? await tv.library.secrets(for: id))?.xtreamPassword == "pw-secret-1" })
 
-        try tv.purgeFiles(includingSecretState: false)
+        try await tv.purgeFiles(includingSecretState: false)
         let relaunched = tv.relaunched(keepingKeychain: true)
         await relaunched.launch()
         cloud.deliverPending()
@@ -159,7 +168,7 @@ struct TVSyncPurgeRestoreTests {
         await tv.coordinator.setEnabled(false)
         #expect(await tv.flag.value == false)
 
-        try tv.purgeFiles(includingSecretState: true)
+        try await tv.purgeFiles(includingSecretState: true)
         let relaunched = tv.relaunched(keepingKeychain: true)
         await relaunched.launch()
         // The consent flag lives in the Keychain, so the purge cannot turn sync back on.

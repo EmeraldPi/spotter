@@ -69,6 +69,22 @@ struct KeyValueFakeTests {
         #expect(Self.drain(a).isEmpty)
     }
 
+    @Test func aSilentlyPrefilledDeviceHoldsTheServerBytesEmitsNothingAndStillReceivesLaterChanges() {
+        let cloud = InMemoryCloud()
+        let a = cloud.device()
+        a.set(Data("1".utf8), forKey: SyncKeys.preferences)
+        a.set(Data("2".utf8), forKey: SyncKeys.overrides)
+        let silent = cloud.silentlyPrefilledDevice()
+        #expect(silent.data(forKey: SyncKeys.preferences) == Data("1".utf8))
+        #expect(silent.data(forKey: SyncKeys.overrides) == Data("2".utf8))
+        cloud.deliverPending()
+        #expect(Self.drain(silent).isEmpty)  // no initial sync is owed
+        a.set(Data("3".utf8), forKey: SyncKeys.preferences)
+        cloud.deliverPending()
+        #expect(silent.data(forKey: SyncKeys.preferences) == Data("3".utf8))
+        #expect(Self.drain(silent) == [KeyValueSyncChange(reason: .serverChange, keys: [SyncKeys.preferences])])
+    }
+
     @Test func lastWriterWinsPerKeyOnTheServer() {
         let cloud = InMemoryCloud()
         let a = cloud.device()

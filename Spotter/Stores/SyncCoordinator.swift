@@ -70,11 +70,16 @@ final class SyncCoordinator: SourceCredentialGating {
     @ObservationIgnored let synthesizesInitialSync: Bool
     @ObservationIgnored let debounce: Duration
     @ObservationIgnored let sleep: @Sendable (Duration) async throws -> Void
+    /// The bounded wait before the contact wake settles an epoch that nothing else opened, and its sleeper
+    /// (separate from the debounce `sleep`).
+    @ObservationIgnored let contactWait: Duration
+    @ObservationIgnored let contactSleep: @Sendable (Duration) async throws -> Void
     @ObservationIgnored let now: @Sendable () -> Date
     @ObservationIgnored let consent = SyncConsentBox()
     @ObservationIgnored let issuer: SyncStampIssuer
     @ObservationIgnored let secretFile: SyncSecretStateFile
     @ObservationIgnored let gate = SyncSerialGate()
+    @ObservationIgnored let outboundFence: SyncOutboundFence
 
     // MARK: Internals (shared with the extensions)
 
@@ -97,10 +102,54 @@ final class SyncCoordinator: SourceCredentialGating {
     /// outcome is about to be applied (an edit made here lands "mid-pass", after the engine read its snapshot);
     /// `beforeWriteForTesting` runs between computing what to write and writing it (the apply's own await window).
     @ObservationIgnored var beforeApplyForTesting: (@MainActor (SyncEngineOutcome) async -> Void)?
+    /// TEST-ONLY: runs right after the engine's first pass returned, before it is applied (an account change here makes the
+    /// outcome stale, the same abort an account change at the push fence causes).
+    @ObservationIgnored var afterEngineStartForTesting: (@MainActor () async -> Void)?
     @ObservationIgnored var beforeWriteForTesting: (@MainActor () async -> Void)?
     /// Remote changes that arrived while a synced list had not landed; replayed once it does.
     @ObservationIgnored var deferredChanges: [KeyValueSyncChange] = []
     @ObservationIgnored var debounceTask: Task<Void, Never>?
+    /// The one live contact wake of the current epoch, and the token that lets a finishing wake clear only itself.
+    @ObservationIgnored var contactWakeTask: Task<Void, Never>?
+    @ObservationIgnored var contactWakeToken = UUID()
+    @ObservationIgnored var contactWakeEpoch = -1
+    /// An `.accountChange` the engine has not seen yet. `handleRemote` sets it BEFORE waiting for the serial gate
+    /// (and announces it to the engine), and a blocked delivery keeps it parked. It outranks every write-capable
+    /// engine call: nothing may reach the engine's `localChanged` before the forced switch ran.
+    @ObservationIgnored var pendingSwitch: PendingSwitch?
+    @ObservationIgnored var switchSequence = 0
+    /// False until the coordinator's first reconciliation (the first `apply` of `startLocked`) has run: until then the
+    /// gate answers nothing, because the binding file may be stale or lost and the pairs not yet reconciled with the
+    /// synced document. Waiters resume when it becomes true.
+    @ObservationIgnored var verdictReady = false
+    /// True once `startLocked` has passed its first reconciliation attempt, successful or not; waiters never park after it.
+    @ObservationIgnored var startSettled = false
+    /// True while the consent flag exists but cannot be read (`SyncConsent.held`): UNKNOWN consent, which is never the same as an
+    /// explicit OFF. Only an explicit off lets the gate answer without a reconciliation.
+    @ObservationIgnored var consentHeld = false
+    /// True once startup has READ the consent flag (the first thing `startLocked` does). Before it, `isEnabled` and `consentHeld`
+    /// are only initial values, and an outcome from a pass that ran earlier (a background flush while the stores were still
+    /// loading reaches the not-yet-started engine, which answers with an empty generation-0 outcome) must not establish or
+    /// release anything: no verdict exists before startup has read consent and completed the first pass.
+    @ObservationIgnored var consentRead = false
+    @ObservationIgnored var verdictWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+    /// True until the pass that CREATES this install's first synced sources document has been reconciled. Only that
+    /// pass can bind a source whose credentials predate sync: its pair is born from the local snapshot, so the stored
+    /// credentials and the pair describe the same connection. Once a sources document exists (loaded from disk at start,
+    /// or created by a pass) a missing or lost pair carries no such evidence, whatever the local metadata says now:
+    /// the app may have exited after the store persisted a peer's new connection and before the binding file was saved.
+    @ObservationIgnored var firstJoinOpen = false
+
+    /// One announced `.accountChange`. Each announcement is consumed exactly once, by whichever operation reaches the
+    /// engine first; the id keeps a newer announcement from being cleared by an older pass.
+    struct PendingSwitch {
+        let change: KeyValueSyncChange
+        let id: Int
+    }
+    /// Test seam: while set, `deliverPending` reports the synced list as not landed (a blocked delivery).
+    @ObservationIgnored var failDeliveryForTesting = false
+    /// Test seam: awaited at the start of every write-ahead intent save (park it to hold the save "in flight").
+    @ObservationIgnored var stageIntentGateForTesting: (@MainActor () async -> Void)?
     @ObservationIgnored var listenTasks: [Task<Void, Never>] = []
     @ObservationIgnored var refreshTasks: [Task<Void, Never>] = []
     @ObservationIgnored var persistSequence = 0
@@ -140,6 +189,8 @@ final class SyncCoordinator: SourceCredentialGating {
         synthesizesInitialSync: Bool = false,
         debounce: Duration = .seconds(1),
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        contactWait: Duration = .seconds(10),
+        contactSleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         now: @escaping @Sendable () -> Date = { Date() },
         inert: Bool = false
     ) {
@@ -156,16 +207,22 @@ final class SyncCoordinator: SourceCredentialGating {
         self.synthesizesInitialSync = synthesizesInitialSync
         self.debounce = debounce
         self.sleep = sleep
+        self.contactWait = contactWait
+        self.contactSleep = contactSleep
         self.now = now
         self.isInert = inert
         let box = consent
         let issuer = SyncStampIssuer(now: now)
         self.issuer = issuer
         self.secretFile = SyncSecretStateFile(url: secretStateFile)
+        let outbound = SyncOutboundFence()
+        self.outboundFence = outbound
         self.service = SecretSyncService(
             local: secretStore, transport: transport,
             isSyncEnabled: { box.isEnabled }, nextStamp: { await issuer.next() },
-            state: SyncSecretStateFile.load(from: secretStateFile))
+            state: SyncSecretStateFile.load(from: secretStateFile),
+            canSend: { await outbound.allows($0) })
+        outbound.check = { [weak self] record in self?.mayUpload(record) ?? false }
     }
 
     // MARK: Lifecycle
@@ -186,7 +243,10 @@ final class SyncCoordinator: SourceCredentialGating {
     private func startLocked() async {
         // 1. Consent first, so the Keychain policy is right before anything else touches an item.
         let load = await stateStore.load()
+        firstJoinOpen = load.state.documents[SyncKeys.sources] == nil
         let enabled = load.consent == .enabled
+        consentHeld = load.consent == .held
+        consentRead = true
         await setConsent(enabled)
         if enabled, !load.state.keychainMigrated, let migrateKeychain {
             if let report = try? await migrateKeychain(), report.failed == 0 {
@@ -199,28 +259,28 @@ final class SyncCoordinator: SourceCredentialGating {
         // 2. Hooks before the engine starts, so an edit made while it starts is not lost (it flushes at the end).
         installHooks()
         let outcome = await engine.start(local: snapshotProvider)
+        await afterEngineStartForTesting?()
         let saved = await stateStore.load().state
         deviceID = saved.device
         await issuer.configure(device: saved.device, floor: await secretClockFloor(saved))
         sources.credentialGate = self
         await apply(outcome, rebind: true)
+        settleStart()  // an aborted first pass (apply(nil)) has NO verdict: the gate keeps denying, it never falls back to allow
         // 3. Listen, then ask the system to sync.
         startListening()
         _ = requestSynchronize()
-        if engine.isAwaitingInitialSync, synthesizesInitialSync {
+        if engine.isAwaitingCloudContact, synthesizesInitialSync {
             let keys = SyncKeys.all.filter { store.data(forKey: $0) != nil }
             await remoteLocked(KeyValueSyncChange(reason: .initialSync, keys: keys))
         } else {
             await refreshLocked()
         }
-        #if DEBUG
-        if KVSSeedOnceFlag.isSet { seedCloudOnceLocked() }
-        #endif
         if enabled { await subscribeForPush() }
+        armContactWake()  // once per epoch, after the first request (see `SyncCoordinator+ContactWake.swift`)
         // 4. Secrets.
         await secretsCycle()
         ready = true
-        if dirty { await publishLocal(rebind: true) }
+        if dirty { await publishLocalLocked(rebind: true) }  // the gate is already held here
     }
 
     func handleScenePhase(_ phase: ScenePhase) async {
@@ -254,6 +314,7 @@ final class SyncCoordinator: SourceCredentialGating {
             if !enabled { await self.setConsent(false) }
             do {
                 let outcome = try await self.engine.setEnabled(enabled, local: self.snapshotProvider)
+                self.consentHeld = false  // the flag was just written: consent is known again
                 if enabled {
                     await self.setConsent(true)
                     if !self.keychainMigrationDone, let migrate = self.migrateKeychain {
@@ -268,6 +329,7 @@ final class SyncCoordinator: SourceCredentialGating {
             }
         }
         if enabled {
+            armContactWake()
             await subscribeForPush()
             await secretsCycle()
         }
@@ -296,6 +358,7 @@ final class SyncCoordinator: SourceCredentialGating {
     /// Stops listening (tests and teardown).
     func stop() {
         debounceTask?.cancel()
+        cancelContactWake()
         listenTasks.forEach { $0.cancel() }
         listenTasks = []
     }
@@ -381,6 +444,13 @@ final class SyncCoordinator: SourceCredentialGating {
                 dirty = true
                 return
             }
+            if pendingSwitch != nil {
+                await runPendingSwitchLocked()
+                guard pendingSwitch == nil else {  // still blocked: nothing write-capable may run
+                    dirty = true
+                    return
+                }
+            }
             dirty = false
             let outcome = await engine.localChanged(snapshotProvider)
             if outcome != nil { pendingDeleted.subtract(lastProvidedDeleted) }
@@ -409,6 +479,12 @@ final class SyncCoordinator: SourceCredentialGating {
 
     /// One key-value change: local edits first, then the change (deferred while a synced list is stuck).
     func remoteLocked(_ change: KeyValueSyncChange) async {
+        if change.reason == .accountChange {
+            // `handleRemote` announced it before the gate; an earlier queued operation may already have consumed it
+            // (then there is nothing left to do: an announcement is never queued twice).
+            await runPendingSwitchLocked()
+            return
+        }
         await publishLocalLocked(rebind: true)
         guard isDeliveredOrNone else {
             deferredChanges.append(change)
@@ -417,6 +493,30 @@ final class SyncCoordinator: SourceCredentialGating {
         if await apply(await engine.remoteChanged(change, local: snapshotProvider), rebind: true) {
             await publishLocalLocked(rebind: true)
         }
+        armContactWake()
+    }
+
+    /// An account change must reach the engine BEFORE any write-capable call: with identical (or empty, tvOS)
+    /// fingerprints a plain `localChanged` would not see the switch and could write the old account's retained
+    /// documents into the new one before the push hold installs. So the change goes straight to `remoteChanged`
+    /// (which forces the switch and runs pull-only), and a blocked delivery keeps it parked in `pendingSwitch`,
+    /// where every later engine call drains it first. An edit still unreported is first recorded durably WITHOUT a
+    /// pass (`recordLocalEdit`: it survives a relaunch and never lifts the hold); only a NEW explicit edit releases
+    /// the hold.
+    func runPendingSwitchLocked() async {
+        guard let announced = pendingSwitch else { return }
+        await deliverPending()
+        guard isDeliveredOrNone else { return }  // still blocked: the durable marker (`handleRemote`) keeps the fence
+        if dirty {
+            dirty = false
+            if await engine.recordLocalEdit(snapshotProvider) { pendingDeleted.subtract(lastProvidedDeleted) } else { dirty = true }
+        }
+        await apply(
+            await engine.remoteChanged(announced.change, local: snapshotProvider, announcement: announced.id), rebind: true)
+        // Consumed only NOW, after the engine installed the hold: through the edit's persistence and the switch pass
+        // every outbound fence (`mayUpload`, the engine's write fence) stays active. A newer announcement survives.
+        if pendingSwitch?.id == announced.id { pendingSwitch = nil }
+        armContactWake()
     }
 
     func refreshLocked() async {
@@ -425,28 +525,8 @@ final class SyncCoordinator: SourceCredentialGating {
         if await apply(await engine.refresh(local: snapshotProvider), rebind: true) {
             await publishLocalLocked(rebind: true)
         }
+        armContactWake()
     }
-
-    #if DEBUG
-    /// DEBUG-only probe (`-SpotterKVSSeedOnce`): writes the current local snapshot to the cloud store for keys
-    /// with no known content, bypassing the initial-sync gate, then asks the system to sync. Idempotent per key.
-    /// Never merges and never touches the engine: the next engine pass reconciles the seed like any other remote
-    /// content. Compiled out of Release entirely.
-    func seedCloudOnceLocked() {
-        guard isEnabled, let deviceID else { return }
-        let snapshot = snapshotProvider()
-        let stamp = SyncStamp(millis: 0, counter: 0, device: deviceID)
-        seedCloud(key: SyncKeys.preferences, doc: try? SyncCoding.encode(PreferencesSyncDocument.seeded(from: snapshot.preferences, stamp: stamp)))
-        seedCloud(key: SyncKeys.sources, doc: try? SyncCoding.encode(SourcesSyncDocument.seeded(from: snapshot.sources, stamp: stamp)))
-        seedCloud(key: SyncKeys.overrides, doc: try? SyncCoding.encode(OverridesSyncDocument.seeded(from: snapshot.overrides, stamp: stamp)))
-        _ = requestSynchronize()
-    }
-
-    private func seedCloud(key: String, doc: Data?) {
-        guard let doc, store.data(forKey: key) == nil else { return }
-        store.set(doc, forKey: key)
-    }
-    #endif
 
     // MARK: Snapshots
 
@@ -508,7 +588,15 @@ final class SyncCoordinator: SourceCredentialGating {
         }
         needsRetry = false
         await beforeApplyForTesting?(outcome)
-        await reconcilePairs(rebind: rebind)
+        let reconciled = await reconcilePairs(rebind: rebind)
+        // A verdict exists only if the pairs were really reconciled (or sync is off: nothing synced can have changed a
+        // connection). An empty outcome (account unavailable, still waiting for cloud contact) is NOT one. The gate may answer NOW. Delivering the synced library below can start refreshes that ask
+        // the gate, and `apply` must not wait on them while they wait on the verdict (a deadlock).
+        // The deny-mode release (`settleStart`) happens HERE, before any delivery below: a delivered list can start refreshes that
+        // wait on the gate, and `apply` must not wait on them (a deadlock) while readiness is false.
+        if rebind, consentRead {
+            if reconciled || (!isEnabled && !consentHeld) { markVerdictReady() } else { settleStart() }
+        }
         var rebased = false
         var attempts = 0
         while true {
@@ -579,7 +667,7 @@ final class SyncCoordinator: SourceCredentialGating {
         }
         // Rebased on every delivery: an edit made since the engine computed the list is never written over.
         let list = SyncRebase.sources(base: pending.base, theirs: pending.sources, mine: sources.sources)
-        pending.delivered = await sources.applySynced(list, effects: pending.effects)
+        pending.delivered = failDeliveryForTesting ? false : await sources.applySynced(list, effects: pending.effects)
         pendingApply = pending
     }
 

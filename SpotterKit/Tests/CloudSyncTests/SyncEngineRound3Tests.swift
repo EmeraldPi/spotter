@@ -15,19 +15,19 @@ struct SyncEngineRound3Tests {
         let cloud = InMemoryCloud(), clock = ClockBox()
         let a = SyncTestDevice(cloud: cloud, id: F.devA, clock: clock, local: F.snapshot(favorites: [F.team("nba", "1")]))
         await a.start()
-        #expect(!a.engine.isAwaitingInitialSync)
+        #expect(!a.engine.isAwaitingCloudContact)
         a.probe.state = .available(fingerprint: Data(repeating: 6, count: 32))  // the account changed, no accountChange event
         let writes = a.kvs.writes
         let generation = a.engine.generation
         await a.deliver(KeyValueSyncChange(reason: .initialSync, keys: []))
-        #expect(!a.engine.isAwaitingInitialSync)  // this very event opened it, under the new account
+        #expect(!a.engine.isAwaitingCloudContact)  // this very event opened it, under the new account
         #expect(a.engine.isPushHeld)  // and the switch was applied: pull-only
         #expect(a.kvs.writes == writes)
         #expect(a.engine.generation > generation)
         // A repeat under the same fingerprint changes nothing.
         let settled = a.engine.generation
         await a.deliver(KeyValueSyncChange(reason: .initialSync, keys: []))
-        #expect(!a.engine.isAwaitingInitialSync)
+        #expect(!a.engine.isAwaitingCloudContact)
         #expect(a.engine.generation == settled)
         #expect(a.kvs.writes == writes)
     }
@@ -46,13 +46,13 @@ struct SyncEngineRound3Tests {
         let a = SyncTestDevice(
             cloud: cloud, id: F.devA, clock: clock,
             local: F.snapshot(sources: [s, keep], pins: [F.pin("espn", s.id, "x")]))
-        cloud.deliverPending()
         await a.start(awaitInitialSync: false)
         clock.advance(5)
         await a.edit {
             $0.sources.removeAll { $0.id == s.id }  // the pin stays behind in the snapshot, as a caller may leave it
             $0.deletedSources = [s.id]
         }
+        cloud.deliverPending()  // the cloud copy reaches the cache only after the pre-join deletion was made
         return (a, cloud, clock, s)
     }
 
@@ -88,25 +88,29 @@ struct SyncEngineRound3Tests {
         #expect(await a.store.load().state.bases[SyncEngineStateKeys.pendingDeletes] == nil)
     }
 
-    // MARK: (d) a switch is persisted even when the gate returns early
+    // MARK: (d) a switch is persisted, and stays pull-only
 
-    @Test func aSwitchThatEndsInAClosedGateSurvivesARestart() async throws {
+    @Test func aSwitchIsPersistedAndPullOnly() async throws {
         let cloud = InMemoryCloud(), clock = ClockBox()
         let a = SyncTestDevice(cloud: cloud, id: F.devA, clock: clock, local: F.snapshot(sources: [F.source("S")]))
         await a.start()
         #expect(await a.store.load().state.bases[SyncKeys.sources] != nil)  // a base exists before the switch
         let newFingerprint = Data(repeating: 8, count: 32)
         a.probe.state = .available(fingerprint: newFingerprint)
+        let writes = a.kvs.writes
         let outcome = await a.deliver(KeyValueSyncChange(reason: .accountChange, keys: []))
         #expect(outcome.isEmpty)
-        #expect(a.engine.isAwaitingInitialSync)  // the pass returned at the closed gate
+        #expect(!a.engine.isAwaitingCloudContact)  // the account change is contact
+        #expect(a.kvs.writes == writes)  // pull-only
         let disk = await a.store.load().state
         #expect(disk.accountFingerprint == newFingerprint)
-        #expect(disk.bases[SyncKeys.sources] == nil)  // the old account's base is gone
+        #expect(disk.conflicts.isEmpty)  // the old account's conflict rows are gone (base reuse is pinned by P14)
         #expect(disk.bases[SyncEngineStateKeys.pushHold] != nil)
+        // After a restart with no signal, the cached bytes of the untrusted window stay pull-only.
         let restarted = a.restarted()
         await restarted.start(awaitInitialSync: false)
         #expect(restarted.engine.isPushHeld)
         #expect(await restarted.store.load().state.accountFingerprint == newFingerprint)
+        #expect(restarted.kvs.writes == writes)
     }
 }

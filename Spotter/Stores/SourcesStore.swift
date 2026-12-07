@@ -60,7 +60,47 @@ final class SourcesStore {
     /// synced apply.
     @ObservationIgnored var onLocalChange: (@MainActor ([Source], Set<SourceID>) -> Void)?
     /// The config-to-credential gate (sync). `nil` = sync not wired: the store behaves as it did before sync.
-    @ObservationIgnored var credentialGate: (any SourceCredentialGating)?
+    @ObservationIgnored var credentialGate: (any SourceCredentialGating)? {
+        didSet { if credentialGate != nil { resumeGateWaiters() } }
+    }
+    /// The app starts this store concurrently with the sync coordinator, which installs the gate only after its engine
+    /// started. While a gate is EXPECTED but not installed, no provider request may be built (an absent gate otherwise
+    /// allows everything): refreshes wait, without blocking the launch (they are background tasks), until the gate is
+    /// installed and has its verdict, or the expectation is withdrawn. See `expectCredentialGate()`.
+    @ObservationIgnored private var expectsCredentialGate = false
+    @ObservationIgnored private var gateWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+
+    /// The app wiring calls this BEFORE `start()` when a sync coordinator will install a gate.
+    func expectCredentialGate() { expectsCredentialGate = true }
+
+    /// Withdraws the expectation (the coordinator finished starting, or never will install a gate) and releases waiters.
+    func stopExpectingCredentialGate() {
+        expectsCredentialGate = false
+        resumeGateWaiters()
+    }
+
+    private func resumeGateWaiters() {
+        let waiting = gateWaiters
+        gateWaiters = [:]
+        for continuation in waiting.values { continuation.resume() }
+    }
+
+    /// Suspends (cancellation-aware) while a gate is expected and absent.
+    private func awaitExpectedGate() async {
+        guard credentialGate == nil, expectsCredentialGate else { return }
+        let token = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                if credentialGate != nil || !expectsCredentialGate || Task.isCancelled {
+                    continuation.resume()
+                } else {
+                    gateWaiters[token] = continuation
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.gateWaiters.removeValue(forKey: token)?.resume() }
+        }
+    }
     /// User commits (add/update/enable/delete/move) in flight; a synced apply waits for zero.
     @ObservationIgnored private var editsInFlight = 0
     /// The latest synced snapshot not applied yet, with the effects of every snapshot it superseded.
@@ -198,11 +238,17 @@ final class SourcesStore {
         guard self.checkToken == checkToken else { throw CancellationError() }
         let parsed = try Self.parse(draft, existing: oldSecrets)
 
+        // Explicitly re-entering the credentials of a source the gate denies is a validation request even when nothing
+        // differs from what is stored (the owner's recovery path): it validates, binds and publishes them. A typed
+        // password (Xtream) or the address (M3U, which IS the connection) counts; a blank Xtream password keeps the
+        // stored one and never makes the gate's verdict "validated" by itself.
+        let explicitRevalidation = await isGateDenied(id) && (parsed.kind == .m3u || !draft.xtreamPassword.isEmpty)
         let connectionChanged = old.kind != parsed.kind
             || old.xtreamServer != parsed.server
             || old.xtreamUsername != parsed.username
             || oldSecrets?.m3uURL != parsed.secrets.m3uURL
             || oldSecrets?.xtreamPassword != parsed.secrets.xtreamPassword
+            || explicitRevalidation
         let overrideChanged = oldSecrets?.guideOverrideURL != parsed.secrets.guideOverrideURL
 
         let load: ChannelLoad?
@@ -1061,6 +1107,7 @@ final class SourcesStore {
     }
 
     private func isGateDenied(_ id: SourceID) async -> Bool {
+        await awaitExpectedGate()
         guard let gate = credentialGate else { return false }
         return !(await gate.mayRequest(sourceID: id))
     }

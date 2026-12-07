@@ -26,8 +26,10 @@ import Testing
     /// Every way an entitlements dictionary can differ from the one the sync design allows: exactly the KVS identifier
     /// (explicit team-prefixed id, so iOS and tvOS share ONE store), the one CloudKit container with the CloudKit service
     /// only (no Drive/Documents), and today's default keychain group. Anything extra or different is a violation.
-    /// tvOS additionally allows `aps-environment = development`: tvOS App Store validation requires the push
-    /// entitlement on any app containing icloud-services (iOS must not carry it).
+    /// Both targets additionally allow `aps-environment = development` (Xcode maps it to production at
+    /// distribution): tvOS App Store validation requires the push entitlement on any app containing icloud-services,
+    /// and iOS TestFlight subscription saves are rejected with invalidArguments without it (build 15 proof).
+    /// Neither target may carry `production`.
     static func entitlementViolations(_ plist: [String: Any], allowingPush: Bool = false) -> [String] {
         var out: [String] = []
         var want: [String: Any] = [
@@ -52,7 +54,7 @@ import Testing
     }
 
     @Test func bothAppTargetsPinExactlyTheSyncEntitlements() throws {
-        #expect(Self.entitlementViolations(try entitlements("Spotter/Spotter.entitlements")) == [])
+        #expect(Self.entitlementViolations(try entitlements("Spotter/Spotter.entitlements"), allowingPush: true) == [])
         #expect(Self.entitlementViolations(try entitlements("SpotterTV/SpotterTV.entitlements"), allowingPush: true) == [])
     }
 
@@ -60,19 +62,19 @@ import Testing
         let good = try entitlements("Spotter/Spotter.entitlements")
         var cfBundle = good
         cfBundle["com.apple.developer.ubiquity-kvstore-identifier"] = "$(CFBundleIdentifier)"
-        #expect(Self.entitlementViolations(cfBundle) == ["wrong com.apple.developer.ubiquity-kvstore-identifier"])
+        #expect(Self.entitlementViolations(cfBundle, allowingPush: true) == ["wrong com.apple.developer.ubiquity-kvstore-identifier"])
         var drive = good
         drive["com.apple.developer.icloud-services"] = ["CloudKit", "CloudDocuments"]
-        #expect(Self.entitlementViolations(drive) == ["wrong com.apple.developer.icloud-services"])
+        #expect(Self.entitlementViolations(drive, allowingPush: true) == ["wrong com.apple.developer.icloud-services"])
         var extra = good
         extra["com.apple.developer.ubiquity-container-identifiers"] = ["iCloud.com.emeraldpi.spotter"]
-        #expect(Self.entitlementViolations(extra) == ["unexpected key com.apple.developer.ubiquity-container-identifiers"])
+        #expect(Self.entitlementViolations(extra, allowingPush: true) == ["unexpected key com.apple.developer.ubiquity-container-identifiers"])
         var missing = good
         missing["keychain-access-groups"] = nil
-        #expect(Self.entitlementViolations(missing) == ["missing keychain-access-groups"])
-        var iosPush = good
-        iosPush["aps-environment"] = "development"
-        #expect(Self.entitlementViolations(iosPush) == ["unexpected key aps-environment"])
+        #expect(Self.entitlementViolations(missing, allowingPush: true) == ["missing keychain-access-groups"])
+        var iosWrongPush = good
+        iosWrongPush["aps-environment"] = "production"
+        #expect(Self.entitlementViolations(iosWrongPush, allowingPush: true) == ["wrong aps-environment"])
         var tvWrongPush = good
         tvWrongPush["aps-environment"] = "production"
         #expect(

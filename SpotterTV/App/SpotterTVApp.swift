@@ -131,11 +131,15 @@ struct SpotterTVApp: App {
                         playbackCoordinator.start()
                         await preferencesStore.load()
                         await matchStore.load()
+                        // A live coordinator installs the credential gate after its engine starts; until it has its verdict
+                        // the sources store builds no provider request (it waits, in the background).
+                        if !syncCoordinator.isInert { sourcesStore.expectCredentialGate() }
                         async let schedule: Void = scheduleStore.start()
                         async let sources: Void = sourcesStore.start()
                         // Sync starts once all three stores have loaded (it waits for the sources store itself),
                         // without waiting for the first channel downloads.
                         await syncCoordinator.start()
+                        sourcesStore.stopExpectingCredentialGate()
                         _ = await (schedule, sources)
                     }
             }

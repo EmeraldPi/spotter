@@ -28,6 +28,22 @@ public final class InMemoryCloud {
         return device
     }
 
+    /// A new device whose local cache already equals the server NOW and that is owed no `.initialSync`: the
+    /// values were in the cache at launch and the system never said so (the field shape this fake exists to
+    /// model). Later server changes reach it as ordinary `.serverChange` deliveries.
+    public func silentlyPrefilledDevice() -> InMemoryKeyValueSyncStore {
+        let device = InMemoryKeyValueSyncStore(cloud: self)
+        device.prefill(from: server)
+        devices.append(device)
+        return device
+    }
+
+    /// Copies the server's current values into `device`'s cache with NO notification (the system never says so): a
+    /// sibling key that "appears" in the cache silently after launch. Notifications already queued stay queued.
+    public func silentlyRefill(_ device: InMemoryKeyValueSyncStore) {
+        device.prefill(from: server)
+    }
+
     /// Delivers every queued change to its device, in a fixed order.
     public func deliverPending() {
         for device in devices { device.deliver(server: server) }
