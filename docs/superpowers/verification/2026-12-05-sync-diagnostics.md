@@ -556,3 +556,20 @@ mirror diagnostic); release-check 17 PASS; rules-check 22 PASS + 1 INFO; probe g
 - Scope note for other users: the deploy is once per container, not per user. Every device creates its own
   per-user subscription instance at runtime once the type exists in Production; nobody else has to touch
   the Dashboard.
+
+## Handshake row copy: "Not seen" → "Not needed" when contact exists another way (owner-ordered)
+
+- Owner asked for the copy fix while testing favorites sync: `First iCloud handshake: Not seen` reads as a
+  failure on a healthy device whose contact arrived via cache/signal/settled (the handshake is the record of
+  one specific signal and may never come — by design, no code waits on it).
+- `SyncDiagnosticsPresentation.handshakeText` is now contextual: Seen when `initialSyncSeen`, "Not needed"
+  when contact exists another way, "Not seen" only with no contact at all (still beside the waiting help).
+  One change covers iOS and tvOS (`TVSyncDiagnosticsView` renders the same sections). Plain constants kept:
+  the repo has no String Catalog and this screen is owner-copy-reviewed English-only.
+- Same run also repaired `SpotterTests/PrivacyManifestTests.swift`: the iOS `aps-environment` fix (`3dd3532`)
+  had updated the entitlements file and `release-check.sh` but not the test pin, which still asserted
+  "iOS must not carry it" — hosted tests were red since. The pin now allows `development` on both targets
+  (Xcode maps to production at distribution) and the negative controls assert `production` is rejected.
+- Verification (agent simulator `0F9489BB`, `xcodebuild test -only-testing:SpotterTests`): exit 0,
+  754 Swift Testing passes, 0 failures; `SyncDiagnosticsTests` and `PrivacyManifestTests` suites pass.
+  `scripts/rules-check.sh`: all PASS lines present. Package (SpotterKit) untouched by this change.

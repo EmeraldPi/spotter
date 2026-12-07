@@ -38,6 +38,10 @@ struct SyncDiagnosticsTests {
         #expect(text.contains(SyncDiagnosticsPresentation.waitingFooter))
         #expect(text.contains("No signal received yet"))
         #expect(text.contains(SyncDiagnosticsPresentation.contactWaitingText))
+        // With no contact at all, the handshake row still reads "Not seen" beside the waiting help.
+        let waitingRows = SyncDiagnosticsPresentation.sections(
+            for: snapshot, locale: Locale(identifier: "en_US"), timeZone: .gmt).flatMap(\.rows)
+        #expect(waitingRows.first { $0.title == "First iCloud handshake" }?.detail == SyncDiagnosticsPresentation.handshakeWaitingText)
     }
 
     @Test func theCloudContactRowNamesEachReasonAndWaitingHelpKeysOnContact() {
@@ -62,7 +66,8 @@ struct SyncDiagnosticsTests {
         #expect(!SyncDiagnosticsPresentation.showsWaitingHelp(handshakeNever))
         let rows = SyncDiagnosticsPresentation.sections(
             for: handshakeNever, locale: Locale(identifier: "en_US"), timeZone: .gmt).flatMap(\.rows)
-        #expect(rows.first { $0.title == "First iCloud handshake" }?.detail == "Not seen")  // the handshake row stays factual
+        // Contact arrived another way, so the missing handshake is healthy, not a problem.
+        #expect(rows.first { $0.title == "First iCloud handshake" }?.detail == SyncDiagnosticsPresentation.handshakeNotNeededText)
         var signedOut = base
         signedOut.accountSignedIn = false
         #expect(!SyncDiagnosticsPresentation.showsWaitingHelp(signedOut))
