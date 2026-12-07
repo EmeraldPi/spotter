@@ -573,3 +573,11 @@ mirror diagnostic); release-check 17 PASS; rules-check 22 PASS + 1 INFO; probe g
 - Verification (agent simulator `0F9489BB`, `xcodebuild test -only-testing:SpotterTests`): exit 0,
   754 Swift Testing passes, 0 failures; `SyncDiagnosticsTests` and `PrivacyManifestTests` suites pass.
   `scripts/rules-check.sh`: all PASS lines present. Package (SpotterKit) untouched by this change.
+
+## End-to-end verified by owner (2026-12-06)
+
+- TV: `Last push subscription` reads Registered (zero-diff deploy healed Production for both devices,
+  no per-user action needed); library and credentials present with no TV re-entry.
+- Sync proven both directions phone ↔ TV (favorites/library edits arrive on the other device).
+- Remaining render item: the "Not needed" handshake copy rides the next app install (build 15 binary
+  still shows "Not seen").
