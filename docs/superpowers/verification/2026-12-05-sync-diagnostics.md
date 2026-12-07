@@ -536,3 +536,23 @@ mirror diagnostic); release-check 17 PASS; rules-check 22 PASS + 1 INFO; probe g
   could not include `aps-environment`. Retried with `-allowProvisioningUpdates` + API key auth; Xcode enabled
   the service on the App ID and regenerated the profile, then both archives and both exports succeeded.
 - Both IPAs uploaded with `altool --upload-app -t ios`, no errors.
+
+## Push subscription `invalidArguments` resolved by zero-diff schema deploy (owner-verified)
+
+- Symptom: `Last push subscription` read `Failed · CKError invalidArguments` on every production-signed
+  launch (builds 14 and 15), while Development builds always said Registered and record fetch/save worked
+  in production. CloudKit Console Logs showed `SubscriptionCreate`, PRIVATE, `USER_ERROR / BAD_REQUEST`
+  in ~18 ms with no further message. `aps-environment=production` was proven in the binary, so this was
+  never an entitlement problem.
+- Root cause: the query-subscription *type* (`spotter-source-secrets` on `SpotterSourceSecret`) existed in
+  Development (auto-created on first Dev save, visible under Development > Private Database > Subscriptions)
+  but was never promoted to Production. Production > Private Database > Subscriptions was empty, and
+  Deploy Schema Changes reported nothing to deploy. Researched via a research subagent (forum/SO evidence:
+  identical Dev-OK/Prod-`BAD_REQUEST` cases fixed by deploying after creating the subscription in Dev).
+- Fix: the owner clicked **Deploy** in the Confirm Deployment dialog **despite the empty Changes list**.
+  The next phone relaunch recorded `Registered` with a fresh timestamp. No code change, no new build.
+- Standing rule: the deploy dialog only counts record types/indexes/security roles, so a subscription-only
+  delta shows as empty while still healing the server state. A zero-diff deploy is itself the test.
+- Scope note for other users: the deploy is once per container, not per user. Every device creates its own
+  per-user subscription instance at runtime once the type exists in Production; nobody else has to touch
+  the Dashboard.
