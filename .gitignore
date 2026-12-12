@@ -86,3 +86,6 @@ fastlane/test_output
 .AppleDouble
 .LSOverride
 *.swp
+
+# Local issue tracker (.scratch/ markdown tasks for the OpenChamber Kanban board)
+.scratch/
