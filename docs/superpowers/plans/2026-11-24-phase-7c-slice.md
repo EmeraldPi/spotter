@@ -1,6 +1,6 @@
 # Phase 7 Slice 7C — Execution Plan (Multiview 4-up, click-to-select audio, swap picker, chooser)
 
-> **For the coding subagent (`claude-agent/sonnet`):** work task by task, in order, in the worktree `/Users/connor/Documents/GitHub/spotter/.worktrees/phase-7c` (branch `phase-7c`, cut from `phase-7-tvos` at `7349aec`, which contains landed 7A and 7B). Steps use checkboxes.
+> **For the coding subagent (`claude-agent/sonnet`):** work task by task, in order, in the worktree `/Users/connor/Documents/GitHub/spotter/.worktrees/phase-7c` (branch `phase-7c`, cut from `phase-7-tvos` at `f936de6`, which contains landed 7A and 7B). Steps use checkboxes.
 > - Once the plan reviewer has accepted this plan and its amendments are folded into §0, **commit this plan file first** (`docs(phase7): slice 7C execution plan`).
 > - After that, commit after each task (§7 lists the commits).
 > - The orchestrator merges **only** into `phase-7-tvos`, and only after the implementation review (`openai/gpt-6-luna#max`). Never merge into `main`.
@@ -44,7 +44,7 @@ Plan review: `2026-11-24-phase-7c-slice-REVIEW.md` (`openai/gpt-6.2-astra`, ACCE
 
 | Probe | Result | Consequence |
 |---|---|---|
-| HEAD / status | `7349aec`, clean, branch `phase-7c` | baseline. Task 0 checks ancestry with `git merge-base --is-ancestor 7349aec HEAD`, not HEAD equality |
+| HEAD / status | `f936de6`, clean, branch `phase-7c` | baseline. Task 0 checks ancestry with `git merge-base --is-ancestor f936de6 HEAD`, not HEAD equality |
 | `…0104` (Spotter → SpotterTV) | 93 entries: **90 `.swift`** + 3 resources | 7B inventory confirmed. 7C goes 90 → **97** (Task 9) → **98** (Task 10) (§4.2) |
 | Already shared and relevant | `MultiviewPresentation`, `MultiviewPickerRoute`, `AudioSessionNotice`, `PlayerPresentation`, `MultiviewDemoScenario`, `InitialMultiviewArgument`, `PlaybackPreviewData` (incl. `multiviewRequests`) | the parent's Task 9 list re-adds `AudioSessionNotice`; it's already shared (D2) |
 | `…0133` (SpotterTests → SpotterTVTests) | 4 `.swift` | 7C adds **none** |
@@ -209,7 +209,7 @@ The 7B §4.5 guard applies verbatim to the four-up runner B (`simctl`). Captures
 
 ## Task 0: Baseline (no commit)
 
-- [ ] `git merge-base --is-ancestor 7349aec HEAD` succeeds and `git status` is clean (plus the committed plan).
+- [ ] `git merge-base --is-ancestor f936de6 HEAD` succeeds and `git status` is clean (plus the committed plan).
 - [ ] `SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test-tv.sh` gives unit **29 / 37**, UI **19**, the `tv-spike: NOT RUN` line, and exit 0.
 - [ ] `scripts/test.sh` gives package **657** and hosted **468** (7B values; record the actual ones as `BASE_PKG` and `BASE_HOSTED`). An exit of 149 with `TEST SUCCEEDED` is the documented owner-sim state: record it as such, not as green.
 - [ ] `rules-check` gives 17 PASS + 1 INFO, and `release-check` gives 15 PASS.

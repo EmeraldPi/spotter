@@ -1,6 +1,6 @@
 # APPROVE WITH CHANGES
 
-**Phase 7 tvOS — adversarial plan review.** Reviewer: `openai/gpt-6.2-astra` (owner-assigned). Baseline: `phase-7-tvos` at `3d2b0da`; [draft](2026-11-24-phase-7-tvos.md) SHA-256 `d2d4458708677cb12717c10890c20dc4ffdde2c06812eaca6fcb07c6603d8dea`. References below are to that draft and the [approved design](../specs/2026-11-23-spotter-tvos-design.md).
+**Phase 7 tvOS — adversarial plan review.** Reviewer: `openai/gpt-6.2-astra` (owner-assigned). Baseline: `phase-7-tvos` at `61a50c2`; [draft](2026-11-24-phase-7-tvos.md) SHA-256 `d2d4458708677cb12717c10890c20dc4ffdde2c06812eaca6fcb07c6603d8dea`. References below are to that draft and the [approved design](../specs/2026-11-23-spotter-tvos-design.md).
 
 The separate target, shared stores and unchanged playback package are viable. I built the proposed membership sets independently. What blocks approval as written is that the plan can pass without establishing three things an Apple TV user depends on: keeping their setup, seeing real video through the normal app, and knowing which tile has focus. **Amend before presenting the plan; obtain the owner's storage and scope decisions at sign-off, before implementation.**
 

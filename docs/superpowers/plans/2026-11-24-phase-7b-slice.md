@@ -1,6 +1,6 @@
 # Phase 7 Slice 7B — Execution Plan (surface spike, game page, single player)
 
-> **For the coding subagent (`claude-agent/sonnet`):** execute task by task, in order, in worktree `/Users/connor/Documents/GitHub/spotter/.worktrees/phase-7b` (branch `phase-7b`, cut from `phase-7-tvos` at `7c46c3d`, which contains landed 7A). Checkbox steps. **Commit this plan file first** (`docs(phase7): slice 7B execution plan`) once the plan reviewer has accepted it and its amendments are folded into §0; then commit after each task. The orchestrator merges **only** into `phase-7-tvos`, after the implementation review (`openai/gpt-6-luna#max`). Never merge to `main`.
+> **For the coding subagent (`claude-agent/sonnet`):** execute task by task, in order, in worktree `/Users/connor/Documents/GitHub/spotter/.worktrees/phase-7b` (branch `phase-7b`, cut from `phase-7-tvos` at `dd4eb82`, which contains landed 7A). Checkbox steps. **Commit this plan file first** (`docs(phase7): slice 7B execution plan`) once the plan reviewer has accepted it and its amendments are folded into §0; then commit after each task. The orchestrator merges **only** into `phase-7-tvos`, after the implementation review (`openai/gpt-6-luna#max`). Never merge to `main`.
 
 **Parent plan:** `docs/superpowers/plans/2026-11-24-phase-7-tvos.md`, Slice 7B, Tasks 6–8. **Where this file and the parent disagree, this file wins for 7B.** Every disagreement is listed in §2 with its reason. Interfaces copied from the parent are marked *(parent, verbatim)*.
 **Spec:** `docs/superpowers/specs/2026-11-23-spotter-tvos-design.md` §7 (and §10 risk 1). **Phase review:** `2026-11-24-phase-7-tvos-REVIEW.md`; findings 2, 4, 5 drive this slice (§3), and 6 and 10 apply in part. **7A precedent:** `2026-11-24-phase-7a-slice.md` §0 (A1–A5) and `2026-11-24-phase-7a-slice-REVIEW.md`.
@@ -10,7 +10,7 @@
 
 ## 0. Review amendments
 
-Reviewer `openai/gpt-6.2-astra`: **ACCEPT WITH CHANGES** (`2026-11-24-phase-7b-slice-REVIEW.md`, committed `b741514`). These amendments supersede any conflicting text below.
+Reviewer `openai/gpt-6.2-astra`: **ACCEPT WITH CHANGES** (`2026-11-24-phase-7b-slice-REVIEW.md`, committed `86f4609`). These amendments supersede any conflicting text below.
 
 **Rulings on Q1–Q6**
 - **Q1 yes.** One composed TV menu (`StreamRowMenuButtons` + Add), mirrored accessibility actions, adjacent button with the same **row's** closure. The phone menu modifier is not shared. `…0104` goes **72 → 72 → 82 → 90**; `…0133` stays 4. Compare actual path sets, not just totals.
@@ -36,7 +36,7 @@ Reviewer `openai/gpt-6.2-astra`: **ACCEPT WITH CHANGES** (`2026-11-24-phase-7b-s
 
 | Probe | Result | Consequence |
 |---|---|---|
-| HEAD / status | `7c46c3d`, clean, branch `phase-7b` | baseline |
+| HEAD / status | `dd4eb82`, clean, branch `phase-7b` | baseline |
 | `…0104` (Spotter → SpotterTV) | 75 entries, **72 `.swift`** + 3 resources | 7A inventory confirmed. 7B grows it to 82 (Task 7) and 90 (Task 8) (§4.2) |
 | `…0133` (SpotterTests → SpotterTVTests) | 4 `.swift` (`PrivacyManifestTests`, `FakePlaybackEngine`, `FakePlaybackRuntime`, `PlaybackAppFixtures`) | 7B adds **none**. `PlaybackAudioSessionPolicyTests` is iOS-only |
 | `SHARED_OS_BRANCHES` (rules-check) | `MultiviewViewport`, `FakePlaybackRuntime`, `PlaybackAppFixtures` | Task 6 adds `Spotter/App/Playback/PlaybackAudioSession.swift` |
@@ -179,7 +179,7 @@ Any failure → stop, touch nothing. Captures from this path are labeled **in-pr
 
 ## Task 0: Baseline (no commit)
 
-- [ ] `git status` clean at `7c46c3d` (plus the committed plan).
+- [ ] `git status` clean at `dd4eb82` (plus the committed plan).
 - [ ] `SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test-tv.sh` → unit **13 / 21**, UI **6**, exit 0.
 - [ ] `SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test.sh` → record `BASE_PKG` (7A: 657) and `BASE_HOSTED` (7A: 467). Exit 149 with `TEST SUCCEEDED` is the known owner-sim state: record it, don't call it green.
 - [ ] `scripts/rules-check.sh` 17 PASS + 1 INFO; `scripts/release-check.sh "$(mktemp -d)"` 15 PASS.

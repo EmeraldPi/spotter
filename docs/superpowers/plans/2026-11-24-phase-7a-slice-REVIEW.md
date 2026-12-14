@@ -1,6 +1,6 @@
 # Slice 7A plan review — ACCEPT WITH CHANGES
 
-`openai/gpt-6.2-astra`, 2026-11-24, `phase-7a` at `70c344c`. Amend the execution instructions before coding. Line references below are to `2026-11-24-phase-7a-slice.md` unless otherwise named.
+`openai/gpt-6.2-astra`, 2026-11-24, `phase-7a` at `848eefd`. Amend the execution instructions before coding. Line references below are to `2026-11-24-phase-7a-slice.md` unless otherwise named.
 
 **Architecture accepted.** Keep `SpotterKit` byte-unchanged. The additive synchronized-group exceptions, TV-only app/test groups, `TEST_HOST`/`BUNDLE_LOADER`, host-only package linkage, separate UI scheme with `TEST_TARGET_NAME = SpotterTV`, and two separate TestAction flags are appropriate. With both flags the host initializes demo stores and renders `Color.clear` before installing view tasks or logo loaders (`Spotter/App/SpotterApp.swift:15–33,51–57`). Keep hosted tests offline; remote interaction belongs in XCUITest. The only permitted phone source edits in 7A are the TV-only viewport member and the two shared fixture imports (339–346); inspect those hunks and the existing iOS target/scheme, not just filenames.
 

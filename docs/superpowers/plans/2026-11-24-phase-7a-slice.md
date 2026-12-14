@@ -1,6 +1,6 @@
 # Phase 7 Slice 7A — Execution Plan (targets, scripts, TV automation, root context, Games home)
 
-> **For the coding subagent (`claude-agent/sonnet`):** execute task by task, in order, in worktree `/Users/connor/Documents/GitHub/spotter/.worktrees/phase-7a` (branch `phase-7a`, cut from `phase-7-tvos` at `70c344c`). Checkbox steps. Commit after each task. Merge happens **only** into `phase-7-tvos`, by the orchestrator, after the implementation review (`openai/gpt-6-luna#max`). Never merge to `main`.
+> **For the coding subagent (`claude-agent/sonnet`):** execute task by task, in order, in worktree `/Users/connor/Documents/GitHub/spotter/.worktrees/phase-7a` (branch `phase-7a`, cut from `phase-7-tvos` at `848eefd`). Checkbox steps. Commit after each task. Merge happens **only** into `phase-7-tvos`, by the orchestrator, after the implementation review (`openai/gpt-6-luna#max`). Never merge to `main`.
 
 **Parent plan:** `docs/superpowers/plans/2026-11-24-phase-7-tvos.md` (approved 2026-11-24), Slice 7A, Tasks 1–5. **Where this file and the parent disagree, this file wins for 7A**, and every disagreement is listed in §2 with its reason. Interfaces copied from the parent are marked *(parent, verbatim)*.
 **Spec:** `docs/superpowers/specs/2026-11-23-spotter-tvos-design.md`. **Review:** `docs/superpowers/plans/2026-11-24-phase-7-tvos-REVIEW.md`. Findings 1, 5, 9 and 10 apply to 7A (§3).
@@ -48,7 +48,7 @@ Source: `2026-11-24-phase-7a-slice-REVIEW.md` (`openai/gpt-6.2-astra`, ACCEPT WI
 
 | Probe | Result | Matches parent? |
 |---|---|---|
-| `git status` / HEAD | clean, `70c344c`, branch `phase-7a` | yes |
+| `git status` / HEAD | clean, `848eefd`, branch `phase-7a` | yes |
 | `SpotterTV/`, `SpotterTVTests/`, `SpotterTVUITests/` | absent | yes (to create) |
 | pbxproj IDs `5A00000000000000000001xx` | none in use; existing IDs stop at `…0036` and `…00A1` | yes, free |
 | Spotter sync group / SpotterTests sync group | `5A0000000000000000000004` (has `exceptions = (…00A1)`); `5A0000000000000000000021` (no `exceptions` key yet) | yes. The coder **adds** an `exceptions` array to `…0021` |

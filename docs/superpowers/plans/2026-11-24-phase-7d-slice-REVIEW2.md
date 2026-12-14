@@ -1,6 +1,6 @@
 # Phase 7D implementation review addendum
 
-**Reviewed diff:** `3a61c58..1d22e1f` on `phase-7d`<br>
+**Reviewed diff:** `992de36..7349d92` on `phase-7d`<br>
 **Date:** 2026-11-25
 **Verdict:** **Request changes — one Q7 UI-test coverage gap.** This is not a reproduced product defect; the view and model code appear to implement the behavior, but the plan's remote-interaction acceptance evidence is missing.
 

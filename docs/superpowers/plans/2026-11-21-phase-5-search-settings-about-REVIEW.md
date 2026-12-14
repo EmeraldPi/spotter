@@ -1,7 +1,7 @@
 # Phase 5 Plan — Adversarial Review
 
 **Plan:** `docs/superpowers/plans/2026-11-21-phase-5-search-settings-about.md` (11 tasks)
-**Baseline:** `ff47d7a` (uncommitted draft + short design)
+**Baseline:** `0e39708` (uncommitted draft + short design)
 **Reviewer:** `opencode-go/gemini-4-argon` — adversarial plan review gate per `AGENTS.md`.
 **Date:** 2026-11-21
 **Verdict:** **APPROVE WITH CHANGES**

@@ -1,6 +1,6 @@
 # Phase 7 Slice 7D — Execution Plan (Sources, Search, Settings, About, Diagnostics)
 
-> **For the coding subagent (`claude-agent/sonnet`):** work task by task, in order, in the worktree `/Users/connor/Documents/GitHub/spotter/.worktrees/phase-7d` (branch `phase-7d`, cut from `phase-7-tvos` at `3a61c58`, which contains landed 7A, 7B and 7C). Steps use checkboxes.
+> **For the coding subagent (`claude-agent/sonnet`):** work task by task, in order, in the worktree `/Users/connor/Documents/GitHub/spotter/.worktrees/phase-7d` (branch `phase-7d`, cut from `phase-7-tvos` at `992de36`, which contains landed 7A, 7B and 7C). Steps use checkboxes.
 > - Once the plan reviewer has accepted this plan and its amendments are folded into §0, **commit this plan file first** (`docs(phase7): slice 7D execution plan`).
 > - After that, commit after each task (§7 lists the commits).
 > - The orchestrator merges **only** into `phase-7-tvos`, and only after the implementation review (`openai/gpt-6-luna#max`). Never merge into `main`.
@@ -19,7 +19,7 @@
 
 ## 0. Review amendments
 
-Plan review `2026-11-24-phase-7d-slice-REVIEW.md` (`openai/gpt-6.2-astra`, ACCEPT WITH CHANGES, `ab6bc1a`). Everything below supersedes §§1–7 where it conflicts.
+Plan review `2026-11-24-phase-7d-slice-REVIEW.md` (`openai/gpt-6.2-astra`, ACCEPT WITH CHANGES, `4b1205f`). Everything below supersedes §§1–7 where it conflicts.
 
 ### 0.1 Rulings Q1–Q8
 
@@ -50,7 +50,7 @@ Plan review `2026-11-24-phase-7d-slice-REVIEW.md` (`openai/gpt-6.2-astra`, ACCEP
 
 | Probe | Result | Consequence |
 |---|---|---|
-| HEAD / status | `3a61c58`, clean, branch `phase-7d` | baseline. Task 0 checks ancestry with `git merge-base --is-ancestor 3a61c58 HEAD` |
+| HEAD / status | `992de36`, clean, branch `phase-7d` | baseline. Task 0 checks ancestry with `git merge-base --is-ancestor 992de36 HEAD` |
 | `…0104` (Spotter → SpotterTV) | 101 entries: **98 `.swift`** + 3 resources | 7D adds 9 → 4 → 2 → 4: **107 → 111 → 113 → 117** (§4.2) |
 | Already shared and relevant | `SourceEditorRoute`, `InitialSourceEditorArgument`, `SourceDraft`, `SourceLoading`, `LiveSourceLoading`, `SourcesStore`, `SearchStore`, `SearchRoute`, `SearchNavigationState`, `OpenSearchAction`, `SettingsRoute`, `ScheduleDiagnosticLog(Entry)`, `Phase5DemoScenario`, `InitialPhase5Argument`, `Phase5PreviewData`, `PreviewData`, `OfflineScheduleLoader`, `EngineInfo` | consumed only |
 | `…0133` (SpotterTests → SpotterTVTests) | 4 `.swift` (`FakePlaybackEngine`, `FakePlaybackRuntime`, `PlaybackAppFixtures`, `PrivacyManifestTests`) | stays 4. `SpotterTests/StubSourceLoading.swift` has `@testable import Spotter`; sharing it would need a fifth shared-file `#if os()` branch. 7D writes a TV-local stub instead (D7) |
@@ -237,7 +237,7 @@ TEST_RUNNER_SPOTTER_LOOPBACK_M3U=http://127.0.0.1:8765/spotter-p7.m3u xcodebuild
 
 ## Task 0: Baseline (no commit)
 
-- [ ] `git merge-base --is-ancestor 3a61c58 HEAD` succeeds and `git status` is clean (apart from the committed plan).
+- [ ] `git merge-base --is-ancestor 992de36 HEAD` succeeds and `git status` is clean (apart from the committed plan).
 - [ ] `SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test-tv.sh` gives unit **42 / 55**, UI **32**, the `tv-spike: NOT RUN` line, and exit 0.
 - [ ] `scripts/test.sh` gives package **657** and hosted **468**. Record the actual values as `BASE_PKG` and `BASE_HOSTED`. An exit of 149 with `TEST SUCCEEDED` is the documented owner-sim state: record it as such, not as green.
 - [ ] `rules-check` gives 17 PASS + 1 INFO, and `release-check` gives 15 PASS.

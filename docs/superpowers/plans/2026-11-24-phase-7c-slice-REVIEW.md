@@ -1,6 +1,6 @@
 # Slice 7C plan review — ACCEPT WITH CHANGES
 
-Reviewer: `openai/gpt-6.2-astra`, 2026-11-25, `phase-7c` at `7349aec`. This is a plan gate, not an implementation or simulator result. Fold the rulings and amendments below into the draft's §0 before committing it and starting Task 9.
+Reviewer: `openai/gpt-6.2-astra`, 2026-11-25, `phase-7c` at `f936de6`. This is a plan gate, not an implementation or simulator result. Fold the rulings and amendments below into the draft's §0 before committing it and starting Task 9.
 
 The design matches spec §7 and parent Tasks 9–10: focus on the actual tile button drives the teams/score highlight; Select alone calls `selectAudio`. Hosted fakes supply the volume, stable-primary and no-stop/no-load evidence that remote tests cannot. The TV-only swap binding and the shared root/player admission binding address different lifetimes. Keep them distinct.
 

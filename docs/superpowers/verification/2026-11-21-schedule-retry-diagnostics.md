@@ -1,6 +1,6 @@
 # Schedule retry + diagnostics — Task 3 verification (2026-11-21)
 
-Baseline `6ba758c`. Scope: Settings → Diagnostics, 200-entry live log, verbose toggle.
+Baseline `d225163`. Scope: Settings → Diagnostics, 200-entry live log, verbose toggle.
 
 ## RED
 The implementation was written before the tests, so there was no true RED. Afterwards the app sources were stashed (`git stash push -u -- Spotter`) with the tests in place and the hosted suites run on the agent simulator. Result: `** TEST FAILED **` — compile errors for the missing `ScheduleDiagnosticLog`, `ScheduleDiagnosticLogEntry`, `ScheduleDiagnosticRow` and `ScheduleDiagnosticsPresentation`. That is a compile failure only: no test counts, no mirror.

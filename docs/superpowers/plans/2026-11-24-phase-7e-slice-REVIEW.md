@@ -1,6 +1,6 @@
 # Slice 7E plan review — ACCEPT WITH CHANGES
 
-2026-11-25 · `openai/gpt-6.2-astra` · reviewed the untracked slice draft against `561edc3`, parent Tasks 15–18, parent review finding 7, design §§9–10 and the landed test producers. This is a plan verdict, not a simulator result or owner acceptance. Fold the amendments below into §0 before implementation.
+2026-11-25 · `openai/gpt-6.2-astra` · reviewed the untracked slice draft against `6d23b0c`, parent Tasks 15–18, parent review finding 7, design §§9–10 and the landed test producers. This is a plan verdict, not a simulator result or owner acceptance. Fold the amendments below into §0 before implementation.
 
 ## Decisions
 

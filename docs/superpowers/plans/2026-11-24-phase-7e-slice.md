@@ -1,6 +1,6 @@
 # Phase 7 Slice 7E — Execution Plan (focus + accessibility audit, release proof, owner smoke, whole-branch review)
 
-> **For the coding subagent (`claude-agent/sonnet`):** work task by task, in order, in the worktree `/Users/connor/Documents/GitHub/spotter/.worktrees/phase-7e` (branch `phase-7e`, cut from `phase-7-tvos` at `561edc3`, which contains landed 7A–7D). Steps use checkboxes.
+> **For the coding subagent (`claude-agent/sonnet`):** work task by task, in order, in the worktree `/Users/connor/Documents/GitHub/spotter/.worktrees/phase-7e` (branch `phase-7e`, cut from `phase-7-tvos` at `6d23b0c`, which contains landed 7A–7D). Steps use checkboxes.
 > - Once the plan reviewer has accepted this plan and its amendments are folded into §0, **commit this plan file first** (`docs(phase7): slice 7E execution plan`).
 > - After that, commit after each task (§7 lists the commits).
 > - The orchestrator merges **only** into `phase-7-tvos`, and only after the implementation review (`openai/gpt-6-luna#max`). Never merge into `main`: `phase-7-tvos` → `main` waits for the owner's acceptance of the whole phase.
@@ -17,7 +17,7 @@
 
 ## 0. Review amendments
 
-Folded from `2026-11-24-phase-7e-slice-REVIEW.md` (ACCEPT WITH CHANGES, `6bdbef8`, `openai/gpt-6.2-astra`, 2026-11-25). These supersede §§1–7 where they conflict.
+Folded from `2026-11-24-phase-7e-slice-REVIEW.md` (ACCEPT WITH CHANGES, `f05d51e`, `openai/gpt-6.2-astra`, 2026-11-25). These supersede §§1–7 where they conflict.
 
 **Rulings**
 
@@ -58,7 +58,7 @@ Folded from `2026-11-24-phase-7e-slice-REVIEW.md` (ACCEPT WITH CHANGES, `6bdbef8
 
 | Probe | Result | Consequence |
 |---|---|---|
-| HEAD / status | `561edc3`, clean, branch `phase-7e` | baseline. Task 0 checks `git merge-base --is-ancestor 561edc3 HEAD` |
+| HEAD / status | `6d23b0c`, clean, branch `phase-7e` | baseline. Task 0 checks `git merge-base --is-ancestor 6d23b0c HEAD` |
 | `test-tv.sh` registry | `TV_UNIT_REQUIRED` 58 functions / 79 executions; `TV_UI_REQUIRED` **50** tests (AGENTS.md says 49; the 50th is the Q7 fix `testInvalidAddressShowsTheErrorAndCancelStillCloses`). Gated: `TVSpikeUITests` (2), `TVLoopbackUITests` (3 methods, existence-checked) | Task 0 re-measures from a real run; these are minima |
 | iOS baselines (AGENTS 7C/7D) | package **657**, hosted **468** | Task 16 compares; the parent's "660 / 467+1" predates 7A measurement and is superseded |
 | `release-check.sh` | 9 iOS + 6 `tv-*` = **15 PASS** | unchanged unless a check needs fixing |
@@ -93,7 +93,7 @@ Folded from `2026-11-24-phase-7e-slice-REVIEW.md` (ACCEPT WITH CHANGES, `6bdbef8
 - **D7 Two cosmetic owner notes become TV-local fixes; two stay notes.** Per the Phase 6 fix boundary, cosmetic items are recorded, not fixed — unless they are TV-local, copy-free and trivial. Proposed (Q1):
   - **Fix:** the Search Games result row text is flush to the card edge. The shared `SearchGameRow` has no inner padding; add `.padding(.horizontal, 24).padding(.vertical, 12)` **at the TV call site** in `TVSearchResultsList` (the shared file is untouched). Evidence: before/after capture of the Search tab.
   - **Note (owner):** the large navigation title ghosts behind scrolled license text, and a focused license paragraph has no visible focus ring; the "Stream informa…" sheet title truncation. tvOS offers no inline title mode, and adding a focus background to license text changes reading feel; both go to the owner smoke checklist and the record as cosmetic items.
-- **D8 Who runs the whole-branch review.** The coding subagent cannot dispatch reviewers. Task 18 is split: the coder writes the record draft (Step 3) and AGENTS.md status (Step 4) with the review section marked *pending*; the **orchestrator** dispatches `openai/gpt-6-luna#max` over `git diff main...HEAD` (from `phase-7e`) with the brief in Task 18 Step 1 **plus** the 7E slice diff (`git diff 561edc3...HEAD`). That one review serves as both the parent's Task 18 whole-branch review and 7E's implementation review (Q4). Fix-class findings go back to the coder: red → fix → green → `fix(tv): …`, then D6 reruns, then the record's review section is filled.
+- **D8 Who runs the whole-branch review.** The coding subagent cannot dispatch reviewers. Task 18 is split: the coder writes the record draft (Step 3) and AGENTS.md status (Step 4) with the review section marked *pending*; the **orchestrator** dispatches `openai/gpt-6-luna#max` over `git diff main...HEAD` (from `phase-7e`) with the brief in Task 18 Step 1 **plus** the 7E slice diff (`git diff 6d23b0c...HEAD`). That one review serves as both the parent's Task 18 whole-branch review and 7E's implementation review (Q4). Fix-class findings go back to the coder: red → fix → green → `fix(tv): …`, then D6 reruns, then the record's review section is filled.
 - **D9 Counts are measured.** Planned deltas below are minima; measured identities replace them in `test-tv.sh`, the commit messages and AGENTS.md. Functions and executions are counted separately; gated NOT RUN lines never count.
 
 ---
@@ -159,7 +159,7 @@ If neither changes the setting, record **"setting unavailable to automation on t
 
 ## Task 0: Baseline (no commit)
 
-- [ ] `git merge-base --is-ancestor 561edc3 HEAD` exits 0; `git status --short` is empty except this plan.
+- [ ] `git merge-base --is-ancestor 6d23b0c HEAD` exits 0; `git status --short` is empty except this plan.
 - [ ] `SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test-tv.sh` → exit 0. Record `BASE_TV_UNIT` (functions/executions; expected 58/79) and `BASE_TV_UI` (expected 50), and the two NOT RUN lines.
 - [ ] `scripts/release-check.sh "$(mktemp -d)"` → 15 PASS. `scripts/rules-check.sh` → 17 PASS + 1 INFO.
 - [ ] `SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test.sh` → record `BASE_PKG` (657) and `BASE_HOSTED` (468).
@@ -280,7 +280,7 @@ git commit -m "test(tv): full TV and iOS runs, release recipe, rules and boundar
 
 **Files:** Create `docs/superpowers/verification/2026-11-25-phase-7-tvos.md`; Modify `AGENTS.md` (Status row 7, Commands TV block check, Decision log), parent plan checkboxes.
 
-- [ ] **Step 1 (orchestrator, D8): whole-branch review.** `openai/gpt-6-luna#max` over `git diff main...HEAD` from `phase-7e`, plus the 7E slice diff `git diff 561edc3...HEAD`. Brief *(parent)*: the 7 hard rules; Keychain and redaction unchanged; no `.plain`-dependent shared view; the sharing rule and the four allowlisted seams; the engine stopped on every TV release path (`closeSingle`, `stopAllTiles`, the spike's exit, background); focus traps and Menu paths; Swift Testing hygiene and XCUITest gating (spike, loopback, assistive); DEBUG flags absent from Release; plus 7E: audit exclusions are specific, AT settings are restored, no claim in the record lacks a producer. Findings come back with file:line, severity, fix-class verdict.
+- [ ] **Step 1 (orchestrator, D8): whole-branch review.** `openai/gpt-6-luna#max` over `git diff main...HEAD` from `phase-7e`, plus the 7E slice diff `git diff 6d23b0c...HEAD`. Brief *(parent)*: the 7 hard rules; Keychain and redaction unchanged; no `.plain`-dependent shared view; the sharing rule and the four allowlisted seams; the engine stopped on every TV release path (`closeSingle`, `stopAllTiles`, the spike's exit, background); focus traps and Menu paths; Swift Testing hygiene and XCUITest gating (spike, loopback, assistive); DEBUG flags absent from Release; plus 7E: audit exclusions are specific, AT settings are restored, no claim in the record lacks a producer. Findings come back with file:line, severity, fix-class verdict.
 - [ ] **Step 2 (coder): fixes.** Each fix-class finding: red → fix → green → `fix(tv): …`. Then rerun `scripts/test.sh`, `scripts/test-tv.sh`, `scripts/release-check.sh`, `scripts/rules-check.sh` → green; then the **D6 gated reruns** on the final build (fresh install each): spike single surface 1/1 + luma gate; loopback 3/3 (+ luma gate on the joined flow); and the three assistive runs if Task 15 code changed after them.
 - [ ] **Step 3 (coder): the record** (Phase 6 pattern; written before Step 1 with the review section *pending*, completed after Step 2):
   - commands table (command, derived data, exit, functions/executions or tests, skip/NOT RUN lines);

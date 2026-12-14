@@ -1,7 +1,7 @@
 # Phase 4 Plan — Adversarial Review
 
 **Plan:** `docs/superpowers/plans/2026-11-20-phase-4-playback-multiview.md` (12 tasks)
-**Baseline:** `a445adc`; plan commit `a7640b0`
+**Baseline:** `64e15b6`; plan commit `db7627d`
 **Reviewer:** `opencode-go/deepseek-v4.1-flash#max` — owner override for Phase 4. This review supersedes the plan's `opencode-go/gemini-4-argon` gate and satisfies it.
 **Date:** 2026-11-20
 **Verdict:** **APPROVE WITH CHANGES**

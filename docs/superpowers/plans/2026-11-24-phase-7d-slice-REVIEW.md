@@ -1,6 +1,6 @@
 # Phase 7D plan review — ACCEPT WITH CHANGES
 
-**Reviewer:** `openai/gpt-6.2-astra`, 2026-11-25. **Basis:** draft on `phase-7d` at `3a61c58`, parent Tasks 11–14 and review findings 1/4/6/7, design §§2/6, and the accepted 7A–7C §0 amendments. This is a plan gate, not an implementation or simulator result. Fold the rulings below into the draft's §0 before coding; §0 supersedes conflicting steps.
+**Reviewer:** `openai/gpt-6.2-astra`, 2026-11-25. **Basis:** draft on `phase-7d` at `992de36`, parent Tasks 11–14 and review findings 1/4/6/7, design §§2/6, and the accepted 7A–7C §0 amendments. This is a plan gate, not an implementation or simulator result. Fold the rulings below into the draft's §0 before coding; §0 supersedes conflicting steps.
 
 ### Rulings
 
