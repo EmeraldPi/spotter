@@ -1,6 +1,7 @@
 import ESPNClient
 import Foundation
 import SpotterModels
+import SpotterFeed
 import SpotterNetworking
 import Storage
 import Testing
@@ -20,6 +21,119 @@ private actor SuspendingLoader: HTTPDataLoading {
         await gate.pass()
         throw URLError(.notConnectedToInternet)
     }
+}
+
+/// Scripted ESPN answers for the traced-update scenario: NBA steps are consumed per request (the last repeats),
+/// the soccer league's request can be held until released. Payloads are mutated recorded fixtures, never network.
+private actor TraceLoader: HTTPDataLoading {
+    enum NBAStep: Sendable { case payload(Data); case status(Int) }
+
+    private var nbaSteps: [NBAStep]
+    private var soccerPayload: Data
+    private var soccerHeld: Bool
+    private var held: [CheckedContinuation<Void, Never>] = []
+    private(set) var enteredNBA = 0
+    private(set) var enteredSoccer = 0
+
+    init(nbaSteps: [NBAStep], soccerPayload: Data, soccerHeld: Bool = false) {
+        self.nbaSteps = nbaSteps
+        self.soccerPayload = soccerPayload
+        self.soccerHeld = soccerHeld
+    }
+
+    func releaseSoccer() {
+        soccerHeld = false
+        let waiting = held
+        held = []
+        for continuation in waiting { continuation.resume() }
+    }
+
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let url = request.url!.absoluteString
+        if url.contains("league=nba") {
+            enteredNBA += 1
+            let step = nbaSteps.count > 1 ? nbaSteps.removeFirst() : (nbaSteps.first ?? .status(500))
+            switch step {
+            case .payload(let data):
+                return (data, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            case .status(let code):
+                return (Data(), HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: nil, headerFields: nil)!)
+            }
+        }
+        enteredSoccer += 1
+        if soccerHeld { await withCheckedContinuation { held.append($0) } }
+        return (soccerPayload, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    }
+
+    func bytes(for request: URLRequest) async throws -> (HTTPByteStream, HTTPURLResponse) {
+        throw URLError(.unsupportedURL)
+    }
+}
+
+/// Mutates one event of a recorded header fixture: its date, raw status/scores and detail, or empties every league.
+private func mutatedHeaderFixture(
+    _ name: String, eventID: String, date: Date, state: String? = nil,
+    awayScore: String? = nil, homeScore: String? = nil, shortDetail: String? = nil, empty: Bool = false
+) throws -> Data {
+    let raw = try Data(contentsOf: Bundle.main.url(forResource: name, withExtension: "json")!)
+    let parsedObject = try JSONSerialization.jsonObject(with: raw)
+    var root = try #require(parsedObject as? [String: Any])
+    let formatter = ISO8601DateFormatter()
+    var sports = (root["sports"] as? [[String: Any]]) ?? []
+    for sportIndex in sports.indices {
+        var sport = sports[sportIndex]
+        guard let leagues = sport["leagues"] as? [[String: Any]] else { continue }
+        var newLeagues = leagues
+        for leagueIndex in newLeagues.indices {
+            var league = newLeagues[leagueIndex]
+            var events = (league["events"] as? [[String: Any]]) ?? []
+            if empty { events = [] }
+            for eventIndex in events.indices where events[eventIndex]["id"] as? String == eventID {
+                var event = events[eventIndex]
+                event["date"] = formatter.string(from: date)
+                if let state {
+                    event["status"] = state
+                    var fullStatus = (event["fullStatus"] as? [String: Any]) ?? [:]
+                    var type = (fullStatus["type"] as? [String: Any]) ?? [:]
+                    type["state"] = state
+                    type["completed"] = state == "post"
+                    if let shortDetail { type["shortDetail"] = shortDetail; type["detail"] = shortDetail }
+                    fullStatus["type"] = type
+                    event["fullStatus"] = fullStatus
+                }
+                if awayScore != nil || homeScore != nil {
+                    var competitors = (event["competitors"] as? [[String: Any]]) ?? []
+                    for competitorIndex in competitors.indices {
+                        let side = competitors[competitorIndex]["homeAway"] as? String
+                        if side == "away", let awayScore { competitors[competitorIndex]["score"] = awayScore }
+                        if side == "home", let homeScore { competitors[competitorIndex]["score"] = homeScore }
+                    }
+                    event["competitors"] = competitors
+                }
+                events[eventIndex] = event
+            }
+            league["events"] = events
+            newLeagues[leagueIndex] = league
+        }
+        sport["leagues"] = newLeagues
+        sports[sportIndex] = sport
+    }
+    root["sports"] = sports
+    return try JSONSerialization.data(withJSONObject: root)
+}
+
+private func traceGame(id: String, league: League, awayScore: String, homeScore: String, start: Date) -> Game {
+    func competitor(_ team: String, home: Bool, score: String) -> Competitor {
+        Competitor(
+            key: TeamKey(leagueID: league.id, teamID: team), displayName: team, shortName: team,
+            abbreviation: team, location: nil, colorHex: nil, alternateColorHex: nil, logoURL: nil,
+            logoDarkURL: nil, score: score, isHome: home)
+    }
+    return Game(
+        id: id, league: league, startDate: start, name: "\(id) name", shortName: id,
+        status: GameStatus(state: .live, shortDetail: "Q1", detail: "1st Quarter"),
+        away: competitor("away", home: false, score: awayScore),
+        home: competitor("home", home: true, score: homeScore), broadcasts: [])
 }
 
 @MainActor
@@ -136,5 +250,123 @@ struct ScheduleStoreTests {
         #expect(h.store.games == games)
         #expect(h.store.gamesRevision == revision)
         #expect(h.store.isRefreshing == false)
+    }
+
+    /// T4 trace, step 1: live A (NBA) returns 2–0 while live B's league (soccer) is still held. A's new score
+    /// must be visible in the store while the slower query has not completed.
+    @Test func livePollPublishesCompletedQueryWhileSlowerQueryIsHeld() async throws {
+        let start = Date().addingTimeInterval(-3600)
+        let nba = League(id: "basketball/nba", sport: .basketball, slug: "nba", name: "NBA", abbreviation: "NBA")
+        let epl = League(id: "soccer/eng.1", sport: .soccer, slug: "eng.1", name: "EPL", abbreviation: "EPL")
+        let a = traceGame(id: "401910007", league: nba, awayScore: "1", homeScore: "0", start: start)
+        let b = traceGame(id: "trace-b", league: epl, awayScore: "0", homeScore: "0", start: start)
+        let updated = try mutatedHeaderFixture(
+            "header-nba", eventID: a.id, date: start, state: "in", awayScore: "2", homeScore: "0", shortDetail: "Q2")
+        let emptySoccer = try mutatedHeaderFixture("header-soccer-discovery", eventID: "unused", date: start, empty: true)
+        let loader = TraceLoader(nbaSteps: [.payload(updated)], soccerPayload: emptySoccer, soccerHeld: true)
+        let store = ScheduleStore(
+            previewGames: [a, b], client: ESPNScheduleClient(loader: loader))
+
+        let poll = Task { await store.refreshLive() }
+        var spins = 0
+        while store.game(id: a.id)?.away.score != "2", spins < 20_000 {
+            await Task.yield()
+            spins += 1
+        }
+        #expect(store.game(id: a.id)?.away.score == "2")
+        #expect(store.game(id: b.id)?.away.score == "0")
+        await loader.releaseSoccer()
+        await poll.value
+        #expect(store.game(id: a.id)?.away.score == "2")
+    }
+
+    /// T1+T5 full trace: A updates, is then omitted by a successful poll, its query fails, it is omitted again
+    /// (three completed misses → stale presentation, score kept, persisted status untouched), then returns final.
+    @Test func tracedUpdateThroughMissStaleAndFinal() async throws {
+        let start = Date().addingTimeInterval(-3600)
+        let nba = League(id: "basketball/nba", sport: .basketball, slug: "nba", name: "NBA", abbreviation: "NBA")
+        let epl = League(id: "soccer/eng.1", sport: .soccer, slug: "eng.1", name: "EPL", abbreviation: "EPL")
+        let a = traceGame(id: "401910007", league: nba, awayScore: "1", homeScore: "0", start: start)
+        let b = traceGame(id: "trace-b", league: epl, awayScore: "0", homeScore: "0", start: start)
+        let live2 = try mutatedHeaderFixture(
+            "header-nba", eventID: a.id, date: start, state: "in", awayScore: "2", homeScore: "0", shortDetail: "Q2")
+        let emptyNBA = try mutatedHeaderFixture("header-nba", eventID: a.id, date: start, empty: true)
+        let final = try mutatedHeaderFixture(
+            "header-nba", eventID: a.id, date: start, state: "post", awayScore: "2", homeScore: "0", shortDetail: "Final")
+        let emptySoccer = try mutatedHeaderFixture("header-soccer-discovery", eventID: "unused", date: start, empty: true)
+        let loader = TraceLoader(
+            nbaSteps: [.payload(live2), .payload(emptyNBA), .status(404), .payload(emptyNBA), .payload(final)],
+            soccerPayload: emptySoccer)
+        let store = ScheduleStore(previewGames: [a, b], client: ESPNScheduleClient(loader: loader))
+        store.setVerboseRequestLogging(true)
+        let nbaQuery = LeagueCatalog.pollQuery(for: nba)
+
+        // Poll 1: A matched at 2–0.
+        await store.refreshLive()
+        #expect(store.game(id: a.id)?.away.score == "2")
+        #expect(store.consecutiveLiveMisses(for: a.id) == 0)
+        #expect(!store.staleLiveGameIDs.contains(a.id))
+        let report1 = try #require(store.lastFetchReport)
+        #expect(report1.kind == .poll)
+        #expect(report1.startedAt != nil)
+        #expect(report1.publishedAt != nil)
+        let row1 = try #require(report1.queries.first { $0.query == nbaQuery })
+        #expect(row1.matchedTargetCount == 1 && row1.missingTargetCount == 0 && row1.failedTargetCount == 0)
+
+        // Poll 2: A's league succeeds but omits A — miss 1, last score kept, still live-presented.
+        await store.refreshLive()
+        #expect(store.game(id: a.id)?.away.score == "2")
+        #expect(store.game(id: a.id)?.status.state == .live)
+        #expect(store.consecutiveLiveMisses(for: a.id) == 1)
+        #expect(!store.staleLiveGameIDs.contains(a.id))
+        let row2 = try #require(store.lastFetchReport?.queries.first { $0.query == nbaQuery })
+        #expect(row2.matchedTargetCount == 0 && row2.missingTargetCount == 1 && row2.failedTargetCount == 0)
+        #expect(store.diagnosticLogEntries.contains {
+            if case .queryFinished(let q) = $0.event { return q.query == nbaQuery && q.missingTargetCount == 1 }
+            return false
+        })
+
+        // Poll 3: A's query fails — miss 2. Poll 4: omitted again — miss 3, treatment goes stale.
+        await store.refreshLive()
+        #expect(store.consecutiveLiveMisses(for: a.id) == 2)
+        let row3 = try #require(store.lastFetchReport?.queries.first { $0.query == nbaQuery })
+        #expect(row3.failedTargetCount == 1 && row3.missingTargetCount == 0)
+        await store.refreshLive()
+        #expect(store.consecutiveLiveMisses(for: a.id) == 3)
+        #expect(store.staleLiveGameIDs.contains(a.id))
+        #expect(store.game(id: a.id)?.status.state == .live)  // persisted interpretation untouched
+        #expect(store.game(id: a.id)?.away.score == "2")
+
+        // Feed: stale A keeps its row card and score but loses live Featured priority; B (still verified
+        // only by omission — also missing) — assert on A specifically.
+        let feed = HomeFeedBuilder.build(
+            games: store.games, day: .today, filter: FeedFilter(), preferences: Preferences(),
+            now: Date(), calendar: .current, staleLiveGameIDs: store.staleLiveGameIDs)
+        #expect(!feed.featured.map(\.id).contains(a.id))
+        #expect(feed.rows.flatMap(\.games).first { $0.id == a.id }?.away.score == "2")
+
+        // Poll 5: A returns final — stale treatment clears immediately.
+        await store.refreshLive()
+        #expect(store.game(id: a.id)?.status.state == .final)
+        #expect(store.consecutiveLiveMisses(for: a.id) == 0)
+        #expect(!store.staleLiveGameIDs.contains(a.id))
+    }
+
+    /// T5: an accepted live result resets misses even at 0–0 and even when the score did not change.
+    @Test func acceptedUnchangedAndZeroZeroResultsResetMisses() async throws {
+        let start = Date().addingTimeInterval(-3600)
+        let nba = League(id: "basketball/nba", sport: .basketball, slug: "nba", name: "NBA", abbreviation: "NBA")
+        let a = traceGame(id: "401910007", league: nba, awayScore: "0", homeScore: "0", start: start)
+        let zeroZero = try mutatedHeaderFixture(
+            "header-nba", eventID: a.id, date: start, state: "in", awayScore: "0", homeScore: "0", shortDetail: "Q1")
+        let emptyNBA = try mutatedHeaderFixture("header-nba", eventID: a.id, date: start, empty: true)
+        let loader = TraceLoader(nbaSteps: [.payload(emptyNBA), .payload(zeroZero)], soccerPayload: emptyNBA)
+        let store = ScheduleStore(previewGames: [a], client: ESPNScheduleClient(loader: loader))
+
+        await store.refreshLive()  // omitted: miss 1
+        #expect(store.consecutiveLiveMisses(for: a.id) == 1)
+        await store.refreshLive()  // accepted 0–0 live row: reset
+        #expect(store.consecutiveLiveMisses(for: a.id) == 0)
+        #expect(store.game(id: a.id)?.status.state == .live)
     }
 }

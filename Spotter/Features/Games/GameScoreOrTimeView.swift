@@ -8,6 +8,15 @@ struct GameScoreOrTimeView: View {
     var startFormat: Date.FormatStyle? = nil
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.staleLiveGameIDs) private var staleLiveGameIDs
+    @Environment(\.feedNowForLiveCards) private var feedNow
+
+    private var presentationNow: Date { feedNow ?? .now }
+    private var accessibilityText: String {
+        game.accessibilitySummary(
+            at: presentationNow,
+            isUpdateDelayed: game.isUpdateDelayed(in: staleLiveGameIDs, at: presentationNow))
+    }
 
     var body: some View {
         if game.showsScore {
@@ -16,12 +25,12 @@ struct GameScoreOrTimeView: View {
                 .monospacedDigit()
                 .minimumScaleFactor(typeSize.isAccessibilitySize ? 0.4 : 0.6)
                 .lineLimit(1)
-                .accessibilityLabel(game.accessibilitySummary)
+                .accessibilityLabel(accessibilityText)
         } else {
             Text(startFormat.map { game.startDate.formatted($0) } ?? game.startTimeText)
                 .font(timeFont.weight(.semibold))
                 .multilineTextAlignment(.center)
-                .accessibilityLabel(game.accessibilitySummary)
+                .accessibilityLabel(accessibilityText)
         }
     }
 }

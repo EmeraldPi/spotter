@@ -88,6 +88,20 @@ struct ScheduleDiagnosticsPresentationTests {
         #expect(ScheduleDiagnosticsPresentation.queryName(hostile) == "Soccer / Unknown league")
     }
 
+    /// New report fields (kind/target counts/publication) never leak into the existing row projection.
+    @Test func pollReportRowsKeepExistingProjection() {
+        let enriched = ScheduleQueryDiagnostic(
+            query: LeagueQuery(sport: .basketball, leagueSlug: "nba"), outcome: .ok, attemptsUsed: 1, requestCount: 1,
+            duration: .seconds(1), gameCount: 3, timestamp: when, attempts: [],
+            matchedTargetCount: 1, missingTargetCount: 2, failedTargetCount: 0, publishedAt: when)
+        let rows = ScheduleDiagnosticsPresentation.rows(
+            for: ScheduleFetchReport(queries: [enriched], timestamp: when, duration: .seconds(2), kind: .poll, startedAt: when, publishedAt: when),
+            locale: locale, timeZone: zone)
+        #expect(rows.count == 1)
+        #expect(rows[0].details.count == 7)
+        #expect(rows[0].details.prefix(5) == ["Header", "OK", "Attempts per URL: 1", "Requests: 1", "Games: 3"])
+    }
+
     @Test func staticCopyIsExact() {
         #expect(ScheduleDiagnosticsPresentation.screenTitle == "Diagnostics")
         #expect(ScheduleDiagnosticsPresentation.noDiagnosticsText == "No schedule diagnostics yet.")

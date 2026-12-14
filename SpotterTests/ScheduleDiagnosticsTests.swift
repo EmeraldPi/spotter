@@ -68,7 +68,7 @@ struct ScheduleDiagnosticsTests {
     ) -> ScheduleStore {
         ScheduleStore(
             previewGames: PreviewData.games, client: ESPNScheduleClient(loader: loader, sleep: retrySleep),
-            sleep: { try await clock.sleep($0) })
+            sleep: { try await clock.sleep($0) }, elapsed: { clock.now })
     }
 
     private func cacheFile() -> URL {
@@ -136,22 +136,63 @@ struct ScheduleDiagnosticsTests {
         let loader = ModeLoader(.payload(payload))
         let clock = ManualPlaybackClock()
         let store = store(loader, clock: clock)
-        store.setLiveContentVisible(true, owner: owner)
         await loader.hold()
-        await clock.advance(by: 30)
+        store.setLiveContentVisible(true, owner: owner)
         await settle(400)
         #expect(await loader.entered > 0)  // the poll's fetch is in flight, held
 
-        await loader.setMode(.status(404))
         await loader.stopHolding()
-        await store.refresh()
+        await store.refresh()  // a publishing full refresh supersedes the held poll
         let full = try #require(store.lastFetchReport)
-        #expect(full.queries.count == LeagueCatalog.defaultQueries.count + Self.fallbackRows)
+        #expect(full.kind == .full)
 
         await loader.releaseHeld()
         await settle(400)
+        #expect(store.lastDiscardedPollReason == .supersededByFullRefresh)
         store.setLiveContentVisible(false, owner: owner)
         #expect(store.lastFetchReport == full)
+    }
+
+    /// T1/T4: a poll discarded by last-owner cancellation is distinguishable from a superseded one, and its
+    /// late completion neither publishes games nor a report.
+    @Test func cancelledPollRecordsCancelledDiscard() async throws {
+        let loader = ModeLoader(.payload(payload))
+        let clock = ManualPlaybackClock()
+        let store = store(loader, clock: clock)
+        let games = store.games
+        await loader.hold()
+        store.setLiveContentVisible(true, owner: owner)
+        await settle(400)
+        #expect(await loader.entered > 0)
+        store.setLiveContentVisible(false, owner: owner)
+        await settle(400)
+        await loader.stopHolding()
+        await loader.releaseHeld()
+        await settle(400)
+        #expect(store.lastDiscardedPollReason == .cancelled)
+        #expect(store.games == games)
+        #expect(store.lastFetchReport == nil)
+    }
+
+    /// T1: full and poll reports are distinguishable, with trigger/completion/publication times present.
+    @Test func pollReportIsDistinguishableFromFullReport() async throws {
+        let loader = ModeLoader(.payload(payload))
+        let fullStore = store(loader)
+        await fullStore.refresh()
+        let full = try #require(fullStore.lastFetchReport)
+        #expect(full.kind == .full)
+        #expect(full.startedAt != nil)
+        #expect(full.publishedAt != nil)
+
+        let clock = ManualPlaybackClock()
+        let pollStore = store(loader, clock: clock)
+        pollStore.setLiveContentVisible(true, owner: owner)
+        await settle(600)
+        pollStore.setLiveContentVisible(false, owner: owner)
+        let poll = try #require(pollStore.lastFetchReport)
+        #expect(poll.kind == .poll)
+        #expect(poll.startedAt != nil && poll.publishedAt != nil)
+        #expect(!poll.queries.isEmpty)
     }
 
     @Test func cancelledFetchKeepsPreviousReportAndGames() async throws {
@@ -317,9 +358,8 @@ struct ScheduleDiagnosticsTests {
         let clock = ManualPlaybackClock()
         let store = store(loader, clock: clock)
         store.setVerboseRequestLogging(true)
-        store.setLiveContentVisible(true, owner: owner)
         await loader.hold()
-        await clock.advance(by: 30)
+        store.setLiveContentVisible(true, owner: owner)
         await settle(400)
         #expect(await loader.entered > 0)
 

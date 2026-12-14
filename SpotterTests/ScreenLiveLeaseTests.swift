@@ -14,7 +14,7 @@ struct ScreenLiveLeaseTests {
         let h = ScheduleLeaseHarness()
         let games = lease(h), detail = lease(h), league = lease(h)
         for l in [games, detail, league] { l.update(needsPolling: true, isPresented: true, isForeground: true) }
-        await settle()
+        await h.waitForParkedPollLoop()  // immediate first poll completes, then the loop parks
         #expect(h.clock.pendingSleeps == 1)
 
         // `.inactive` alone is still foreground: nothing changes.
@@ -22,14 +22,14 @@ struct ScreenLiveLeaseTests {
 
         games.update(needsPolling: true, isPresented: true, isForeground: false)
         detail.update(needsPolling: true, isPresented: true, isForeground: false)
-        await settle()
+        await h.waitForParkedPollLoop()
         #expect(h.clock.pendingSleeps == 1)  // the league screen's own lease still holds the loop
         league.update(needsPolling: true, isPresented: true, isForeground: false)
         await settle()
         #expect(h.clock.pendingSleeps == 0)  // all backgrounded: loop stopped
 
         games.update(needsPolling: true, isPresented: true, isForeground: true)
-        await settle()
+        await h.waitForParkedPollLoop()
         #expect(h.clock.pendingSleeps == 1)
         await h.clock.advance(by: 30)
         await settle(400)
@@ -55,11 +55,11 @@ struct ScreenLiveLeaseTests {
         await settle()
         #expect(h.clock.pendingSleeps == 0)
         page.update(needsPolling: true, isPresented: true, isForeground: true)
-        await tick()
+        await h.waitForParkedPollLoop()
         page.update(needsPolling: true, isPresented: true, isForeground: true)
+        await h.waitForParkedPollLoop()
         #expect(h.clock.pendingSleeps == 1)
         page.update(needsPolling: false, isPresented: true, isForeground: true)
     }
 
-    private func tick() async { await settle() }
 }

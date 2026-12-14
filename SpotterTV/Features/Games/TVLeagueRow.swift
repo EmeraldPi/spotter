@@ -3,7 +3,9 @@ import SpotterFeed
 
 struct TVLeagueRow: View {
     let row: LeagueRow
+    var staleLiveGameIDs: Set<String> = []
     @Environment(PreferencesStore.self) private var preferencesStore
+    @Environment(\.staleLiveGameIDs) private var inheritedStaleLiveGameIDs
 
     static func accessibilityLabel(leagueName: String, gameCount: Int) -> String {
         "\(leagueName), \(gameCount) \(gameCount == 1 ? "game" : "games")"
@@ -47,5 +49,6 @@ struct TVLeagueRow: View {
             .contentMargins(.horizontal, 80, for: .scrollContent)
         }
         .focusSection()
+        .environment(\.staleLiveGameIDs, inheritedStaleLiveGameIDs.union(staleLiveGameIDs))
     }
 }

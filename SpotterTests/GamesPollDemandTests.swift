@@ -79,7 +79,7 @@ import Testing
         let needs = ScheduleStore.needsPolling(in: [g], now: kickoff.addingTimeInterval(-60))
         #expect(needs)
         lease.update(needsPolling: needs, isPresented: true, isForeground: true)
-        await settle()
+        await h.waitForParkedPollLoop()  // immediate first poll completes, then the loop parks
         #expect(h.clock.pendingSleeps == 1)
         lease.update(needsPolling: needs, isPresented: true, isForeground: false)
         await settle()

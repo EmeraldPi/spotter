@@ -72,6 +72,72 @@ import Testing
         #expect(result.games.first { $0.id == first.id }?.name == "VERSION-RANGE")
     }
 
+    private actor QueryResultLog {
+        private(set) var results: [(LeagueQuery, [Game])] = []
+        func append(_ query: LeagueQuery, _ games: [Game]) { results.append((query, games)) }
+        func queries() -> [LeagueQuery] { results.map(\.0) }
+    }
+
+    private actor FlagBox {
+        private(set) var set = false
+        func raise() { set = true }
+    }
+
+    /// T4: a completed query's games are delivered through `onQueryResult` while a slower query is still held;
+    /// completion order does not change the final merged result.
+    @Test func completedQueryPublishesIncrementallyWhileSlowerQueryHeld() async throws {
+        let loader = ScriptedScheduleLoader([
+            ("league=nba", [.ok(try loadFixture("header-nba"))]),
+            ("league=nfl", [.ok(try loadFixture("header-nfl"))]),
+        ])
+        await loader.hold(matching: "league=nfl")
+        let log = QueryResultLog()
+        let finished = FlagBox()
+        let calendar = calendar
+        let task = Task {
+            let client = ESPNScheduleClient(loader: loader)
+            let result = await client.fetch([nba, nfl], now: Date(), calendar: calendar) { _ in } onQueryResult: { query, games in
+                await log.append(query, games)
+            }
+            await finished.raise()
+            return result
+        }
+        var spins = 0
+        while await log.queries() != [nba], spins < 20_000 {
+            await Task.yield()
+            spins += 1
+        }
+        #expect(await log.queries() == [nba])
+        #expect(await finished.set == false)
+        let nbaIDs = Set(try ESPNHeaderDecoder.decode(loadFixture("header-nba")).map(\.id))
+        let firstGames = await log.results.first?.1 ?? []
+        #expect(Set(firstGames.map(\.id)) == nbaIDs)
+        await loader.releaseHeld()
+        let result = await task.value
+        #expect(await log.queries() == [nba, nfl])
+        let nflIDs = Set(try ESPNHeaderDecoder.decode(loadFixture("header-nfl")).map(\.id))
+        #expect(Set(result.games.map(\.id)).isSuperset(of: nbaIDs.union(nflIDs)))
+    }
+
+    /// T4: a multi-URL query's games are combined in deterministic URL order (today's leg wins a shared id).
+    @Test func incrementalMultiURLQueryCombinesLegsInURLOrder() async throws {
+        let first = try firstGame()
+        let loader = ScriptedScheduleLoader([
+            ("dates=20261117", [.ok(try variant("VERSION-TODAY", original: first.name))]),
+            ("dates=20261118", [.ok(try variant("VERSION-TOMORROW", original: first.name))]),
+        ])
+        let log = QueryResultLog()
+        let perDay = LeagueQuery(sport: .basketball, leagueSlug: "nba", dates: .perDay)
+        let now = Date(timeIntervalSince1970: 1_794_934_800)
+        _ = await ESPNScheduleClient(loader: loader).fetch([perDay], now: now, calendar: calendar) { _ in } onQueryResult: { query, games in
+            await log.append(query, games)
+        }
+        let games = await log.results.first?.1 ?? []
+        #expect(await log.queries() == [perDay])
+        #expect(games.filter { $0.id == first.id }.count == 1)
+        #expect(games.first { $0.id == first.id }?.name == "VERSION-TODAY")
+    }
+
     @Test func perDayTodayWinsOverTomorrow() async throws {
         let first = try firstGame()
         let loader = StubLoader([

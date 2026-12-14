@@ -7,8 +7,14 @@ struct HeroGameCard: View {
 
     @ScaledMetric(relativeTo: .body) private var scaledWidth = FeedCardLayout.heroBaseWidth
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.staleLiveGameIDs) private var staleLiveGameIDs
+    @Environment(\.feedNowForLiveCards) private var feedNow
     @Environment(MatchStore.self) private var matchStore
     @Environment(SourcesStore.self) private var sourcesStore
+
+    private var presentationNow: Date { feedNow ?? .now }
+    private var isUpdateDelayed: Bool { game.isUpdateDelayed(in: staleLiveGameIDs, at: presentationNow) }
+    private var isEffectivelyLive: Bool { game.isEffectivelyLive(at: presentationNow, staleLiveGameIDs: staleLiveGameIDs) }
 
     var body: some View {
         NavigationLink(value: GameRoute.game(id: game.id)) {
@@ -26,7 +32,7 @@ struct HeroGameCard: View {
                             .foregroundStyle(.yellow)
                     }
                     Spacer()
-                    if game.isLive {
+                    if isEffectivelyLive {
                         LiveBadge(text: game.status.shortDetail)
                     }
                 }
@@ -37,7 +43,11 @@ struct HeroGameCard: View {
                     Spacer()
                     HeroTeamColumn(competitor: game.home)
                 }
-                if !game.isLive && game.status.state == .final {
+                if isUpdateDelayed {
+                    Text("Update delayed")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.8))
+                } else if !isEffectivelyLive && game.status.state == .final {
                     Text(game.status.shortDetail)
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.8))
@@ -54,7 +64,7 @@ struct HeroGameCard: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(game.accessibilitySummary + (isFavorite ? ", favorite team" : "") + streamsSuffix)
+        .accessibilityLabel(game.accessibilitySummary(at: presentationNow, isUpdateDelayed: isUpdateDelayed) + (isFavorite ? ", favorite team" : "") + streamsSuffix)
         .gameContextMenu(for: game)
     }
 

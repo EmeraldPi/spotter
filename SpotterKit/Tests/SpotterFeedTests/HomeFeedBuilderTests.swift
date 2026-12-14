@@ -209,6 +209,64 @@ struct HomeFeedBuilderTests {
         #expect(build([g]).featured.isEmpty)
     }
 
+    // MARK: Stale live treatment (T5) — last score kept, live priority/badge lost, card reachable
+
+    func liveScored(id: String, league: League, start: Date, home: String = "h", awayScore: String = "1", homeScore: String = "0") -> Game {
+        let base = makeGame(id: id, league: league, start: start, state: .live, home: home)
+        return Game(
+            id: base.id, league: base.league, startDate: base.startDate, name: base.name, shortName: base.shortName,
+            status: GameStatus(state: .live, shortDetail: "Q3", detail: "3rd Quarter"),
+            away: scored(base.away, awayScore), home: scored(base.home, homeScore), broadcasts: [])
+    }
+
+    func buildStale(_ games: [Game], stale: Set<String>, filter: FeedFilter = FeedFilter(), prefs: Preferences = Preferences()) -> HomeFeed {
+        HomeFeedBuilder.build(games: games, day: .today, filter: filter, preferences: prefs, now: now, calendar: nyCalendar, staleLiveGameIDs: stale)
+    }
+
+    @Test func staleLiveLosesFeaturedPriorityButStaysInRowsWithScore() {
+        let lg = makeLeague("nba")
+        let staleGame = liveScored(id: "stale", league: lg, start: now.addingTimeInterval(-3600), awayScore: "2")
+        let liveGame = liveScored(id: "live", league: lg, start: now.addingTimeInterval(-1800))
+        let feed = buildStale([staleGame, liveGame], stale: ["stale"])
+        #expect(feed.featured.map(\.id) == ["live"])
+        #expect(feed.rows.flatMap(\.games).map(\.id).contains("stale"))
+        #expect(feed.rows.flatMap(\.games).first { $0.id == "stale" }?.away.score == "2")
+        #expect(feed.staleLiveGameIDs == ["stale"])
+    }
+
+    @Test func staleLiveFavoriteAlsoLosesLiveFeaturedPriority() {
+        let lg = makeLeague("nba")
+        let prefs = Preferences(favoriteTeams: [favorite(lg, "fav")])
+        let staleFav = liveScored(id: "stale", league: lg, start: now.addingTimeInterval(-3600), home: "fav")
+        let feed = buildStale([staleFav], stale: ["stale"], prefs: prefs)
+        #expect(feed.featured.isEmpty)
+        #expect(feed.rows.flatMap(\.games).map(\.id) == ["stale"])
+    }
+
+    @Test func staleLiveExcludedFromLiveOnlyFilter() {
+        let lg = makeLeague("nba")
+        let staleGame = liveScored(id: "stale", league: lg, start: now.addingTimeInterval(-3600))
+        let liveGame = liveScored(id: "live", league: lg, start: now.addingTimeInterval(-1800))
+        let feed = buildStale([staleGame, liveGame], stale: ["stale"], filter: FeedFilter(liveOnly: true))
+        #expect(feed.rows.flatMap(\.games).map(\.id) == ["live"])
+    }
+
+    @Test func staleLiveFromYesterdayStillReachableInTodayRows() {
+        let lg = makeLeague("nba")
+        let g = liveScored(id: "late", league: lg, start: local(2026, 11, 16, 23, 30))
+        let early = local(2026, 11, 17, 1, 0)
+        let feed = HomeFeedBuilder.build(
+            games: [g], day: .today, filter: FeedFilter(), preferences: Preferences(), now: early, calendar: nyCalendar, staleLiveGameIDs: ["late"])
+        #expect(feed.rows.flatMap(\.games).map(\.id) == ["late"])
+        #expect(feed.featured.isEmpty)
+    }
+
+    @Test func withoutStaleSetLiveGamesKeepFeaturedPriority() {
+        let lg = makeLeague("nba")
+        let g = liveScored(id: "live", league: lg, start: now.addingTimeInterval(-3600))
+        #expect(build([g]).featured.map(\.id) == ["live"])
+    }
+
     @Test func availableSportsIgnoresFilters() {
         let nba = makeLeague("nba")
         let nhl = makeLeague("nhl", sport: .hockey)

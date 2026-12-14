@@ -22,14 +22,22 @@ public enum HomeFeedBuilder {
     }
 
     public static func build(
-        games all: [Game], day: ScheduleDay, filter: FeedFilter, preferences: Preferences, now: Date, calendar: Calendar
+        games all: [Game], day: ScheduleDay, filter: FeedFilter, preferences: Preferences, now: Date, calendar: Calendar,
+        staleLiveGameIDs: Set<String> = []
     ) -> HomeFeed {
         let dayGames = games(all, on: day, now: now, calendar: calendar)
         let present = Set(dayGames.map(\.league.sport))
         let availableSports = Sport.allCases.filter(present.contains)
 
+        // Effective live: within the sport's validity ceiling and not coverage-stale. Stale games stay
+        // reachable in their rows (day membership above still uses raw `isLive(at:)`) with their last
+        // score, but lose live-only inclusion and live Featured priority — like an expired live game.
+        func isEffectivelyLive(_ game: Game) -> Bool {
+            game.isLive(at: now) && !staleLiveGameIDs.contains(game.id)
+        }
+
         let filtered = dayGames.filter { game in
-            (!filter.liveOnly || game.isLive(at: now)) && (filter.sport.map { $0 == game.league.sport } ?? true)
+            (!filter.liveOnly || isEffectivelyLive(game)) && (filter.sport.map { $0 == game.league.sport } ?? true)
         }
 
         func involvesFavorite(_ g: Game) -> Bool {
@@ -45,15 +53,15 @@ public enum HomeFeedBuilder {
         }
 
         let candidates = filtered.filter { game in
-            guard game.isLive(at: now) || isSoon(game) || (game.status.state == .scheduled && involvesFavorite(game)) else {
+            guard isEffectivelyLive(game) || isSoon(game) || (game.status.state == .scheduled && involvesFavorite(game)) else {
                 return false
             }
             return !preferences.hiddenLeagueIDs.contains(game.league.id) || involvesFavorite(game)
         }
-        let live = candidates.filter { $0.isLive(at: now) }
+        let live = candidates.filter { isEffectivelyLive($0) }
         let liveFavorites = live.filter(involvesFavorite).sorted(by: byStart)
         let liveOthers = live.filter { !involvesFavorite($0) }.sorted(by: byStart)
-        let notLive = candidates.filter { !$0.isLive(at: now) }
+        let notLive = candidates.filter { !isEffectivelyLive($0) }
         let soon = notLive.filter(isSoon)
         let soonFavorites = soon.filter(involvesFavorite).sorted(by: byStart)
         let soonOthers = soon.filter { !involvesFavorite($0) }.sorted(by: byStart)
@@ -79,6 +87,6 @@ public enum HomeFeedBuilder {
                 return a.id < b.id
             }
 
-        return HomeFeed(featured: featured, rows: rows, availableSports: availableSports)
+        return HomeFeed(featured: featured, rows: rows, availableSports: availableSports, staleLiveGameIDs: staleLiveGameIDs)
     }
 }
