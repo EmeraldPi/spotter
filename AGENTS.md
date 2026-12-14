@@ -43,6 +43,7 @@ Spotter/                  iOS/iPadOS SwiftUI app target
 SpotterTV/                tvOS SwiftUI app target; shares Spotter/ files by exception-set membership (…0104; tests …0133)
 SpotterTests/             hosted iOS unit tests (Swift Testing)
 SpotterTVTests/           hosted tvOS unit tests (Swift Testing); SpotterTVUITests/ = XCUITest (remote-driven)
+SpotterUITests/          iOS XCUITest (single-player flows, standalone `SpotterUI` scheme — not in the default gate)
 SpotterKit/               local Swift package: SpotterModels, ESPNClient, IPTVKit, Matching, Storage, Playback, SpotterSearch, SpotterAbout, sync
 SpotterKit/Tests/         Swift Testing suites + Fixtures/ (recorded ESPN JSON, M3U, Xtream JSON, XMLTV)
 docs/superpowers/         specs/, plans/, verification/

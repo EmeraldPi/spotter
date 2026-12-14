@@ -55,6 +55,13 @@
 			remoteGlobalIDString = 5A0000000000000000000100;
 			remoteInfo = SpotterTV;
 		};
+		5A0000000000000000000169 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 5A0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 5A0000000000000000000002;
+			remoteInfo = Spotter;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
@@ -63,6 +70,7 @@
 		5A0000000000000000000101 /* SpotterTV.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SpotterTV.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		5A0000000000000000000131 /* SpotterTVTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SpotterTVTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		5A0000000000000000000141 /* SpotterTVUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SpotterTVUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		5A0000000000000000000160 /* SpotterUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SpotterUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -280,6 +288,11 @@
 			path = SpotterTVUITests;
 			sourceTree = "<group>";
 		};
+		5A0000000000000000000161 /* SpotterUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = SpotterUITests;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -342,6 +355,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		5A0000000000000000000164 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -353,6 +373,7 @@
 				5A0000000000000000000102 /* SpotterTV */,
 				5A0000000000000000000132 /* SpotterTVTests */,
 				5A0000000000000000000142 /* SpotterTVUITests */,
+				5A0000000000000000000161 /* SpotterUITests */,
 				5A0000000000000000000006 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -365,6 +386,7 @@
 				5A0000000000000000000101 /* SpotterTV.app */,
 				5A0000000000000000000131 /* SpotterTVTests.xctest */,
 				5A0000000000000000000141 /* SpotterTVUITests.xctest */,
+				5A0000000000000000000160 /* SpotterUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -509,6 +531,29 @@
 			productReference = 5A0000000000000000000141 /* SpotterTVUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		5A0000000000000000000162 /* SpotterUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5A0000000000000000000166 /* Build configuration list for PBXNativeTarget "SpotterUITests" */;
+			buildPhases = (
+				5A0000000000000000000163 /* Sources */,
+				5A0000000000000000000164 /* Frameworks */,
+				5A0000000000000000000165 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				5A000000000000000000016A /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				5A0000000000000000000161 /* SpotterUITests */,
+			);
+			name = SpotterUITests;
+			packageProductDependencies = (
+			);
+			productName = SpotterUITests;
+			productReference = 5A0000000000000000000160 /* SpotterUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -562,6 +607,7 @@
 				5A0000000000000000000100 /* SpotterTV */,
 				5A0000000000000000000130 /* SpotterTVTests */,
 				5A0000000000000000000140 /* SpotterTVUITests */,
+				5A0000000000000000000162 /* SpotterUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -596,6 +642,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		5A0000000000000000000145 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5A0000000000000000000165 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -640,6 +693,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		5A0000000000000000000163 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -657,6 +717,11 @@
 			isa = PBXTargetDependency;
 			target = 5A0000000000000000000100 /* SpotterTV */;
 			targetProxy = 5A0000000000000000000149 /* PBXContainerItemProxy */;
+		};
+		5A000000000000000000016A /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 5A0000000000000000000002 /* Spotter */;
+			targetProxy = 5A0000000000000000000169 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -1000,6 +1065,38 @@
 			};
 			name = Release;
 		};
+		5A0000000000000000000167 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 6;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.emeraldpi.spotterUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = Spotter;
+			};
+			name = Debug;
+		};
+		5A0000000000000000000168 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 6;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.emeraldpi.spotterUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = Spotter;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -1053,6 +1150,15 @@
 			buildConfigurations = (
 				5A0000000000000000000147 /* Debug */,
 				5A0000000000000000000148 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5A0000000000000000000166 /* Build configuration list for PBXNativeTarget "SpotterUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5A0000000000000000000167 /* Debug */,
+				5A0000000000000000000168 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
