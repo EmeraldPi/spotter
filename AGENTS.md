@@ -43,7 +43,7 @@ Spotter/                  iOS/iPadOS SwiftUI app target
 SpotterTV/                tvOS SwiftUI app target; shares Spotter/ files by exception-set membership (…0104; tests …0133)
 SpotterTests/             hosted iOS unit tests (Swift Testing)
 SpotterTVTests/           hosted tvOS unit tests (Swift Testing); SpotterTVUITests/ = XCUITest (remote-driven)
-SpotterUITests/          iOS XCUITest (single-player flows, standalone `SpotterUI` scheme — not in the default gate)
+SpotterUITests/          iOS XCUITest (single-player flows, `SpotterUI` scheme; in the `test.sh` gate — see Gate discipline)
 SpotterKit/               local Swift package: SpotterModels, ESPNClient, IPTVKit, Matching, Storage, Playback, SpotterSearch, SpotterAbout, sync
 SpotterKit/Tests/         Swift Testing suites + Fixtures/ (recorded ESPN JSON, M3U, Xtream JSON, XMLTV)
 docs/superpowers/         specs/, plans/, verification/
@@ -76,10 +76,10 @@ scripts/test-tv-assistive.sh voiceover|reduce-motion|differentiate-without-color
 ```
 
 **Gate discipline (owner-ordered 2026-12-02; the full tvOS UI suite is ~25 min — gate at the right level, not every level).**
-- Iteration (fix rounds, exploration): package tests plus FOCUSED suites only, via raw `xcodebuild -only-testing:<Suite>` (or `SPOTTER_TV_ONLY_TESTING` / `SPOTTER_TV_UI_ONLY_TESTING` for a scoped probe — note the script's required-suite gate still fails a scoped run by design, so scoped runs are evidence, never green gates). No full `test-tv.sh` per iteration.
-- Per-task gate (before claiming a task done): run the suites the diff touches plus their dependents — package-only changes gate on package + affected suites; a task touching TV UI gates the full `test-tv.sh`. A persistent derived-data dir is allowed for iteration AND per-task gates so builds stay incremental.
-- Cold gates (fresh `mktemp -d`, from-scratch build) are required only for the FINAL whole-branch verification (`test.sh`, `test-tv.sh`, `release-check.sh`) — that is where staleness masking gets caught. `release-check.sh` always runs cold (it validates the built product).
-- Unchanged: `test-tv.sh` fails on zero/skipped/failed executions; the required-suite lists are the contract; agent simulators only, never owner devices.
+- Iteration (fix rounds, exploration): package tests plus FOCUSED suites only, via raw `xcodebuild -only-testing:<Suite>` (or `SPOTTER_TV_ONLY_TESTING` / `SPOTTER_TV_UI_ONLY_TESTING` / `SPOTTER_UI_ONLY_TESTING` for a scoped probe — note the script's required-suite gate still fails a scoped run by design, so scoped runs are evidence, never green gates). No full `test-tv.sh` per iteration, and no full `test.sh` per iOS iteration.
+- Per-task gate (before claiming a task done): run the suites the diff touches plus their dependents — package-only changes gate on package + affected suites; a task touching TV UI gates the full `test-tv.sh`; a task touching iOS player/UI (`Spotter/Features/Player/`, player chrome, `SpotterUITests/`, the `SpotterUI` scheme) gates the full `scripts/test.sh`, whose required `ios-ui` leg is fail-closed. A persistent derived-data dir is allowed for iteration AND per-task gates so builds stay incremental.
+- Cold gates (fresh `mktemp -d`, from-scratch build) are required only for the FINAL whole-branch verification (`test.sh`, `test-tv.sh`, `release-check.sh`) — that is where staleness masking gets caught. `release-check.sh` always runs cold (it validates the built product). A cold `test.sh` includes the `ios-ui` leg (6 required `PlayerUITests` executions).
+- Unchanged: `test-tv.sh` and the `test.sh` `ios-ui` leg fail on zero/skipped/failed executions; the required-suite lists are the contract; `SPOTTER_IOS_SKIP_UI=1` prints `ios-ui: SKIPPED (not green)` and fails; agent simulators only, never owner devices.
 
 Toolchain: Xcode 27.2, Swift 6.4, Swift 6 language mode, strict concurrency. Deployment target iOS 26.0 / tvOS 26.0.
 
