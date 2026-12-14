@@ -5,7 +5,6 @@ import SwiftUI
 enum TeamColor {
     typealias RGB = (red: Double, green: Double, blue: Double)
 
-    static let fallback = Color(white: 0.35)
     static let minimumLuminance = 0.03
     static let maximumLuminance = 0.10
     private static let fallbackComponents: RGB = (0.35, 0.35, 0.35)
