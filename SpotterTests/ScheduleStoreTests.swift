@@ -369,4 +369,44 @@ struct ScheduleStoreTests {
         #expect(store.consecutiveLiveMisses(for: a.id) == 0)
         #expect(store.game(id: a.id)?.status.state == .live)
     }
+
+    /// T5 feedback loop: under Live-only a stale game leaves the presentation feed, so lease demand must
+    /// be derived stale-agnostic (as GamesView does) or the recovery poll never runs.
+    @Test func liveOnlyFilterKeepsPollingDemandWhileOnlyStaleGameRemains() async throws {
+        let start = Date().addingTimeInterval(-3600)
+        let nba = League(id: "basketball/nba", sport: .basketball, slug: "nba", name: "NBA", abbreviation: "NBA")
+        let a = traceGame(id: "401910007", league: nba, awayScore: "2", homeScore: "0", start: start)
+        let emptyNBA = try mutatedHeaderFixture("header-nba", eventID: a.id, date: start, empty: true)
+        let recovered = try mutatedHeaderFixture(
+            "header-nba", eventID: a.id, date: start, state: "in", awayScore: "3", homeScore: "0", shortDetail: "Q3")
+        let loader = TraceLoader(
+            nbaSteps: [.payload(emptyNBA), .payload(emptyNBA), .payload(emptyNBA), .payload(recovered)],
+            soccerPayload: emptyNBA)
+        let clock = ManualPlaybackClock()
+        let store = ScheduleStore(
+            previewGames: [a], client: ESPNScheduleClient(loader: loader),
+            sleep: { try await clock.sleep($0) }, elapsed: { clock.now })
+        let lease = ScreenLiveLease(owner: UUID()) { store.setLiveContentVisible($0, owner: $1) }
+        // Mirrors GamesView.content: demand comes from the stale-agnostic feed, presentation stays stale-aware.
+        func demand() -> Bool {
+            let now = Date()
+            let feed = HomeFeedBuilder.build(
+                games: store.games, day: .today, filter: FeedFilter(liveOnly: true), preferences: Preferences(),
+                now: now, calendar: .current, staleLiveGameIDs: [])
+            return ScheduleStore.needsPolling(in: feed.featured + feed.rows.flatMap(\.games), now: now)
+        }
+        lease.update(needsPolling: demand(), isPresented: true, isForeground: true)
+        for _ in 0..<2 {
+            await settle(400)
+            await clock.advance(by: 30)
+        }
+        await settle(400)  // polls at 0, 30, 60 s: three completed misses
+        #expect(store.staleLiveGameIDs.contains(a.id))
+        lease.update(needsPolling: demand(), isPresented: true, isForeground: true)
+        await clock.advance(by: 30)
+        await settle(400)
+        #expect(store.game(id: a.id)?.away.score == "3")  // the recovery poll still ran
+        #expect(!store.staleLiveGameIDs.contains(a.id))
+        lease.update(needsPolling: false, isPresented: false, isForeground: true)
+    }
 }

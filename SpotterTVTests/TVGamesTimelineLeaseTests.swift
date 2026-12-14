@@ -148,6 +148,21 @@ import Testing
         #expect(!TVGamesView.needsPolling(feed: filtered, now: now))
     }
 
+    @Test func liveOnlyStaleLiveGameStillCreatesPollingDemand() {
+        // Presentation under Live-only hides the stale game entirely; the lease demand feed (built
+        // stale-agnostic, as TVGamesView does) must still see the raw-live game or recovery polling stops.
+        let now = kickoff.addingTimeInterval(3600)
+        let g = game(state: .live, start: kickoff)
+        let presentation = HomeFeedBuilder.build(
+            games: [g], day: .today, filter: FeedFilter(liveOnly: true), preferences: Preferences(), now: now,
+            calendar: calendar, staleLiveGameIDs: [g.id])
+        #expect(!visibleIDs(presentation).contains(g.id))
+        let demand = HomeFeedBuilder.build(
+            games: [g], day: .today, filter: FeedFilter(liveOnly: true), preferences: Preferences(), now: now,
+            calendar: calendar, staleLiveGameIDs: [])
+        #expect(TVGamesView.needsPolling(feed: demand, now: now))
+    }
+
     @Test func leaseFollowsTheTimelineDecisionAcrossKickoffAndFinal() {
         let recorder = LeaseRecorder()
         let lease = ScreenLiveLease(owner: UUID()) { visible, _ in recorder.record(visible) }
