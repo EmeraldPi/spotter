@@ -78,6 +78,7 @@ fastlane/test_output
 # -----------------------------------------------------------------------------
 # .agents/ is intentionally TRACKED — it contains curated, project-specific
 # skills. Do not add a rule that ignores it.
+.atl/
 
 # -----------------------------------------------------------------------------
 # macOS
@@ -89,3 +90,10 @@ fastlane/test_output
 
 # Local issue tracker (.scratch/ markdown tasks for the OpenChamber Kanban board)
 .scratch/
+
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+# Local AI runtime state
+.atl/
