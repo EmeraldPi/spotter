@@ -53,7 +53,8 @@ public enum HomeFeedBuilder {
         }
 
         let candidates = filtered.filter { game in
-            guard isEffectivelyLive(game) || isSoon(game) || (game.status.state == .scheduled && involvesFavorite(game)) else {
+            let favoriteEligible = game.status.state == .scheduled || game.isLive(at: now)
+            guard isEffectivelyLive(game) || isSoon(game) || (favoriteEligible && involvesFavorite(game)) else {
                 return false
             }
             return !preferences.hiddenLeagueIDs.contains(game.league.id) || involvesFavorite(game)
@@ -65,9 +66,10 @@ public enum HomeFeedBuilder {
         let soon = notLive.filter(isSoon)
         let soonFavorites = soon.filter(involvesFavorite).sorted(by: byStart)
         let soonOthers = soon.filter { !involvesFavorite($0) }.sorted(by: byStart)
-        let laterFavorites = notLive.filter { !isSoon($0) }.sorted(by: byStart)
+        let laterFavorites = notLive.filter { $0.status.state == .scheduled && !isSoon($0) }.sorted(by: byStart)
+        let delayedFavorites = notLive.filter { $0.status.state == .live }.sorted(by: byStart)
         let featured = Array(
-            (liveFavorites + liveOthers + soonFavorites + soonOthers + laterFavorites).prefix(featuredLimit))
+            (liveFavorites + liveOthers + soonFavorites + soonOthers + laterFavorites + delayedFavorites).prefix(featuredLimit))
 
         let grouped = Dictionary(
             grouping: filtered.filter { !preferences.hiddenLeagueIDs.contains($0.league.id) }, by: \.league.id)
@@ -87,6 +89,14 @@ public enum HomeFeedBuilder {
                 return a.id < b.id
             }
 
-        return HomeFeed(featured: featured, rows: rows, availableSports: availableSports, staleLiveGameIDs: staleLiveGameIDs)
+        var feed = HomeFeed(featured: featured, rows: rows, availableSports: availableSports, staleLiveGameIDs: staleLiveGameIDs)
+        if filter.liveOnly && !staleLiveGameIDs.isEmpty {
+            feed.recoveryGames = dayGames.filter { game in
+                staleLiveGameIDs.contains(game.id) && game.isLive(at: now)
+                    && (filter.sport == nil || filter.sport == game.league.sport)
+                    && (!preferences.hiddenLeagueIDs.contains(game.league.id) || involvesFavorite(game))
+            }
+        }
+        return feed
     }
 }

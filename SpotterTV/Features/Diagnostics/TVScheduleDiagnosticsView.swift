@@ -11,7 +11,9 @@ struct TVScheduleDiagnosticsView: View {
         List {
             Section {
                 if let report = scheduleStore.lastFetchReport {
-                    ForEach(ScheduleDiagnosticsPresentation.rows(for: report, locale: locale, timeZone: timeZone)) { row in
+                    ForEach(ScheduleDiagnosticsPresentation.rows(
+                        for: report, locale: locale, timeZone: timeZone, verbose: scheduleStore.verboseRequestLogging
+                    )) { row in
                         VStack(alignment: .leading, spacing: 2) {
                             Text(row.title).font(.headline)
                             ForEach(Array(row.details.enumerated()), id: \.offset) { _, line in
@@ -31,6 +33,9 @@ struct TVScheduleDiagnosticsView: View {
             }
 
             Section(ScheduleDiagnosticsPresentation.recentLogsTitle) {
+                if scheduleStore.verboseRequestLogging, let reason = scheduleStore.lastDiscardedPollReason {
+                    Text(ScheduleDiagnosticsPresentation.discardText(reason)).focusable()
+                }
                 let entries = scheduleStore.diagnosticLogEntries
                 if entries.isEmpty {
                     Text(ScheduleDiagnosticsPresentation.noLogEntriesText).foregroundStyle(.secondary).focusable()

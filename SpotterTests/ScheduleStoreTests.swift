@@ -34,6 +34,7 @@ private actor TraceLoader: HTTPDataLoading {
     private var held: [CheckedContinuation<Void, Never>] = []
     private(set) var enteredNBA = 0
     private(set) var enteredSoccer = 0
+    private(set) var responseBytes = 0
 
     init(nbaSteps: [NBAStep], soccerPayload: Data, soccerHeld: Bool = false) {
         self.nbaSteps = nbaSteps
@@ -55,6 +56,7 @@ private actor TraceLoader: HTTPDataLoading {
             let step = nbaSteps.count > 1 ? nbaSteps.removeFirst() : (nbaSteps.first ?? .status(500))
             switch step {
             case .payload(let data):
+                responseBytes += data.count
                 return (data, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
             case .status(let code):
                 return (Data(), HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: nil, headerFields: nil)!)
@@ -62,6 +64,7 @@ private actor TraceLoader: HTTPDataLoading {
         }
         enteredSoccer += 1
         if soccerHeld { await withCheckedContinuation { held.append($0) } }
+        responseBytes += soccerPayload.count
         return (soccerPayload, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
     }
 
@@ -254,30 +257,34 @@ struct ScheduleStoreTests {
 
     /// T4 trace, step 1: live A (NBA) returns 2–0 while live B's league (soccer) is still held. A's new score
     /// must be visible in the store while the slower query has not completed.
-    @Test func livePollPublishesCompletedQueryWhileSlowerQueryIsHeld() async throws {
+    @Test(arguments: ["in", "post"])
+    func livePollPublishesCompletedQueryWhileSlowerQueryIsHeld(state: String) async throws {
         let start = Date().addingTimeInterval(-3600)
         let nba = League(id: "basketball/nba", sport: .basketball, slug: "nba", name: "NBA", abbreviation: "NBA")
         let epl = League(id: "soccer/eng.1", sport: .soccer, slug: "eng.1", name: "EPL", abbreviation: "EPL")
         let a = traceGame(id: "401910007", league: nba, awayScore: "1", homeScore: "0", start: start)
         let b = traceGame(id: "trace-b", league: epl, awayScore: "0", homeScore: "0", start: start)
+        let secondNBA = traceGame(id: "second-nba", league: nba, awayScore: "0", homeScore: "0", start: start)
         let updated = try mutatedHeaderFixture(
-            "header-nba", eventID: a.id, date: start, state: "in", awayScore: "2", homeScore: "0", shortDetail: "Q2")
+            "header-nba", eventID: a.id, date: start, state: state, awayScore: "2", homeScore: "0", shortDetail: "Q2")
         let emptySoccer = try mutatedHeaderFixture("header-soccer-discovery", eventID: "unused", date: start, empty: true)
         let loader = TraceLoader(nbaSteps: [.payload(updated)], soccerPayload: emptySoccer, soccerHeld: true)
         let store = ScheduleStore(
-            previewGames: [a, b], client: ESPNScheduleClient(loader: loader))
+            previewGames: [a, secondNBA, b], client: ESPNScheduleClient(loader: loader))
 
         let poll = Task { await store.refreshLive() }
-        var spins = 0
-        while store.game(id: a.id)?.away.score != "2", spins < 20_000 {
-            await Task.yield()
-            spins += 1
-        }
+        // Query completion follows the incremental callback, irrespective of task scheduling.
+        while store.diagnosticLogEntries.isEmpty { await Task.yield() }
+        #expect(store.game(id: a.id)?.status.state == (state == "in" ? .live : .final))
         #expect(store.game(id: a.id)?.away.score == "2")
         #expect(store.game(id: b.id)?.away.score == "0")
         await loader.releaseSoccer()
         await poll.value
         #expect(store.game(id: a.id)?.away.score == "2")
+        #expect(await loader.enteredNBA == 1)
+        #expect(await loader.enteredSoccer == 1)
+        #expect(await loader.responseBytes == updated.count + emptySoccer.count)
+        print("Fixture \(state): \(updated.count + emptySoccer.count) bytes, 2 requests")
     }
 
     /// T1+T5 full trace: A updates, is then omitted by a successful poll, its query fails, it is omitted again
@@ -387,24 +394,26 @@ struct ScheduleStoreTests {
             previewGames: [a], client: ESPNScheduleClient(loader: loader),
             sleep: { try await clock.sleep($0) }, elapsed: { clock.now })
         let lease = ScreenLiveLease(owner: UUID()) { store.setLiveContentVisible($0, owner: $1) }
-        // Mirrors GamesView.content: demand comes from the stale-agnostic feed, presentation stays stale-aware.
+        // Exercise the actual presentation feed, including its recovery demand.
         func demand() -> Bool {
             let now = Date()
             let feed = HomeFeedBuilder.build(
                 games: store.games, day: .today, filter: FeedFilter(liveOnly: true), preferences: Preferences(),
-                now: now, calendar: .current, staleLiveGameIDs: [])
-            return ScheduleStore.needsPolling(in: feed.featured + feed.rows.flatMap(\.games), now: now)
+                now: now, calendar: .current, staleLiveGameIDs: store.staleLiveGameIDs)
+            return ScheduleStore.needsPolling(in: feed.pollingGames, now: now)
         }
         lease.update(needsPolling: demand(), isPresented: true, isForeground: true)
         for _ in 0..<2 {
-            await settle(400)
+            await clock.waitForSleep()
             await clock.advance(by: 30)
         }
-        await settle(400)  // polls at 0, 30, 60 s: three completed misses
+        await clock.waitForSleep()  // polls at 0, 30, 60 s: three completed misses
         #expect(store.staleLiveGameIDs.contains(a.id))
         lease.update(needsPolling: demand(), isPresented: true, isForeground: true)
+        #expect(demand())
+        guard demand() else { return }
         await clock.advance(by: 30)
-        await settle(400)
+        await clock.waitForSleep()
         #expect(store.game(id: a.id)?.away.score == "3")  // the recovery poll still ran
         #expect(!store.staleLiveGameIDs.contains(a.id))
         lease.update(needsPolling: false, isPresented: false, isForeground: true)

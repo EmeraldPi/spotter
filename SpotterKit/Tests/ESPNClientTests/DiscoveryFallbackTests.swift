@@ -23,12 +23,13 @@ import Testing
 
     private func fetch(
         _ queries: [LeagueQuery] = LeagueCatalog.defaultQueries, loader: ScriptedScheduleLoader,
-        clock: ScheduleTestClock = ScheduleTestClock(autoAdvance: true)
+        clock: ScheduleTestClock = ScheduleTestClock(autoAdvance: true),
+        onResult: @escaping @Sendable (LeagueQuery, [Game]) async -> Void = { _, _ in }
     ) async -> ScheduleFetchResult {
         let client = ESPNScheduleClient(
             loader: loader, sleep: { try await clock.sleep($0) }, timestamp: { Date(timeIntervalSince1970: 0) },
             elapsed: { await clock.now })
-        return await client.fetch(queries, now: now, calendar: calendar)
+        return await client.fetch(queries, now: now, calendar: calendar, onQueryResult: onResult)
     }
 
     /// Healthy answers for every catalog URL, optionally preceded by overrides.
@@ -128,7 +129,12 @@ import Testing
                 ("header?sport=tennis&dates=20261118", [.ok(Data(), status: 502)]),
                 ("header?sport=tennis&dates=20261117", [.ok(Data(Self.primaryTennisDay.utf8))]),
             ]))
-        let result = await fetch(loader: loader)
+        let result = await fetch(loader: loader) { query, games in
+            if query.endpoint == .personalized {
+                #expect(!games.contains { $0.id == "7000~7000-a" })
+                #expect(games.contains { $0.id == "7000~7000002" })
+            }
+        }
         return (result.games, await personalizedRequests(loader))
     }
 

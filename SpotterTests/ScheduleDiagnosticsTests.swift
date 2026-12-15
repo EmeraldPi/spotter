@@ -368,6 +368,11 @@ struct ScheduleDiagnosticsTests {
         await store.refresh()
         let after = store.diagnosticLogEntries
         #expect(after.count > 0)
+        for entry in after {
+            if case .queryFinished(let row) = entry.event {
+                #expect(row.matchedTargetCount + row.missingTargetCount + row.failedTargetCount == 0)
+            }
+        }
 
         await loader.releaseHeld()  // the older poll finishes late
         await settle(400)

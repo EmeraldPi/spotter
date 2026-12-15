@@ -33,14 +33,7 @@ struct GamesView: View {
             games: scheduleStore.games, day: day, filter: filter,
             preferences: preferencesStore.preferences, now: now, calendar: .current,
             staleLiveGameIDs: scheduleStore.staleLiveGameIDs)
-        // Lease demand ignores stale presentation: under Live-only a stale game leaves the presentation
-        // feed, and deriving demand from it would cancel the very polls that can recover it.
-        let demandFeed = scheduleStore.staleLiveGameIDs.isEmpty ? feed : HomeFeedBuilder.build(
-            games: scheduleStore.games, day: day, filter: filter,
-            preferences: preferencesStore.preferences, now: now, calendar: .current,
-            staleLiveGameIDs: [])
-        let visibleGames = demandFeed.featured + demandFeed.rows.flatMap(\.games)
-        let needsPolling = ScheduleStore.needsPolling(in: visibleGames, now: now)
+        let needsPolling = ScheduleStore.needsPolling(in: feed.pollingGames, now: now)
 
         let presentation = GamesEmptyPresentation.resolve(
             hasFetched: scheduleStore.lastFullFetch != nil, isRefreshing: scheduleStore.isRefreshing,

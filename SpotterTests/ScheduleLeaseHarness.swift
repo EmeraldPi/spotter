@@ -28,10 +28,8 @@ struct ScheduleLeaseHarness {
     var liveState: GameState? { store.game(id: liveGame.id)?.status.state }
 
     /// Waits until an immediate first poll has finished and the loop is parked on its next deadline
-    /// (`pendingSleeps == 1`). Bounded: if the loop never parks, the caller's expectation fails.
+    /// (`pendingSleeps == 1`) without a wall-clock delay.
     func waitForParkedPollLoop() async {
-        for _ in 0..<200 where clock.pendingSleeps == 0 {
-            try? await Task.sleep(for: .milliseconds(5))
-        }
+        await clock.waitForSleep()
     }
 }

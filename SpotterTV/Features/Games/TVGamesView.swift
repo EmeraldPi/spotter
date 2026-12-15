@@ -33,13 +33,7 @@ struct TVGamesView: View {
             games: scheduleStore.games, day: day, filter: filter,
             preferences: preferencesStore.preferences, now: now, calendar: .current,
             staleLiveGameIDs: scheduleStore.staleLiveGameIDs)
-        // Lease demand ignores stale presentation: under Live-only a stale game leaves the presentation
-        // feed, and deriving demand from it would cancel the very polls that can recover it.
-        let demandFeed = scheduleStore.staleLiveGameIDs.isEmpty ? feed : HomeFeedBuilder.build(
-            games: scheduleStore.games, day: day, filter: filter,
-            preferences: preferencesStore.preferences, now: now, calendar: .current,
-            staleLiveGameIDs: [])
-        let needsPolling = Self.needsPolling(feed: demandFeed, now: now)
+        let needsPolling = Self.needsPolling(feed: feed, now: now)
 
         let presentation = GamesEmptyPresentation.resolve(
             hasFetched: scheduleStore.lastFullFetch != nil, isRefreshing: scheduleStore.isRefreshing,
@@ -106,6 +100,6 @@ extension TVGamesView {
     /// Pure, with an explicit `now`, so hosted tests drive the minute timeline's decisions without rendering
     /// `TimelineView` or sleeping.
     static func needsPolling(feed: HomeFeed, now: Date) -> Bool {
-        ScheduleStore.needsPolling(in: feed.featured + feed.rows.flatMap(\.games), now: now)
+        ScheduleStore.needsPolling(in: feed.pollingGames, now: now)
     }
 }

@@ -58,12 +58,17 @@ public actor ESPNScheduleClient {
                 if !fallbackQueries.contains(fallback) { fallbackQueries.append(fallback) }
             }
         }
+        // Fallback delivery must obey the same primary precedence as the final batch.
+        let primaryIDs = fallbackQueries.isEmpty ? Set<String>() : Set(
+            phaseOne.loads.values.flatMap { $0.games?.map(\.id) ?? [] })
         let phaseTwo =
             fallbackQueries.isEmpty
             ? (loads: [:], diagnostics: [ScheduleQueryDiagnostic?]())
             : await Self.runPhase(
                 fallbackQueries, now: now, calendar: calendar, loader: loader, sleep: sleep, timestamp: timestamp,
-                elapsed: elapsed, onDiagnostic: onDiagnostic, onQueryResult: onQueryResult)
+                elapsed: elapsed, onDiagnostic: onDiagnostic, onQueryResult: { query, games in
+                    await onQueryResult(query, games.filter { !primaryIDs.contains($0.id) })
+                })
 
         // Merge phase 1 then phase 2, each in catalog order then URL order, so "first occurrence wins" is
         // deterministic and a primary game beats a fallback copy. Failure accounting comes from phase 1 only.

@@ -37,15 +37,16 @@ struct ScheduleLeaseTests {
     private let b = UUID()
 
     private func tick(_ h: ScheduleLeaseHarness, seconds: Int = 30) async {
+        await h.waitForParkedPollLoop()
         await h.clock.advance(by: seconds)
-        await settle(400)
+        await h.waitForParkedPollLoop()
     }
 
     /// T3: the first eligible lease polls immediately when due — no 30 s wait before the first tick.
     @Test func firstLeasePollsImmediatelyWithoutWaitingForTheInterval() async {
         let h = ScheduleLeaseHarness()
         h.store.setLiveContentVisible(true, owner: a)
-        await settle(400)
+        await h.waitForParkedPollLoop()
         #expect(await h.loader.entered > 0)
         h.store.setLiveContentVisible(false, owner: a)
     }
@@ -54,8 +55,8 @@ struct ScheduleLeaseTests {
         let h = ScheduleLeaseHarness()
         h.store.setLiveContentVisible(true, owner: a)
         h.store.setLiveContentVisible(true, owner: b)
-        await settle(400)  // immediate first poll completes, then the shared loop parks until its deadline
         await h.waitForParkedPollLoop()  // immediate first poll completes, then the shared loop parks
+        #expect(h.clock.pendingSleeps == 1)
         h.store.setLiveContentVisible(false, owner: a)
         h.store.setLiveContentVisible(false, owner: b)
     }
@@ -75,14 +76,13 @@ struct ScheduleLeaseTests {
     @Test func repeatingAnOwnersTrueDoesNotResetTheDeadline() async {
         let h = ScheduleLeaseHarness()
         h.store.setLiveContentVisible(true, owner: b)
-        await settle(400)
+        await h.waitForParkedPollLoop()
         let firstPollRequests = await h.loader.entered
         #expect(firstPollRequests > 0)  // immediate first poll
         await tick(h, seconds: 20)
         #expect(await h.loader.entered == firstPollRequests)
         h.store.setLiveContentVisible(true, owner: b)
         h.store.setLiveContentVisible(true, owner: a)
-        await settle(200)
         #expect(await h.loader.entered == firstPollRequests)
         await tick(h, seconds: 10)
         #expect(await h.loader.entered > firstPollRequests)
@@ -94,13 +94,13 @@ struct ScheduleLeaseTests {
     @Test func leaseWithinThirtySecondsOfCoveringAttemptWaitsForDeadline() async {
         let h = ScheduleLeaseHarness()
         h.store.setLiveContentVisible(true, owner: a)
-        await settle(400)
+        await h.waitForParkedPollLoop()
         let firstPollRequests = await h.loader.entered
         #expect(firstPollRequests > 0)
         h.store.setLiveContentVisible(false, owner: a)
-        await settle(200)
+        while h.clock.pendingSleeps > 0 { await Task.yield() }
         h.store.setLiveContentVisible(true, owner: a)
-        await settle(200)
+        await h.waitForParkedPollLoop()
         #expect(await h.loader.entered == firstPollRequests)  // coalesced with the recent covering attempt
         await tick(h)
         #expect(await h.loader.entered > firstPollRequests)
@@ -110,13 +110,13 @@ struct ScheduleLeaseTests {
     @Test func removingTheLastOwnerCancelsPolling() async {
         let h = ScheduleLeaseHarness()
         h.store.setLiveContentVisible(true, owner: a)
-        await settle(400)
+        await h.waitForParkedPollLoop()
         let requests = await h.loader.entered
         #expect(requests > 0)  // the immediate first poll
         h.store.setLiveContentVisible(false, owner: a)
-        await settle()
+        while h.clock.pendingSleeps > 0 { await Task.yield() }
         #expect(h.clock.pendingSleeps == 0)
-        await tick(h, seconds: 120)
+        await h.clock.advance(by: 120)
         #expect(await h.loader.entered == requests)
         h.store.setLiveContentVisible(false, owner: a)  // removing again is harmless
     }
@@ -125,8 +125,8 @@ struct ScheduleLeaseTests {
         let h = ScheduleLeaseHarness()
         h.store.setLiveContentVisible(true, owner: a)
         h.store.setLiveContentVisible(false, owner: b)
-        await settle(400)  // immediate first poll completes, then the loop parks until its deadline
         await h.waitForParkedPollLoop()  // immediate first poll completes, then the loop parks
+        #expect(h.clock.pendingSleeps == 1)
         h.store.setLiveContentVisible(false, owner: a)
     }
 
@@ -134,7 +134,7 @@ struct ScheduleLeaseTests {
         let h = ScheduleLeaseHarness()
         await h.loader.hold()
         h.store.setLiveContentVisible(true, owner: a)
-        await settle(400)
+        while await h.loader.entered == 0 { await Task.yield() }
         #expect(await h.loader.entered > 0)  // the tick's fetch is in flight, held
 
         await h.loader.setPayload(ScheduleLeaseHarness.fixture("header-soccer-discovery"))
@@ -143,7 +143,7 @@ struct ScheduleLeaseTests {
         let afterRefresh = h.store.games
 
         await h.loader.releaseHeld()
-        await settle(400)
+        await h.waitForParkedPollLoop()
         #expect(h.store.games == afterRefresh)
         h.store.setLiveContentVisible(false, owner: a)
     }
@@ -156,15 +156,14 @@ struct ScheduleLeaseTests {
             previewGames: PreviewData.games, client: ESPNScheduleClient(loader: loader),
             sleep: { try await clock.sleep($0) }, elapsed: { clock.now })
         store.setLiveContentVisible(true, owner: a)
-        await settle(600)
+        await clock.waitForSleep()
         let firstPollRequests = await loader.entered
         #expect(firstPollRequests > 0)
         #expect(clock.now == .seconds(12))
         await clock.advance(by: 17)
-        await settle(200)
         #expect(await loader.entered == firstPollRequests)
         await clock.advance(by: 1)
-        await settle(400)
+        await clock.waitForSleep()
         #expect(await loader.entered > firstPollRequests)
         store.setLiveContentVisible(false, owner: a)
     }
@@ -231,36 +230,90 @@ struct ScheduleLeaseTests {
             sleep: { try await clock.sleep($0) }, elapsed: { clock.now })
         await loader.hold()
         store.setLiveContentVisible(true, owner: a)
-        await settle(400)
+        while await loader.entered < 2 { await Task.yield() }
         let firstPollRequests = await loader.entered
         #expect(firstPollRequests > 0)
         await clock.advance(by: 120)
-        await settle(200)
         #expect(await loader.entered == firstPollRequests)  // still the one held poll
         await loader.stopHolding()
         await loader.releaseHeld()
-        await settle(800)
+        await clock.waitForSleep()
         #expect(await loader.entered == firstPollRequests * 2)  // one follow-up poll at completion, no burst
         await clock.advance(by: 29)
-        await settle(200)
         #expect(await loader.entered == firstPollRequests * 2)
         await clock.advance(by: 1)
-        await settle(400)
+        await clock.waitForSleep()
         #expect(await loader.entered > firstPollRequests * 2)
         store.setLiveContentVisible(false, owner: a)
+    }
+
+    @Test(arguments: [true, false])
+    func leaseWaitsForActiveFetchBeforeRearming(full: Bool) async {
+        let h = ScheduleLeaseHarness()
+        await h.loader.hold()
+        let refresh = Task {
+            if full { await h.store.refresh() }
+            else { h.store.setLiveContentVisible(true, owner: a) }
+        }
+        while await h.loader.entered == 0 { await Task.yield() }
+        if !full { h.store.setLiveContentVisible(false, owner: a) }
+        h.store.setLiveContentVisible(true, owner: a)
+        defer { h.store.setLiveContentVisible(false, owner: a) }
+        #expect(h.clock.pendingSleeps == 0)
+        await h.loader.stopHolding()
+        await h.loader.releaseHeld()
+        await refresh.value
+        await h.waitForParkedPollLoop()
+        if !full { #expect(h.store.lastDiscardedPollReason == .cancelled) }
+        #expect(h.clock.pendingSleeps == 1)
+    }
+
+    @Test func leaseChurnPreservesDeadline() async throws {
+        let h = ScheduleLeaseHarness(payload: try liveNowPayload())
+        h.store.setLiveContentVisible(true, owner: a)
+        defer { h.store.setLiveContentVisible(false, owner: a) }
+        await h.waitForParkedPollLoop()
+        let first = await h.loader.entered
+        for _ in 0..<5 {
+            await h.clock.advance(by: 5)
+            h.store.setLiveContentVisible(false, owner: a)
+            while h.clock.pendingSleeps > 0 { await Task.yield() }
+            h.store.setLiveContentVisible(true, owner: a)
+            await h.waitForParkedPollLoop()
+            #expect(await h.loader.entered == first)
+        }
+        await tick(h, seconds: 5)
+        #expect(await h.loader.entered > first)
+    }
+
+    @Test func fullRefreshAcrossDeadlineResumesAtNextDueStart() async throws {
+        let h = ScheduleLeaseHarness(payload: try liveNowPayload())
+        h.store.setLiveContentVisible(true, owner: a)
+        defer { h.store.setLiveContentVisible(false, owner: a) }
+        await h.waitForParkedPollLoop()
+        await h.clock.advance(by: 1)
+        await h.loader.hold()
+        let refresh = Task { await h.store.refresh() }
+        while !h.store.isRefreshing { await Task.yield() }
+        await h.clock.advance(by: 30)
+        await h.loader.stopHolding()
+        await h.loader.releaseHeld()
+        await refresh.value
+        await h.waitForParkedPollLoop()
+        #expect(h.store.lastFetchReport?.kind == .poll)
     }
 
     /// T3: foregrounding inside 300 s does not duplicate a recent poll (and triggers no full refresh).
     @Test func foregroundKickDoesNotDuplicateRecentPoll() async {
         let h = ScheduleLeaseHarness()
         h.store.setLiveContentVisible(true, owner: a)
-        await settle(400)
+        await h.waitForParkedPollLoop()
         await h.clock.advance(by: 35)
-        await settle(400)
+        await h.waitForParkedPollLoop()
         let requests = await h.loader.entered
         #expect(requests > 0)
         await h.store.handleScenePhase(.active)
-        await settle(200)
+        await h.waitForParkedPollLoop()
         #expect(await h.loader.entered == requests)
         h.store.setLiveContentVisible(false, owner: a)
     }
@@ -278,12 +331,13 @@ struct ScheduleLeaseTests {
         let h = ScheduleLeaseHarness()
         await h.loader.hold()
         h.store.setLiveContentVisible(true, owner: a)
-        await settle(400)
+        while await h.loader.entered == 0 { await Task.yield() }
         let before = h.store.games
         h.store.setLiveContentVisible(false, owner: a)  // last owner leaves mid-fetch
         await h.loader.stopHolding()
         await h.loader.releaseHeld()
-        await settle(400)
+        while h.store.lastDiscardedPollReason == nil { await Task.yield() }
+        #expect(h.store.lastDiscardedPollReason == .cancelled)
         #expect(h.store.games == before)
     }
 }

@@ -219,6 +219,24 @@ struct HomeFeedBuilderTests {
             away: scored(base.away, awayScore), home: scored(base.home, homeScore), broadcasts: [])
     }
 
+    @Test func recoveryDemandHonorsFiltersFavoritesAndExpiry() {
+        let nba = makeLeague("nba")
+        let liveOnly = FeedFilter(liveOnly: true)
+        let a = liveScored(id: "a", league: nba, start: now, home: "fav")
+        let h = liveScored(id: "h", league: makeLeague("nhl", sport: .hockey), start: now)
+        let hockey = buildStale([a, h], stale: ["a", "h"], filter: FeedFilter(liveOnly: true, sport: .hockey))
+        #expect(hockey.isEmpty)
+        #expect(hockey.pollingGames == [h])
+        var hidden = Preferences()
+        hidden.hiddenLeagueIDs = [nba.id]
+        #expect(buildStale([a], stale: ["a"], filter: liveOnly, prefs: hidden).pollingGames.isEmpty)
+        hidden.favoriteTeams = [favorite(nba, "fav")]
+        #expect(buildStale([a], stale: ["a"], filter: liveOnly, prefs: hidden).pollingGames == [a])
+        let expired = liveScored(id: "e", league: nba, start: now.addingTimeInterval(-21600))
+        #expect(buildStale([expired], stale: ["e"], filter: liveOnly).pollingGames.isEmpty)
+        #expect(buildStale([a], stale: ["a"]).pollingGames.contains(a))
+    }
+
     func buildStale(_ games: [Game], stale: Set<String>, filter: FeedFilter = FeedFilter(), prefs: Preferences = Preferences()) -> HomeFeed {
         HomeFeedBuilder.build(games: games, day: .today, filter: filter, preferences: prefs, now: now, calendar: nyCalendar, staleLiveGameIDs: stale)
     }
@@ -238,9 +256,16 @@ struct HomeFeedBuilderTests {
         let lg = makeLeague("nba")
         let prefs = Preferences(favoriteTeams: [favorite(lg, "fav")])
         let staleFav = liveScored(id: "stale", league: lg, start: now.addingTimeInterval(-3600), home: "fav")
-        let feed = buildStale([staleFav], stale: ["stale"], prefs: prefs)
-        #expect(feed.featured.isEmpty)
-        #expect(feed.rows.flatMap(\.games).map(\.id) == ["stale"])
+        let live = liveScored(id: "live", league: lg, start: now)
+        let feed = buildStale([staleFav, live], stale: ["stale"], prefs: prefs)
+        #expect(feed.featured.map(\.id) == ["live", "stale"])
+        #expect(feed.rows.flatMap(\.games).map(\.id) == ["stale", "live"])
+        var hidden = prefs
+        hidden.hiddenLeagueIDs = [lg.id]
+        let delayed = buildStale([staleFav], stale: ["stale"], prefs: hidden)
+        #expect(delayed.rows.isEmpty)
+        #expect(delayed.featured == [staleFav])
+        #expect(buildStale([staleFav], stale: ["stale"], filter: FeedFilter(liveOnly: true), prefs: hidden).isEmpty)
     }
 
     @Test func staleLiveExcludedFromLiveOnlyFilter() {

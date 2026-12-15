@@ -42,6 +42,25 @@ struct ScheduleDiagnosticsPresentationTests {
         #expect(rows[1].details[5] == "32 sec")
     }
 
+    @Test func verboseOnlyAppendsAndLabelsFullRefreshes() {
+        let report = ScheduleFetchReport(queries: [query(.ok)], timestamp: when, duration: .seconds(1))
+        let off = ScheduleDiagnosticsPresentation.rows(for: report, locale: locale, timeZone: zone)[0].details
+        let on = ScheduleDiagnosticsPresentation.rows(for: report, locale: locale, timeZone: zone, verbose: true)[0].details
+        #expect(Array(on.prefix(off.count)) == off)
+        #expect(on.contains("Full refresh"))
+        #expect(!on.contains { $0.hasPrefix("Poll ·") })
+    }
+
+    @Test func verbosePollShowsCoverageAndPublication() {
+        let summary = query(.ok).enriched(matched: 2, missing: 1, failed: 0, publishedAt: when)
+        let report = ScheduleFetchReport(queries: [summary], timestamp: when, duration: .seconds(1),
+                                         kind: .poll, startedAt: when.addingTimeInterval(-1), publishedAt: when)
+        let details = ScheduleDiagnosticsPresentation.rows(for: report, locale: locale, timeZone: zone, verbose: true)[0].details
+        #expect(details.contains("Poll · Targets: 3 · Matched: 2 · Missing: 1 · Failed: 0"))
+        #expect(details.contains { $0.hasPrefix("Started:") })
+        #expect(details.contains { $0.hasPrefix("Published:") })
+    }
+
     @Test func everyOutcomeHasFixedCopy() {
         let all: [(ScheduleDiagnosticOutcome, String)] = [
             (.ok, "OK"), (.httpStatus(404), "HTTP 404"), (.timeout, "Timed out"), (.decode, "Decode failed"),

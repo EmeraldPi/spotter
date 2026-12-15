@@ -157,10 +157,7 @@ import Testing
             games: [g], day: .today, filter: FeedFilter(liveOnly: true), preferences: Preferences(), now: now,
             calendar: calendar, staleLiveGameIDs: [g.id])
         #expect(!visibleIDs(presentation).contains(g.id))
-        let demand = HomeFeedBuilder.build(
-            games: [g], day: .today, filter: FeedFilter(liveOnly: true), preferences: Preferences(), now: now,
-            calendar: calendar, staleLiveGameIDs: [])
-        #expect(TVGamesView.needsPolling(feed: demand, now: now))
+        #expect(TVGamesView.needsPolling(feed: presentation, now: now))
     }
 
     @Test func leaseFollowsTheTimelineDecisionAcrossKickoffAndFinal() {

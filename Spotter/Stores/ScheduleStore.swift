@@ -60,17 +60,14 @@ final class ScheduleStore {
     @ObservationIgnored private let client: ESPNScheduleClient
     @ObservationIgnored private let cache: JSONFileStore<ScheduleSnapshot>
     @ObservationIgnored private var pollTask: Task<Void, Never>?
-    @ObservationIgnored private var kickTask: Task<Void, Never>?
     /// Screens/players currently showing live content. The poll loop runs while this is non-empty.
     @ObservationIgnored private var liveOwners: Set<UUID> = []
     @ObservationIgnored private let sleep: @MainActor (Duration) async throws -> Void
     /// Monotonic clock for poll start deadlines (injected in tests; never wall time).
     @ObservationIgnored private let elapsed: @MainActor () -> Duration
 
-    /// Live-poll fencing/coalescing state. One poll at a time; demand arriving while a full refresh or a poll
-    /// is in flight is remembered (`pendingLiveDemand`) and reevaluated when the in-flight fetch finishes.
+    /// A busy fetch owns the next wake-up. Its completion reevaluates current lease demand.
     @ObservationIgnored private var isLivePolling = false
-    @ObservationIgnored private var pendingLiveDemand = false
     @ObservationIgnored private var pollEpoch = 0
     @ObservationIgnored private var lastCoveringAttemptStartedAt: Duration?
     @ObservationIgnored private var activePoll: PollContext?
@@ -127,7 +124,6 @@ final class ScheduleStore {
 
     isolated deinit {
         pollTask?.cancel()
-        kickTask?.cancel()
     }
 
     /// The single write path for `games`; the array comparison happens here, once per publication.
@@ -152,11 +148,7 @@ final class ScheduleStore {
         lastCoveringAttemptStartedAt = elapsed()
         defer {
             isRefreshing = false
-            // A full fetch intervened while live demand wanted a poll: reevaluate it now (due-gated inside).
-            if pendingLiveDemand {
-                pendingLiveDemand = false
-                kickLivePollIfDue()
-            }
+            scheduleNextPoll()
         }
 
         let now = Date()
@@ -180,8 +172,7 @@ final class ScheduleStore {
         await saveSnapshot()
     }
 
-    /// One targeted live poll. Direct callers (tests, the loop after its due check, the kick) get a forced
-    /// attempt; the loop and kick enforce the 30 s monotonic cadence before calling.
+    /// One targeted live poll. The lease scheduler enforces the deadline before calling.
     func refreshLive() async {
         guard let context = beginLivePoll() else { return }
         defer { finishPoll(context) }
@@ -216,11 +207,7 @@ final class ScheduleStore {
     /// Synchronous check-and-set (MainActor-serialized): marks the poll in flight and records its covering
     /// attempt start. Returns nil when a poll/full refresh is already running or no game needs polling.
     private func beginLivePoll() -> PollContext? {
-        guard !isLivePolling else { return nil }
-        if isRefreshing {
-            pendingLiveDemand = true
-            return nil
-        }
+        guard !isLivePolling, !isRefreshing, !Task.isCancelled else { return nil }
         let now = Date()
         let pollGames = Self.pollTargetGames(in: games, now: now)
         guard !pollGames.isEmpty else { return nil }
@@ -230,7 +217,6 @@ final class ScheduleStore {
             targetsByQuery[LeagueCatalog.pollQuery(for: game.league), default: []].append(game.id)
         }
         isLivePolling = true
-        pendingLiveDemand = false
         lastCoveringAttemptStartedAt = elapsed()
         diagnosticsGeneration += 1
         let context = PollContext(
@@ -252,12 +238,7 @@ final class ScheduleStore {
             activePollPublishedAt = [:]
         }
         isLivePolling = false
-        if pendingLiveDemand {
-            pendingLiveDemand = false
-        }
-        // If this poll itself ran past the interval, its successor is already due: start it now instead of
-        // waiting for the loop's chunk sleep. Due-gating inside keeps normal cadence untouched.
-        kickLivePollIfDue()
+        scheduleNextPoll()
     }
 
     private func pollFenceIsCurrent(_ context: PollContext) -> Bool {
@@ -359,6 +340,7 @@ final class ScheduleStore {
         guard generation == diagnosticsGeneration, !Task.isCancelled else { return }
         var event = event
         if case .queryFinished(let diagnostic) = event, let context = activePoll,
+            context.diagnosticsGeneration == generation,
             let targets = context.targetsByQuery[diagnostic.query]
         {
             let matched = targets.filter { activePollAccumulatedIDs.contains($0) }.count
@@ -428,7 +410,7 @@ final class ScheduleStore {
         if RefreshPolicy.shouldRefreshOnForeground(lastFetch: lastFullFetch, now: Date()) {
             await refresh()
         } else {
-            kickLivePollIfDue()
+            scheduleNextPoll()
         }
     }
 
@@ -440,60 +422,33 @@ final class ScheduleStore {
         let wasEmpty = liveOwners.isEmpty
         if visible { liveOwners.insert(owner) } else { liveOwners.remove(owner) }
         if wasEmpty, !liveOwners.isEmpty {
-            startPolling()
-            kickLivePollIfDue()
+            scheduleNextPoll()
         } else if !wasEmpty, liveOwners.isEmpty {
             pollTask?.cancel()
             pollTask = nil
-            kickTask?.cancel()
-            kickTask = nil
             pollEpoch += 1
-            pendingLiveDemand = false
         }
     }
 
-    /// Immediate poll request when due (no covering attempt started within the last 30 s); never overlaps a
-    /// poll or a full refresh — in those cases demand is remembered and reevaluated on completion.
-    private func kickLivePollIfDue() {
-        guard !liveOwners.isEmpty else { return }
-        if isRefreshing {
-            pendingLiveDemand = true
-            return
-        }
-        guard !isLivePolling,
-            RefreshPolicy.isPollDue(lastStartedAt: lastCoveringAttemptStartedAt, now: elapsed())
-        else { return }
-        kickTask = Task { [weak self] in await self?.refreshLive() }
-    }
-
-    private func startPolling() {
-        guard let interval = RefreshPolicy.pollInterval(liveContentVisible: true) else { return }
+    /// Only one timer or poll. If a full refresh crosses the deadline, let its completion
+    /// arm the next timer instead of sleeping a new interval from the missed deadline.
+    private func scheduleNextPoll() {
+        guard !isLivePolling, !isRefreshing,
+              let interval = RefreshPolicy.pollInterval(liveContentVisible: !liveOwners.isEmpty) else { return }
         pollTask?.cancel()
-        pollTask = Task { [weak self] in
-            while !Task.isCancelled {
-                guard let self, !self.liveOwners.isEmpty else { return }
-                // Monotonic 30 s start deadlines: wait out the remainder after the last covering attempt,
-                // skip missed ticks (one poll when due, never a catch-up burst), never overlap fetches.
-                if self.isLivePolling || self.isRefreshing {
-                    do { try await self.sleep(interval) } catch { return }
-                    continue
-                }
-                let now = self.elapsed()
-                if !RefreshPolicy.isPollDue(lastStartedAt: self.lastCoveringAttemptStartedAt, now: now) {
-                    do {
-                        try await self.sleep(
-                            RefreshPolicy.pollSleepDuration(lastStartedAt: self.lastCoveringAttemptStartedAt, now: now))
-                    } catch { return }
-                    continue
-                }
-                let coveringBefore = self.lastCoveringAttemptStartedAt
-                await self.refreshLive()
-                guard !Task.isCancelled else { return }
-                if self.lastCoveringAttemptStartedAt == coveringBefore {
-                    // Nothing was eligible to poll; reevaluate on the regular cadence instead of spinning.
-                    do { try await self.sleep(interval) } catch { return }
-                }
+        pollTask = Task { [weak self, sleep, elapsed, lastCoveringAttemptStartedAt] in
+            let delay = RefreshPolicy.pollSleepDuration(lastStartedAt: lastCoveringAttemptStartedAt, now: elapsed())
+            if delay > .zero {
+                do { try await sleep(delay) } catch { return }
             }
+            guard let self, !Task.isCancelled, !self.liveOwners.isEmpty,
+                  !self.isRefreshing, !self.isLivePolling else { return }
+            if !Self.needsPolling(in: self.games, now: Date()) {
+                do { try await sleep(interval) } catch { return }
+                if !Task.isCancelled { self.scheduleNextPoll() }
+                return
+            }
+            await self.refreshLive()
         }
     }
 
