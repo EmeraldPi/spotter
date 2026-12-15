@@ -23,7 +23,7 @@ Branch: `fix/live-score-freshness` · Delivery: ask-on-risk; reviewable work-uni
 - T4 (S2, S5–S6): Publish completed live-poll query results incrementally with generation/cancellation fencing. Route: delegated core writer. Status: done in `ab926d7` (per-query publication while slower queries held; full discovery atomic).
 - T5 (S2–S6): Bound misleading live treatment after confirmed coverage misses, showing “Update delayed” without losing the game. Route: delegated core writer after coverage model in T3/T4. Status: done in `ab926d7`, Live-only recovery-loop correction in `e3d6752`.
 
-- T6 (S1–S8): Review corrections implemented inline by owner request; partial (S7). Risk: item 4 (poll scheduling).
+- T6 (S1–S8): Review corrections implemented inline in `044fa1d`; partial (S7). Risk: item 4 (poll scheduling). Native assessment: high/unassessable, unsupported immutable review transport; no receipt.
 
 ## Log
 
