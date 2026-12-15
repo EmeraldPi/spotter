@@ -4,6 +4,9 @@ import SpotterModels
 struct TVFeaturedRow: View {
     let games: [Game]
     let preferences: Preferences
+    var staleLiveGameIDs: Set<String> = []
+
+    @Environment(\.staleLiveGameIDs) private var inheritedStaleLiveGameIDs
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -22,5 +25,6 @@ struct TVFeaturedRow: View {
             .contentMargins(.horizontal, 80, for: .scrollContent)
         }
         .focusSection()
+        .environment(\.staleLiveGameIDs, inheritedStaleLiveGameIDs.union(staleLiveGameIDs))
     }
 }

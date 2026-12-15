@@ -124,7 +124,7 @@ struct PlaybackScoreDemandTests {
         h.store.setLiveContentVisible(true, owner: owner)  // the game page's own lease
         player.update(singleGame: h.liveGame, multiviewGames: [], rendersSingle: true, rendersMultiview: false, isForeground: true)
         h.store.setLiveContentVisible(false, owner: owner)  // the page disappears under the player
-        await settle()
+        await h.waitForParkedPollLoop()  // immediate first poll completes, then the loop parks
         #expect(h.clock.pendingSleeps == 1)
         await h.clock.advance(by: 30)
         await settle(400)

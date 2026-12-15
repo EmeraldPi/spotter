@@ -42,6 +42,25 @@ struct ScheduleDiagnosticsPresentationTests {
         #expect(rows[1].details[5] == "32 sec")
     }
 
+    @Test func verboseOnlyAppendsAndLabelsFullRefreshes() {
+        let report = ScheduleFetchReport(queries: [query(.ok)], timestamp: when, duration: .seconds(1))
+        let off = ScheduleDiagnosticsPresentation.rows(for: report, locale: locale, timeZone: zone)[0].details
+        let on = ScheduleDiagnosticsPresentation.rows(for: report, locale: locale, timeZone: zone, verbose: true)[0].details
+        #expect(Array(on.prefix(off.count)) == off)
+        #expect(on.contains("Full refresh"))
+        #expect(!on.contains { $0.hasPrefix("Poll ·") })
+    }
+
+    @Test func verbosePollShowsCoverageAndPublication() {
+        let summary = query(.ok).enriched(matched: 2, missing: 1, failed: 0, publishedAt: when)
+        let report = ScheduleFetchReport(queries: [summary], timestamp: when, duration: .seconds(1),
+                                         kind: .poll, startedAt: when.addingTimeInterval(-1), publishedAt: when)
+        let details = ScheduleDiagnosticsPresentation.rows(for: report, locale: locale, timeZone: zone, verbose: true)[0].details
+        #expect(details.contains("Poll · Targets: 3 · Matched: 2 · Missing: 1 · Failed: 0"))
+        #expect(details.contains { $0.hasPrefix("Started:") })
+        #expect(details.contains { $0.hasPrefix("Published:") })
+    }
+
     @Test func everyOutcomeHasFixedCopy() {
         let all: [(ScheduleDiagnosticOutcome, String)] = [
             (.ok, "OK"), (.httpStatus(404), "HTTP 404"), (.timeout, "Timed out"), (.decode, "Decode failed"),
@@ -86,6 +105,20 @@ struct ScheduleDiagnosticsPresentationTests {
     @Test func unsafeLeagueSlugIsNotDisplayed() {
         let hostile = LeagueQuery(sport: .soccer, leagueSlug: "x?password=SECRET-SLUG")
         #expect(ScheduleDiagnosticsPresentation.queryName(hostile) == "Soccer / Unknown league")
+    }
+
+    /// New report fields (kind/target counts/publication) never leak into the existing row projection.
+    @Test func pollReportRowsKeepExistingProjection() {
+        let enriched = ScheduleQueryDiagnostic(
+            query: LeagueQuery(sport: .basketball, leagueSlug: "nba"), outcome: .ok, attemptsUsed: 1, requestCount: 1,
+            duration: .seconds(1), gameCount: 3, timestamp: when, attempts: [],
+            matchedTargetCount: 1, missingTargetCount: 2, failedTargetCount: 0, publishedAt: when)
+        let rows = ScheduleDiagnosticsPresentation.rows(
+            for: ScheduleFetchReport(queries: [enriched], timestamp: when, duration: .seconds(2), kind: .poll, startedAt: when, publishedAt: when),
+            locale: locale, timeZone: zone)
+        #expect(rows.count == 1)
+        #expect(rows[0].details.count == 7)
+        #expect(rows[0].details.prefix(5) == ["Header", "OK", "Attempts per URL: 1", "Requests: 1", "Games: 3"])
     }
 
     @Test func staticCopyIsExact() {

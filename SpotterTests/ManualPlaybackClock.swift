@@ -18,6 +18,13 @@ final class ManualPlaybackClock {
 
     var pendingSleeps: Int { waiters.count }
 
+    private var sleepObservers: [CheckedContinuation<Void, Never>] = []
+
+    func waitForSleep() async {
+        guard waiters.isEmpty else { return }
+        await withCheckedContinuation { sleepObservers.append($0) }
+    }
+
     var timing: PlaybackTiming {
         PlaybackTiming(now: { [self] in now }, sleep: { [self] duration in try await sleep(duration) })
     }
@@ -33,6 +40,8 @@ final class ManualPlaybackClock {
                     continuation.resume(throwing: CancellationError())
                 } else {
                     waiters.append(Waiter(id: id, deadline: deadline, continuation: continuation))
+                    for observer in sleepObservers { observer.resume() }
+                    sleepObservers.removeAll()
                 }
             }
         } onCancel: {

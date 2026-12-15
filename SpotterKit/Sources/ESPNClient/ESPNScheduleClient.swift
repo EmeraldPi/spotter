@@ -24,18 +24,25 @@ public actor ESPNScheduleClient {
 
     /// `onDiagnostic` is awaited as each attempt, retry and query finishes (never fire-and-forget). It may be called
     /// concurrently from several URL workers.
+    ///
+    /// `onQueryResult` is a separate, awaited per-completed-query delivery of that query's usable games
+    /// (legs combined in URL order, first occurrence of an id wins) so live polls can publish fast queries
+    /// while slower ones are still in flight. Full discovery callers leave it unset and stay atomic.
     public func fetch(
         _ queries: [LeagueQuery], now: Date, calendar: Calendar,
-        onDiagnostic: @escaping @Sendable (ScheduleFetchEvent) async -> Void = { _ in }
+        onDiagnostic: @escaping @Sendable (ScheduleFetchEvent) async -> Void = { _ in },
+        onQueryResult: @escaping @Sendable (LeagueQuery, [Game]) async -> Void = { _, _ in },
+        kind: ScheduleFetchKind = .full
     ) async -> ScheduleFetchResult {
         let loader = loader
         let sleep = sleep
         let timestamp = timestamp
         let elapsed = elapsed
+        let startedAt = timestamp()
         let fetchStart = await elapsed()
         let phaseOne = await Self.runPhase(
             queries, now: now, calendar: calendar, loader: loader, sleep: sleep, timestamp: timestamp,
-            elapsed: elapsed, onDiagnostic: onDiagnostic)
+            elapsed: elapsed, onDiagnostic: onDiagnostic, onQueryResult: onQueryResult)
 
         // Phase 2: one personalized fallback per finally-failed slug-less header discovery. It never recurses and
         // never starts once the task is cancelled.
@@ -51,12 +58,17 @@ public actor ESPNScheduleClient {
                 if !fallbackQueries.contains(fallback) { fallbackQueries.append(fallback) }
             }
         }
+        // Fallback delivery must obey the same primary precedence as the final batch.
+        let primaryIDs = fallbackQueries.isEmpty ? Set<String>() : Set(
+            phaseOne.loads.values.flatMap { $0.games?.map(\.id) ?? [] })
         let phaseTwo =
             fallbackQueries.isEmpty
             ? (loads: [:], diagnostics: [ScheduleQueryDiagnostic?]())
             : await Self.runPhase(
                 fallbackQueries, now: now, calendar: calendar, loader: loader, sleep: sleep, timestamp: timestamp,
-                elapsed: elapsed, onDiagnostic: onDiagnostic)
+                elapsed: elapsed, onDiagnostic: onDiagnostic, onQueryResult: { query, games in
+                    await onQueryResult(query, games.filter { !primaryIDs.contains($0.id) })
+                })
 
         // Merge phase 1 then phase 2, each in catalog order then URL order, so "first occurrence wins" is
         // deterministic and a primary game beats a fallback copy. Failure accounting comes from phase 1 only.
@@ -73,7 +85,7 @@ public actor ESPNScheduleClient {
         let failedQueries = queries.indices.filter { failed.contains($0) }.map { queries[$0] }
         let report = ScheduleFetchReport(
             queries: (phaseOne.diagnostics + phaseTwo.diagnostics).compactMap { $0 }, timestamp: timestamp(),
-            duration: await elapsed() - fetchStart)
+            duration: await elapsed() - fetchStart, kind: kind, startedAt: startedAt)
         return ScheduleFetchResult(
             games: merged, failedQueries: failedQueries, attemptedQueryCount: queries.count, report: report)
     }
@@ -88,7 +100,8 @@ public actor ESPNScheduleClient {
         _ queries: [LeagueQuery], now: Date, calendar: Calendar, loader: any HTTPDataLoading,
         sleep: @escaping @Sendable (Duration) async throws -> Void, timestamp: @escaping @Sendable () -> Date,
         elapsed: @escaping @Sendable () async -> Duration,
-        onDiagnostic: @escaping @Sendable (ScheduleFetchEvent) async -> Void
+        onDiagnostic: @escaping @Sendable (ScheduleFetchEvent) async -> Void,
+        onQueryResult: @escaping @Sendable (LeagueQuery, [Game]) async -> Void
     ) async -> (loads: [Key: URLLoad], diagnostics: [ScheduleQueryDiagnostic?]) {
         let plans = queries.map { ScheduleRequestBuilder.urls(for: $0, now: now, calendar: calendar) }
         return await withTaskGroup(of: (Key, URLLoad).self) { group in
@@ -108,6 +121,7 @@ public actor ESPNScheduleClient {
             for (index, query) in queries.enumerated() where plans[index].isEmpty {
                 let diagnostic = Self.summarize(query, loads: [], completedAt: timestamp())
                 diagnostics[index] = diagnostic
+                await onQueryResult(query, [])
                 await onDiagnostic(.queryFinished(diagnostic))
             }
             for await (key, load) in group {
@@ -117,6 +131,14 @@ public actor ESPNScheduleClient {
                 let ordered = plans[key.query].indices.compactMap { loads[Key(query: key.query, url: $0)] }
                 let diagnostic = Self.summarize(queries[key.query], loads: ordered, completedAt: timestamp())
                 diagnostics[key.query] = diagnostic
+                // Deliver this query's usable games (legs in URL order, first id wins) before its diagnostic,
+                // so a live poll can publish the fast query while slower queries are still in flight.
+                var seen: Set<String> = []
+                var queryGames: [Game] = []
+                for leg in ordered {
+                    for game in leg.games ?? [] where seen.insert(game.id).inserted { queryGames.append(game) }
+                }
+                await onQueryResult(queries[key.query], queryGames)
                 await onDiagnostic(.queryFinished(diagnostic))
             }
             return (loads, diagnostics)

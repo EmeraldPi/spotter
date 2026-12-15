@@ -18,6 +18,17 @@ actor ScriptedScheduleLoader: HTTPDataLoading {
     private var rules: [Rule]
     private(set) var requests: [URLRequest] = []
     private var attemptsBySubstring: [String: Int] = [:]
+    private var holdSubstring: String?
+    private var held: [CheckedContinuation<Void, Never>] = []
+
+    /// Holds matching requests (after their scripted step is consumed) until `releaseHeld()`.
+    func hold(matching substring: String) { holdSubstring = substring }
+    func releaseHeld() {
+        holdSubstring = nil
+        let waiting = held
+        held = []
+        for continuation in waiting { continuation.resume() }
+    }
 
     init(_ rules: [(String, [Step])]) {
         self.rules = rules.map { Rule(substring: $0.0, steps: $0.1) }
@@ -40,6 +51,9 @@ actor ScriptedScheduleLoader: HTTPDataLoading {
               !rules[index].steps.isEmpty
         else { throw URLError(.badURL) }
         attemptsBySubstring[rules[index].substring, default: 0] += 1
+        if let holdSubstring, url.absoluteString.contains(holdSubstring) {
+            await withCheckedContinuation { held.append($0) }
+        }
         let steps = rules[index].steps
         let step = steps[min(rules[index].cursor, steps.count - 1)]
         rules[index].cursor += 1

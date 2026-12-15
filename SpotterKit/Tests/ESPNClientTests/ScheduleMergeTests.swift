@@ -17,11 +17,11 @@ import Testing
     }
 
     private static func game(
-        _ id: String, _ league: League, start: TimeInterval = 0, detail: String = "old"
+        _ id: String, _ league: League, start: TimeInterval = 0, detail: String = "old", state: GameState = .scheduled
     ) -> Game {
         Game(
             id: id, league: league, startDate: Date(timeIntervalSince1970: start), name: id, shortName: id,
-            status: GameStatus(state: .scheduled, shortDetail: detail, detail: detail),
+            status: GameStatus(state: state, shortDetail: detail, detail: detail),
             away: competitor("a\(id)", home: false), home: competitor("h\(id)", home: true), broadcasts: [])
     }
 
@@ -35,6 +35,21 @@ import Testing
     }
 
     private let atp = league(.tennis, "atp")
+
+    @Test func finalProtectionIsPerGameAndAllowsCorrectionsAndDiscovery() {
+        let final = Self.game("a", nba, state: .final)
+        let corrected = Self.game("a", nba, detail: "corrected", state: .final)
+        let other = Self.game("b", nba, state: .live)
+        for state in [GameState.live, .scheduled, .unknown] {
+            let incoming = Self.game("a", nba, state: state)
+            let merged = ScheduleMerge.mergingPoll(cached: [final, Self.game("b", nba)], polled: [incoming, other])
+            #expect(merged.contains(final))
+            #expect(merged.contains(other))
+        }
+        #expect(ScheduleMerge.mergingPoll(cached: [final], polled: [corrected]) == [corrected])
+        let live = Self.game("a", nba, state: .live)
+        #expect(ScheduleMerge.mergingPartialResult(cached: [final], result: result([live], failed: [])) == [live])
+    }
 
     @Test func freshFetchStillHealsExpiredGhost() {
         let query = LeagueQuery(sport: .soccer, leagueSlug: nil)
@@ -54,6 +69,8 @@ import Testing
         let merged = ScheduleMerge.mergingPartialResult(cached: [ghost], result: result([healed], failed: [query]))
         #expect(merged == [healed])
         #expect(merged[0].status.state == .final)
+        #expect(ScheduleMerge.mergingPoll(cached: [healed], polled: [ghost]) == [healed])
+        #expect(ScheduleMerge.mergingPoll(cached: [ghost], polled: [healed]) == [healed])
     }
 
     @Test func pollDropsPreSplitTennisEntryWhenCompositeIdsArrive() {

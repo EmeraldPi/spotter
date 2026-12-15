@@ -31,9 +31,9 @@ struct GamesView: View {
     private func content(now: Date) -> some View {
         let feed = HomeFeedBuilder.build(
             games: scheduleStore.games, day: day, filter: filter,
-            preferences: preferencesStore.preferences, now: now, calendar: .current)
-        let visibleGames = feed.featured + feed.rows.flatMap(\.games)
-        let needsPolling = ScheduleStore.needsPolling(in: visibleGames, now: now)
+            preferences: preferencesStore.preferences, now: now, calendar: .current,
+            staleLiveGameIDs: scheduleStore.staleLiveGameIDs)
+        let needsPolling = ScheduleStore.needsPolling(in: feed.pollingGames, now: now)
 
         let presentation = GamesEmptyPresentation.resolve(
             hasFetched: scheduleStore.lastFullFetch != nil, isRefreshing: scheduleStore.isRefreshing,
@@ -85,6 +85,8 @@ struct GamesView: View {
                 LeagueGamesView(leagueID: id, day: day, filter: filter)
             }
         }
+        .environment(\.staleLiveGameIDs, feed.staleLiveGameIDs)
+        .environment(\.feedNowForLiveCards, now)
         .liveScoreLease(needsPolling: needsPolling)
     }
 }

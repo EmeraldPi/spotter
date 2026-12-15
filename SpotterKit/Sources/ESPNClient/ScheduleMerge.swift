@@ -17,7 +17,11 @@ public enum ScheduleMerge {
         var byID: [String: Game] = [:]
         let superseded = supersededEventIDs(by: polled)
         for game in cached where !superseded.contains(game.id) { byID[game.id] = game }
-        for game in polled { byID[game.id] = game }
+        for game in polled {
+            // Only authoritative discovery can reopen a final. Corrected finals still replace it.
+            if byID[game.id]?.status.state == .final && game.status.state != .final { continue }
+            byID[game.id] = game
+        }
         return sorted(Array(byID.values))
     }
 

@@ -15,9 +15,34 @@ enum ScheduleDiagnosticsPresentation {
     static let verboseFooter =
         "Summary logs are always on. Verbose mode adds request attempts and retries. Turning it off removes request details. Logs stay on this device and are cleared when Spotter restarts."
 
-    static func rows(for report: ScheduleFetchReport, locale: Locale, timeZone: TimeZone) -> [ScheduleDiagnosticRow] {
+    static func discardText(_ reason: ScheduleStore.DiscardedPollReason) -> String {
+        switch reason {
+        case .cancelled: "Last discarded poll: cancelled"
+        case .supersededByFullRefresh: "Last discarded poll: superseded by a full refresh"
+        }
+    }
+
+    static func rows(for report: ScheduleFetchReport, locale: Locale, timeZone: TimeZone, verbose: Bool = false) -> [ScheduleDiagnosticRow] {
         report.queries.enumerated().map { index, query in
-            ScheduleDiagnosticRow(
+            var extra: [String] = []
+            if verbose {
+                if report.kind == .poll {
+                    let matched = query.matchedTargetCount
+                    let missing = query.missingTargetCount
+                    let failed = query.failedTargetCount
+                    extra.append("Poll · Targets: \(matched + missing + failed) · Matched: \(matched) · Missing: \(missing) · Failed: \(failed)")
+                } else {
+                    extra.append("Full refresh")
+                }
+                if let start = report.startedAt {
+                    extra.append("Started: \(timestampText(start, locale: locale, timeZone: timeZone))")
+                    extra.append("Query completed: \(Int(query.timestamp.timeIntervalSince(start) * 1000)) ms after start")
+                    if let published = query.publishedAt {
+                        extra.append("Published: \(Int(published.timeIntervalSince(start) * 1000)) ms after start")
+                    }
+                }
+            }
+            return ScheduleDiagnosticRow(
                 id: index,
                 title: queryName(query.query),
                 details: [
@@ -28,7 +53,7 @@ enum ScheduleDiagnosticsPresentation {
                     "Games: \(query.gameCount)",
                     durationText(query.duration, locale: locale),
                     timestampText(query.timestamp, locale: locale, timeZone: timeZone),
-                ])
+                ] + extra)
         }
     }
 

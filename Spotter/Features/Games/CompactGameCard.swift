@@ -5,8 +5,14 @@ struct CompactGameCard: View {
     let game: Game
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.staleLiveGameIDs) private var staleLiveGameIDs
+    @Environment(\.feedNowForLiveCards) private var feedNow
     @Environment(MatchStore.self) private var matchStore
     @Environment(SourcesStore.self) private var sourcesStore
+
+    private var presentationNow: Date { feedNow ?? .now }
+    private var isUpdateDelayed: Bool { game.isUpdateDelayed(in: staleLiveGameIDs, at: presentationNow) }
+    private var isEffectivelyLive: Bool { game.isEffectivelyLive(at: presentationNow, staleLiveGameIDs: staleLiveGameIDs) }
 
     var body: some View {
         NavigationLink(value: GameRoute.game(id: game.id)) {
@@ -15,7 +21,7 @@ struct CompactGameCard: View {
                 CompactTeamLine(competitor: game.home, showsScore: game.showsScore)
                 HStack {
                     Text(footerText)
-                        .foregroundStyle(game.isLive ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(isEffectivelyLive ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
                     Spacer(minLength: 4)
                     StreamCountLabel(game: game, style: .compact)
                         .foregroundStyle(.secondary)
@@ -33,7 +39,7 @@ struct CompactGameCard: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(game.accessibilitySummary + streamsSuffix)
+        .accessibilityLabel(game.accessibilitySummary(at: presentationNow, isUpdateDelayed: isUpdateDelayed) + streamsSuffix)
         .gameContextMenu(for: game)
     }
 
@@ -43,6 +49,9 @@ struct CompactGameCard: View {
     }
 
     private var footerText: String {
-        game.showsScore ? game.liveDetailText(abbreviated: true) : game.startTimeText
+        if isUpdateDelayed { return "Update delayed" }
+        return game.showsScore
+            ? game.liveDetailText(at: presentationNow, abbreviated: true, isUpdateDelayed: false)
+            : game.startTimeText
     }
 }
