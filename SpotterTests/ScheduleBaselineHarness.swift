@@ -1,0 +1,212 @@
+import ESPNClient
+import Foundation
+import SpotterFeed
+import SpotterModels
+import Storage
+@testable import Spotter
+
+/// Offline baseline spec for Live Score Freshness #03: a synthetic cached Bradford–Manchester City
+/// game (`401932185`, 39′, 0–2) plus a second game in the same competition/date, driven through the
+/// real `ScheduleStore`/`ESPNScheduleClient` with a `GatedScheduleLoader` and a manual clock.
+/// Payloads are generated to the same spec as `SpotterKit/Tests/ESPNClientTests/Fixtures/baseline-*.json`
+/// (hosted tests cannot read package fixtures from the app bundle). This is a reconstruction for
+/// characterization, not the phone's observed ESPN response.
+@MainActor
+enum ScheduleBaseline {
+    static let bradfordID = "401932185"
+    static let secondID = "401932186"
+    static let nbaID = "700000001"
+
+    // URL substrings distinguishing discovery from league polls (`sport=…&league=…`).
+    // Note: `soccerDiscovery` also matches the personalized fallback URL
+    // (`/apis/personalized/v2/scoreboard/header?sport=soccer&dates=…`), so a 404 route on it
+    // fails the fallback leg too; tests asserting fallback behavior must account for that.
+    static let soccerDiscovery = "sport=soccer&dates="
+    static let soccerLeague = "league=eng.1"
+    static let hockeyDiscovery = "sport=hockey&dates="
+    static let nbaLeague = "league=nba"
+
+    /// Calendar-aligned kickoff: today (local) and at most 1 h ago, so feed day-membership
+    /// assertions are meaningful at any local time (incl. shortly after midnight, where a plain
+    /// `now-1h` kickoff falls yesterday and today-feed exclusions become vacuous).
+    static func alignedKickoff(now: Date = Date(), calendar: Calendar = .current) -> Date {
+        max(calendar.startOfDay(for: now), now.addingTimeInterval(-3600))
+    }
+
+    /// Identity of the snapshot cache file for save counting: `JSONFileStore.save` writes with
+    /// `.atomic`, replacing the file, so each save yields a new `.systemFileNumber`. Comparing
+    /// identities sampled either side of an operation gives exact written/not-written evidence
+    /// per operation without production hooks.
+    enum SnapshotIdentity: Equatable, Sendable {
+        case missing
+        case present(NSNumber)
+        case unreadable(String)
+    }
+
+    static func snapshotIdentity(at file: URL) -> SnapshotIdentity {
+        do {
+            let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
+            guard let number = attributes[.systemFileNumber] as? NSNumber else {
+                return .unreadable("missing-systemFileNumber")
+            }
+            return .present(number)
+        } catch let error as NSError {
+            // 4 = NSFileNoSuchFileError, 260 = NSFileReadNoSuchFileError (missing file or parent dir).
+            if error.domain == NSCocoaErrorDomain, error.code == 4 || error.code == 260 {
+                return .missing
+            }
+            return .unreadable("\(error.domain):\(error.code)")
+        }
+    }
+
+    static var emptyHeader: Data { Data(#"{"sports":[]}"#.utf8) }
+    static var emptyCollegeFootball: Data {
+        Data(#"{"events":[],"leagues":[{"slug":"college-football"}]}"#.utf8)
+    }
+
+    /// One synthetic header event. Scores are away/home, matching decoder competitor order.
+    struct EventSpec: Sendable {
+        var id: String
+        var awayName: String
+        var awayTeamID: String
+        var awayAbbreviation: String
+        var homeName: String
+        var homeTeamID: String
+        var homeAbbreviation: String
+        var state: String
+        var shortDetail: String
+        var awayScore: String
+        var homeScore: String
+
+        init(
+            id: String, awayName: String, awayTeamID: String, awayAbbreviation: String,
+            homeName: String, homeTeamID: String, homeAbbreviation: String,
+            state: String, shortDetail: String, awayScore: String, homeScore: String
+        ) {
+            self.id = id
+            self.awayName = awayName
+            self.awayTeamID = awayTeamID
+            self.awayAbbreviation = awayAbbreviation
+            self.homeName = homeName
+            self.homeTeamID = homeTeamID
+            self.homeAbbreviation = homeAbbreviation
+            self.state = state
+            self.shortDetail = shortDetail
+            self.awayScore = awayScore
+            self.homeScore = homeScore
+        }
+    }
+
+    /// Bradford (home) v Manchester City (away): cached reconstruction at 39′, 0–2.
+    static func bradford(state: String = "in", minute: String = "39'", awayScore: String = "2", homeScore: String = "0") -> EventSpec {
+        EventSpec(
+            id: bradfordID, awayName: "Manchester City", awayTeamID: "902", awayAbbreviation: "MCI",
+            homeName: "Bradford", homeTeamID: "901", homeAbbreviation: "BRA",
+            state: state, shortDetail: minute, awayScore: awayScore, homeScore: homeScore)
+    }
+
+    /// Second game sharing the soccer/eng.1 competition and kickoff date.
+    static func secondSoccer(state: String = "in", minute: String = "39'", awayScore: String = "1", homeScore: String = "1") -> EventSpec {
+        EventSpec(
+            id: secondID, awayName: "Eastvale", awayTeamID: "903", awayAbbreviation: "EAS",
+            homeName: "Westport", homeTeamID: "904", homeAbbreviation: "WES",
+            state: state, shortDetail: minute, awayScore: awayScore, homeScore: homeScore)
+    }
+
+    static func nba(state: String = "in", detail: String = "Q2", awayScore: String = "40", homeScore: String = "38") -> EventSpec {
+        EventSpec(
+            id: nbaID, awayName: "Harbor City", awayTeamID: "905", awayAbbreviation: "HAR",
+            homeName: "Capital", homeTeamID: "906", homeAbbreviation: "CAP",
+            state: state, shortDetail: detail, awayScore: awayScore, homeScore: homeScore)
+    }
+
+    /// Minimal tolerant header payload (the decoder needs only these fields) for one league.
+    static func header(
+        sport: String, slug: String, leagueName: String, abbreviation: String,
+        kickoff: Date, events: [EventSpec]
+    ) -> Data {
+        let formatter = ISO8601DateFormatter()
+        let date = formatter.string(from: kickoff)
+        let eventObjects: [[String: Any]] = events.map { event in
+            [
+                "id": event.id,
+                "date": date,
+                "name": "\(event.awayName) at \(event.homeName)",
+                "shortName": "\(event.awayAbbreviation) @ \(event.homeAbbreviation)",
+                "status": event.state,
+                "fullStatus": ["type": ["state": event.state, "completed": event.state == "post", "shortDetail": event.shortDetail, "detail": event.shortDetail]],
+                "competitors": [
+                    ["id": event.awayTeamID, "homeAway": "away", "displayName": event.awayName, "abbreviation": event.awayAbbreviation, "score": event.awayScore],
+                    ["id": event.homeTeamID, "homeAway": "home", "displayName": event.homeName, "abbreviation": event.homeAbbreviation, "score": event.homeScore],
+                ],
+            ]
+        }
+        let root: [String: Any] = ["sports": [["slug": sport, "leagues": [["slug": slug, "name": leagueName, "abbreviation": abbreviation, "events": eventObjects]]]]]
+        return try! JSONSerialization.data(withJSONObject: root, options: [.sortedKeys])
+    }
+
+    static func soccerPayload(kickoff: Date, bradford: EventSpec, second: EventSpec) -> Data {
+        header(sport: "soccer", slug: "eng.1", leagueName: "Premier League", abbreviation: "EPL", kickoff: kickoff, events: [bradford, second])
+    }
+
+    static func soccerPayload(kickoff: Date, events: [EventSpec]) -> Data {
+        header(sport: "soccer", slug: "eng.1", leagueName: "Premier League", abbreviation: "EPL", kickoff: kickoff, events: events)
+    }
+
+    static func nbaPayload(kickoff: Date, game: EventSpec) -> Data {
+        header(sport: "basketball", slug: "nba", leagueName: "NBA", abbreviation: "NBA", kickoff: kickoff, events: [game])
+    }
+
+    /// The games a payload decodes to through the real header decoder — used to seed caches so
+    /// "unchanged" comparisons exercise real decoded equality, not hand-built copies.
+    static func decodedGames(_ payload: Data) throws -> [Game] {
+        try ESPNHeaderDecoder.decode(payload)
+    }
+
+    /// Loader whose unmatched requests answer the empty header body; the site-scoreboard college
+    /// football query gets its empty decodable shape. Routes match by longest substring
+    /// (ties: earliest registered), so specific routes win over a catch-all in any order.
+    static func baselineLoader() -> GatedScheduleLoader {
+        let loader = GatedScheduleLoader(payload: emptyHeader)
+        return loader
+    }
+
+    static func installCollegeFootballRoute(on loader: GatedScheduleLoader) async {
+        await loader.setRoute(matching: "/sports/football/college-football/scoreboard", steps: [.ok(emptyCollegeFootball)])
+    }
+
+    /// Real store over the gated loader, manual clock, and an explicit temp cache file.
+    static func makeStore(loader: GatedScheduleLoader, cache: JSONFileStore<ScheduleSnapshot>, clock: ManualPlaybackClock) -> ScheduleStore {
+        ScheduleStore(
+            client: ESPNScheduleClient(loader: loader, sleep: { _ in }),
+            cache: cache,
+            sleep: { try await clock.sleep($0) },
+            elapsed: { clock.now })
+    }
+
+    /// A temp cache file pre-seeded with `games` as the last snapshot; caller removes the file.
+    static func seededCache(games: [Game], fetchedAt: Date) async throws -> (JSONFileStore<ScheduleSnapshot>, URL) {
+        let file = URL.temporaryDirectory.appending(path: "SpotterBaseline-\(UUID().uuidString)/schedule.json")
+        let cache = JSONFileStore<ScheduleSnapshot>(fileURL: file)
+        try await cache.save(ScheduleSnapshot(fetchedAt: fetchedAt, games: games))
+        return (cache, file)
+    }
+
+    static func emptyCache() -> (JSONFileStore<ScheduleSnapshot>, URL) {
+        let file = URL.temporaryDirectory.appending(path: "SpotterBaseline-\(UUID().uuidString)/schedule.json")
+        return (JSONFileStore<ScheduleSnapshot>(fileURL: file), file)
+    }
+
+    /// The real feed builder selection for the store's current games/staleness, at explicit `now`.
+    static func feed(store: ScheduleStore, now: Date) -> HomeFeed {
+        HomeFeedBuilder.build(
+            games: store.games, day: .today, filter: FeedFilter(), preferences: Preferences(),
+            now: now, calendar: .current, staleLiveGameIDs: store.staleLiveGameIDs)
+    }
+
+    /// "39' 0–2" style line for assertions/docs: shortDetail plus home–away scores.
+    static func scoreLine(_ game: Game?) -> String {
+        guard let game else { return "<missing>" }
+        return "\(game.status.shortDetail) \(game.home.score ?? "-")–\(game.away.score ?? "-") \(game.status.state.rawValue)"
+    }
+}

@@ -1,0 +1,40 @@
+{
+  "sports": [
+    {
+      "slug": "soccer",
+      "leagues": [
+        {
+          "slug": "eng.1",
+          "name": "Premier League",
+          "abbreviation": "EPL",
+          "events": [
+            {
+              "id": "401932185",
+              "date": "2026-12-15T19:00:00Z",
+              "name": "Manchester City at Bradford",
+              "shortName": "MCI @ BRA",
+              "status": "in",
+              "fullStatus": {"type": {"state": "in", "completed": false, "shortDetail": "39'", "detail": "39'"}},
+              "competitors": [
+                {"id": "902", "homeAway": "away", "displayName": "Manchester City", "abbreviation": "MCI", "score": "2"},
+                {"id": "901", "homeAway": "home", "displayName": "Bradford", "abbreviation": "BRA", "score": "0"}
+              ]
+            },
+            {
+              "id": "401932186",
+              "date": "2026-12-15T19:00:00Z",
+              "name": "Eastvale at Westport",
+              "shortName": "EAS @ WES",
+              "status": "in",
+              "fullStatus": {"type": {"state": "in", "completed": false, "shortDetail": "39'", "detail": "39'"}},
+              "competitors": [
+                {"id": "903", "homeAway": "away", "displayName": "Eastvale", "abbreviation": "EAS", "score": "1"},
+                {"id": "904", "homeAway": "home", "displayName": "Westport", "abbreviation": "WES", "score": "1"}
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
