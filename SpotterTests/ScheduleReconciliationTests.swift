@@ -675,4 +675,379 @@ struct ScheduleReconciliationTests {
         #expect(Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "68' 0–3 live")
         #expect(store.lastFetchReport?.queries.map(\.query) == [LeagueQuery(sport: .soccer, leagueSlug: "eng.1")])
     }
+
+    // MARK: #08 NCAAM pilot through the real store
+
+    private var ncaamLeague: League {
+        League(id: "basketball/mens-college-basketball", sport: .basketball, slug: "mens-college-basketball", name: "Men's College Basketball", abbreviation: "NCAAM")
+    }
+
+    private var nbaLeague: League {
+        League(id: "basketball/nba", sport: .basketball, slug: "nba", name: "NBA", abbreviation: "NBA")
+    }
+
+    private func cachedCompetitor(leagueID: String, teamID: String, name: String, score: String?, isHome: Bool) -> Competitor {
+        Competitor(
+            key: TeamKey(leagueID: leagueID, teamID: teamID),
+            displayName: name, shortName: name, abbreviation: name,
+            location: nil, colorHex: nil, alternateColorHex: nil,
+            logoURL: nil, logoDarkURL: nil, score: score, isHome: isHome)
+    }
+
+    private func ncaamGame(
+        id: String, startDate: Date, state: GameState, shortDetail: String, detail: String,
+        awayTeamID: String, awayName: String, awayScore: String?,
+        homeTeamID: String, homeName: String, homeScore: String?
+    ) -> Game {
+        Game(
+            id: id, league: ncaamLeague, startDate: startDate,
+            name: "\(awayName) at \(homeName)", shortName: "\(awayName) @ \(homeName)",
+            status: GameStatus(state: state, shortDetail: shortDetail, detail: detail),
+            away: cachedCompetitor(leagueID: ncaamLeague.id, teamID: awayTeamID, name: awayName, score: awayScore, isHome: false),
+            home: cachedCompetitor(leagueID: ncaamLeague.id, teamID: homeTeamID, name: homeName, score: homeScore, isHome: true),
+            broadcasts: [])
+    }
+
+    private struct NCAAMEventSpec {
+        var id: String
+        var date: String
+        var awayTeamID: String
+        var awayScore: String
+        var homeTeamID: String
+        var homeScore: String
+        var state: String
+        var shortDetail: String
+        var detail: String
+    }
+
+    private func ncaamSitePayload(events: [NCAAMEventSpec]) -> Data {
+        let objects = events.map { event in
+            """
+            {"id":"\(event.id)","date":"\(event.date)","name":"Game \(event.id)","shortName":"G \(event.id)","status":{"type":{"state":"\(event.state)","shortDetail":"\(event.shortDetail)","detail":"\(event.detail)"}},"competitions":[{"competitors":[{"id":"\(event.awayTeamID)","homeAway":"away","score":"\(event.awayScore)","team":{"id":"\(event.awayTeamID)","displayName":"Away \(event.awayTeamID)"}},{"id":"\(event.homeTeamID)","homeAway":"home","score":"\(event.homeScore)","team":{"id":"\(event.homeTeamID)","displayName":"Home \(event.homeTeamID)"}}]}]}
+            """
+        }
+        return Data("{\"leagues\":[{\"slug\":\"mens-college-basketball\"}],\"events\":[\(objects.joined(separator: ","))]}".utf8)
+    }
+
+    private func easternCalendar() -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/New_York")!
+        return calendar
+    }
+
+    /// Deterministic NCAAM live kickoff (#08): usually now−1h, clamped so the Eastern-slate plan is
+    /// exactly one site request (at least 2h from both Eastern midnights — the planner emits an
+    /// adjacent date only strictly inside 2h) and the age stays strictly inside basketball's 5h
+    /// live ceiling. Early-window clamp is yesterday 22:00 ET (age <5h while now <03:00 ET);
+    /// late-window clamp is today 20:00 ET (age 2–4h).
+    private func ncaamKickoff(now: Date = Date()) -> Date {
+        let calendar = easternCalendar()
+        let candidate = now.addingTimeInterval(-3600)
+        let dayStart = calendar.startOfDay(for: candidate)
+        guard let nextDayStart = calendar.date(byAdding: .day, value: 1, to: dayStart) else { return candidate }
+        let safe: TimeInterval = 2 * 3600
+        if candidate.timeIntervalSince(dayStart) >= safe, nextDayStart.timeIntervalSince(candidate) >= safe {
+            return candidate
+        }
+        if candidate.timeIntervalSince(dayStart) < safe {
+            return dayStart.addingTimeInterval(-safe)
+        }
+        return dayStart.addingTimeInterval(20 * 3600)
+    }
+
+    /// Deterministic NCAAM tipoff start: usually now+5min (inside the 15min poll window), clamped
+    /// to the same single-request Eastern positions as `ncaamKickoff`; clamped values are scheduled
+    /// starts in the recent past, still inside the poll window's −6h bound.
+    private func ncaamTipoffStart(now: Date = Date()) -> Date {
+        let calendar = easternCalendar()
+        let candidate = now.addingTimeInterval(300)
+        let dayStart = calendar.startOfDay(for: candidate)
+        guard let nextDayStart = calendar.date(byAdding: .day, value: 1, to: dayStart) else { return candidate }
+        let safe: TimeInterval = 2 * 3600
+        if candidate.timeIntervalSince(dayStart) >= safe, nextDayStart.timeIntervalSince(candidate) >= safe {
+            return candidate
+        }
+        if candidate.timeIntervalSince(dayStart) < safe {
+            return dayStart.addingTimeInterval(-safe)
+        }
+        return dayStart.addingTimeInterval(20 * 3600)
+    }
+
+    private func ncaamStore(
+        games: [Game], loader: GatedScheduleLoader,
+        eligibleLeagues: Set<ScoreboardLeagueKey> = LeagueCatalog.siteScoreboardEligibleLeagues
+    ) -> ScheduleStore {
+        let clock = ManualPlaybackClock()
+        return ScheduleStore(
+            previewGames: games,
+            client: ESPNScheduleClient(loader: loader, sleep: { _ in }),
+            sleep: { try await clock.sleep($0) }, elapsed: { clock.now },
+            siteScoreboardEligibleLeagues: eligibleLeagues)
+    }
+
+    /// Determinism pin (#08): at every probed instant on a normal Eastern day and both DST
+    /// transition days, the derived live kickoff and tipoff start are inside their poll windows
+    /// and each plans exactly one site request.
+    @Test func ncaamKickoffAndTipoffStaySingleRequestAtEasternBoundaries() {
+        let calendar = easternCalendar()
+        func dayStart(_ year: Int, _ month: Int, _ day: Int) -> Date {
+            calendar.date(from: DateComponents(year: year, month: month, day: day))!
+        }
+        for start in [dayStart(2026, 11, 18), dayStart(2026, 3, 8), dayStart(2026, 11, 1)] {
+            for step in stride(from: 600.0, through: 25 * 3600, by: 1800) {
+                let now = start.addingTimeInterval(step)
+                let kickoff = ncaamKickoff(now: now)
+                #expect(kickoff <= now)
+                #expect(now.timeIntervalSince(kickoff) < 5 * 3600)  // Strict basketball live ceiling.
+                let livePlan = ScheduleRequestPlanner.plan(
+                    targets: [
+                        ScheduleRequestPlanner.Target(
+                            eventID: "401925879", sport: .basketball, leagueSlug: "mens-college-basketball",
+                            scheduledStart: kickoff)
+                    ],
+                    calendar: .current)
+                #expect(livePlan.requests.count == 1)
+                let tipoff = ncaamTipoffStart(now: now)
+                #expect(tipoff <= now.addingTimeInterval(15 * 60))
+                #expect(tipoff >= now.addingTimeInterval(-6 * 3600))
+                let tipoffPlan = ScheduleRequestPlanner.plan(
+                    targets: [
+                        ScheduleRequestPlanner.Target(
+                            eventID: "401925880", sport: .basketball, leagueSlug: "mens-college-basketball",
+                            scheduledStart: tipoff)
+                    ],
+                    calendar: .current)
+                #expect(tipoffPlan.requests.count == 1)
+            }
+        }
+    }
+
+    /// #08 core: two live NCAAM games share one single-date `groups=50` site request; the
+    /// clock-only update publishes incrementally while a held NBA peer (mixed poll, original
+    /// header path) is still in flight. Steady poll: 1 site request for 2 games — the same
+    /// request count as the original single header poll query (see odd doc table).
+    @Test func twoNCAAMGamesShareOneSiteQueryAndPublishWhileNBAPeerIsHeld() async throws {
+        let kickoff = ncaamKickoff()
+        let iso = ISO8601DateFormatter().string(from: kickoff)
+        let first = ncaamGame(
+            id: "401925879", startDate: kickoff, state: .live, shortDetail: "Q2", detail: "Q2 3:41",
+            awayTeamID: "2250", awayName: "Gonzaga", awayScore: "38",
+            homeTeamID: "26", homeName: "UCLA", homeScore: "41")
+        let second = ncaamGame(
+            id: "401906851", startDate: kickoff, state: .live, shortDetail: "Q1", detail: "Q1 7:12",
+            awayTeamID: "2168", awayName: "Dayton", awayScore: "30",
+            homeTeamID: "130", homeName: "Michigan", homeScore: "33")
+        let nba = Game(
+            id: Baseline.nbaID, league: nbaLeague, startDate: kickoff,
+            name: "Harbor City at Capital", shortName: "HAR @ CAP",
+            status: GameStatus(state: .live, shortDetail: "Q2", detail: "Q2"),
+            away: cachedCompetitor(leagueID: nbaLeague.id, teamID: "905", name: "Harbor City", score: "40", isHome: false),
+            home: cachedCompetitor(leagueID: nbaLeague.id, teamID: "906", name: "Capital", score: "38", isHome: true),
+            broadcasts: [])
+        let sitePayload = ncaamSitePayload(events: [
+            NCAAMEventSpec(id: "401925879", date: iso, awayTeamID: "2250", awayScore: "38", homeTeamID: "26", homeScore: "41", state: "in", shortDetail: "Q2", detail: "Q2 3:40"),
+            NCAAMEventSpec(id: "401906851", date: iso, awayTeamID: "2168", awayScore: "30", homeTeamID: "130", homeScore: "33", state: "in", shortDetail: "Q1", detail: "Q1 7:11"),
+        ])
+        // Header-shaped equivalent of the same two games, for the #08 before/after byte table.
+        let headerPayload = Baseline.header(
+            sport: "basketball", slug: "mens-college-basketball", leagueName: "Men's College Basketball",
+            abbreviation: "NCAAM", kickoff: kickoff, events: [
+                Baseline.EventSpec(id: "401925879", awayName: "Gonzaga", awayTeamID: "2250", awayAbbreviation: "GONZ", homeName: "UCLA", homeTeamID: "26", homeAbbreviation: "UCLA", state: "in", shortDetail: "Q2 3:40", awayScore: "38", homeScore: "41"),
+                Baseline.EventSpec(id: "401906851", awayName: "Dayton", awayTeamID: "2168", awayAbbreviation: "DAY", homeName: "Michigan", homeTeamID: "130", homeAbbreviation: "MICH", state: "in", shortDetail: "Q1 7:11", awayScore: "30", homeScore: "33"),
+            ])
+        let loader = GatedScheduleLoader(payload: Baseline.emptyHeader)
+        await loader.setRoute(matching: "/sports/basketball/mens-college-basketball/scoreboard", steps: [.ok(sitePayload)])
+        await loader.setRoute(matching: "league=nba", steps: [.ok(Baseline.nbaPayload(kickoff: kickoff, game: Baseline.nba(detail: "Q2 5:00", awayScore: "42", homeScore: "38")))])
+        await loader.setRoute(matching: "league=mens-college-basketball", steps: [.ok(Baseline.emptyHeader)])
+        let store = ncaamStore(games: [first, second, nba], loader: loader)
+        #expect(store.gamesRevision == 1)
+        let bytesBefore = await loader.responseBytes
+        await loader.hold(matching: "league=nba")
+        defer { Task { await loader.releaseHeld() } }
+
+        let poll = Task { await store.refreshLive() }
+        // Query completion follows the incremental callback (same seam as ScheduleStoreTests).
+        while store.diagnosticLogEntries.isEmpty { await Task.yield() }
+
+        // Clock-only updates are already published; scores unchanged; held NBA peer untouched.
+        #expect(store.game(id: "401925879")?.status.detail == "Q2 3:40")
+        #expect(store.game(id: "401906851")?.status.detail == "Q1 7:11")
+        #expect(store.game(id: "401925879")?.away.score == "38" && store.game(id: "401925879")?.home.score == "41")
+        #expect(store.game(id: Baseline.nbaID)?.away.score == "40")
+        #expect(store.gamesRevision == 2)
+        #expect(store.consecutiveLiveMisses(for: "401925879") == 0)
+        #expect(store.consecutiveLiveMisses(for: "401906851") == 0)
+        #expect(await loader.responseBytes - bytesBefore == sitePayload.count)
+
+        await loader.releaseHeld()
+        await poll.value
+
+        #expect(store.game(id: Baseline.nbaID)?.away.score == "42")
+        #expect(store.game(id: Baseline.nbaID)?.status.detail == "Q2 5:00")
+        #expect(store.gamesRevision == 3)
+        let urls = await loader.startedURLs
+        let siteURLs = urls.filter { $0.contains("/sports/basketball/mens-college-basketball/scoreboard") }
+        let plan = ScheduleRequestPlanner.plan(
+            targets: [
+                ScheduleRequestPlanner.Target(eventID: "401925879", sport: .basketball, leagueSlug: "mens-college-basketball", scheduledStart: kickoff),
+                ScheduleRequestPlanner.Target(eventID: "401906851", sport: .basketball, leagueSlug: "mens-college-basketball", scheduledStart: kickoff),
+            ],
+            calendar: .current)
+        #expect(plan.requests.count == 1)
+        #expect(siteURLs == [plan.requests[0].url.absoluteString])
+        #expect(siteURLs.first?.contains("&groups=50&limit=500") == true)
+        #expect(urls.filter { $0.contains("league=mens-college-basketball") }.isEmpty)  // Covered: no fallback.
+        #expect(urls.filter { $0.contains("league=nba") }.count == 1)  // Mixed poll: NBA keeps the header path.
+        #expect(store.lastFetchReport?.queries.count == 2)
+        print("NCAAM #08 steady poll (2 games): site \(sitePayload.count) bytes/1 request; header-equivalent \(headerPayload.count) bytes/1 request")
+    }
+
+    /// #08: tipoff (scheduled → live) and final both arrive through the site scoreboard on the
+    /// same store, with no fallback request and no coverage miss.
+    @Test func ncaamTipoffThenFinalArriveThroughSiteScoreboard() async throws {
+        let start = ncaamTipoffStart()
+        let iso = ISO8601DateFormatter().string(from: start)
+        let scheduled = ncaamGame(
+            id: "401925880", startDate: start, state: .scheduled, shortDetail: "7:00 PM", detail: "7:00 PM",
+            awayTeamID: "2250", awayName: "Gonzaga", awayScore: nil,
+            homeTeamID: "26", homeName: "UCLA", homeScore: nil)
+        let livePayload = ncaamSitePayload(events: [
+            NCAAMEventSpec(id: "401925880", date: iso, awayTeamID: "2250", awayScore: "5", homeTeamID: "26", homeScore: "7", state: "in", shortDetail: "Q1", detail: "Q1 19:48")
+        ])
+        let finalPayload = ncaamSitePayload(events: [
+            NCAAMEventSpec(id: "401925880", date: iso, awayTeamID: "2250", awayScore: "71", homeTeamID: "26", homeScore: "68", state: "post", shortDetail: "Final", detail: "Final")
+        ])
+        let loader = GatedScheduleLoader(payload: Baseline.emptyHeader)
+        await loader.setRoute(matching: "/sports/basketball/mens-college-basketball/scoreboard", steps: [.ok(livePayload), .ok(finalPayload)])
+        await loader.setRoute(matching: "league=mens-college-basketball", steps: [.ok(Baseline.emptyHeader)])
+        let store = ncaamStore(games: [scheduled], loader: loader)
+
+        await store.refreshLive()
+        let live = store.game(id: "401925880")
+        #expect(live?.status.state == .live)
+        #expect(live?.status.detail == "Q1 19:48")
+        #expect(live?.away.score == "5" && live?.home.score == "7")
+        #expect(store.consecutiveLiveMisses(for: "401925880") == 0)
+
+        await store.refreshLive()
+        let final = store.game(id: "401925880")
+        #expect(final?.status.state == .final)
+        #expect(final?.away.score == "71" && final?.home.score == "68")
+        #expect(store.consecutiveLiveMisses(for: "401925880") == 0)
+        #expect(!store.staleLiveGameIDs.contains("401925880"))
+        let urls = await loader.startedURLs
+        #expect(urls.filter { $0.contains("/sports/basketball/mens-college-basketball/scoreboard") }.count == 2)
+        #expect(urls.filter { $0.contains("league=mens-college-basketball") }.isEmpty)
+    }
+
+    /// #08: the first three completed polls that miss the game (empty site response, empty
+    /// bounded fallback) count one miss each and flip it to Update delayed with no revision
+    /// churn; the next valid site response resets coverage and clears the treatment.
+    @Test func threeMissesFlipNCAAMGameToUpdateDelayedThenRecoveryResets() async throws {
+        let kickoff = ncaamKickoff()
+        let iso = ISO8601DateFormatter().string(from: kickoff)
+        let game = ncaamGame(
+            id: "401925879", startDate: kickoff, state: .live, shortDetail: "Q2", detail: "Q2 3:41",
+            awayTeamID: "2250", awayName: "Gonzaga", awayScore: "38",
+            homeTeamID: "26", homeName: "UCLA", homeScore: "41")
+        let emptySite = Data(#"{"leagues":[{"slug":"mens-college-basketball"}],"events":[]}"#.utf8)
+        let validPayload = ncaamSitePayload(events: [
+            NCAAMEventSpec(id: "401925879", date: iso, awayTeamID: "2250", awayScore: "38", homeTeamID: "26", homeScore: "41", state: "in", shortDetail: "Q2", detail: "Q2 3:40")
+        ])
+        let loader = GatedScheduleLoader(payload: Baseline.emptyHeader)
+        await loader.setRoute(matching: "/sports/basketball/mens-college-basketball/scoreboard", steps: [.ok(emptySite), .ok(emptySite), .ok(emptySite), .ok(validPayload)])
+        await loader.setRoute(matching: "league=mens-college-basketball", steps: [.ok(Baseline.emptyHeader)])
+        let store = ncaamStore(games: [game], loader: loader)
+        let seededGame = store.game(id: "401925879")
+
+        for miss in 1...3 {
+            let before = await loader.startedURLs.count
+            await store.refreshLive()
+            let delta = Array((await loader.startedURLs).dropFirst(before))
+            #expect(delta.count == 2)  // One site request + one bounded fallback header request.
+            #expect(delta.filter { $0.contains("/sports/basketball/mens-college-basketball/scoreboard") }.count == 1)
+            #expect(delta.filter { $0.contains("league=mens-college-basketball") }.count == 1)
+            #expect(store.consecutiveLiveMisses(for: "401925879") == miss)
+            #expect(store.game(id: "401925879") == seededGame)
+            #expect(store.gamesRevision == 1)
+        }
+        #expect(store.staleLiveGameIDs.contains("401925879"))  // Update delayed treatment.
+
+        let beforeRecovery = await loader.startedURLs.count
+        await store.refreshLive()
+        let recoveryDelta = Array((await loader.startedURLs).dropFirst(beforeRecovery))
+        #expect(recoveryDelta.count == 1)  // Covered by the site response: no fallback.
+        #expect(store.consecutiveLiveMisses(for: "401925879") == 0)
+        #expect(!store.staleLiveGameIDs.contains("401925879"))
+        #expect(store.game(id: "401925879")?.status.detail == "Q2 3:40")
+        #expect(store.gamesRevision == 2)
+        let row = store.lastFetchReport?.queries.first { $0.query.endpoint == .siteScoreboard }
+        #expect(row?.matchedTargetCount == 1 && row?.missingTargetCount == 0)
+    }
+
+    /// #08: a cancelled poll discards its held site response entirely — no publication, no
+    /// miss counted, no coverage reset (a seeded miss survives unchanged).
+    @Test func cancelledNCAAMPollDiscardsWithoutMissOrReset() async throws {
+        let kickoff = ncaamKickoff()
+        let iso = ISO8601DateFormatter().string(from: kickoff)
+        let game = ncaamGame(
+            id: "401925879", startDate: kickoff, state: .live, shortDetail: "Q2", detail: "Q2 3:41",
+            awayTeamID: "2250", awayName: "Gonzaga", awayScore: "38",
+            homeTeamID: "26", homeName: "UCLA", homeScore: "41")
+        let emptySite = Data(#"{"leagues":[{"slug":"mens-college-basketball"}],"events":[]}"#.utf8)
+        let validPayload = ncaamSitePayload(events: [
+            NCAAMEventSpec(id: "401925879", date: iso, awayTeamID: "2250", awayScore: "38", homeTeamID: "26", homeScore: "41", state: "in", shortDetail: "Q2", detail: "Q2 3:40")
+        ])
+        let loader = GatedScheduleLoader(payload: Baseline.emptyHeader)
+        await loader.setRoute(matching: "/sports/basketball/mens-college-basketball/scoreboard", steps: [.ok(emptySite), .ok(validPayload)])
+        await loader.setRoute(matching: "league=mens-college-basketball", steps: [.ok(Baseline.emptyHeader)])
+        let store = ncaamStore(games: [game], loader: loader)
+        defer { Task { await loader.releaseHeld(); await loader.stopHolding() } }
+
+        await store.refreshLive()  // Completed miss: exactly one.
+        #expect(store.consecutiveLiveMisses(for: "401925879") == 1)
+        #expect(store.gamesRevision == 1)
+
+        await loader.hold(matching: "/sports/basketball/mens-college-basketball/scoreboard")
+        let poll = Task { await store.refreshLive() }
+        try await loader.waitForStarted(matching: "/sports/basketball/mens-college-basketball/scoreboard", count: 2)
+        poll.cancel()
+        await loader.releaseHeld()
+        await poll.value
+
+        #expect(store.lastDiscardedPollReason == .cancelled)
+        #expect(store.game(id: "401925879")?.status.detail == "Q2 3:41")
+        #expect(store.gamesRevision == 1)
+        #expect(store.consecutiveLiveMisses(for: "401925879") == 1)  // Neither a miss nor a reset.
+    }
+
+    /// #08 rollback through the real store: with men's college basketball removed from the
+    /// eligible set the poll takes the original path exactly — the single header range request
+    /// with `groups=50` — and no site-scoreboard URL is started.
+    @Test func disablingEligibilityRestoresOriginalHeaderPollPathForNCAAM() async throws {
+        let kickoff = ncaamKickoff()
+        let game = ncaamGame(
+            id: "401925879", startDate: kickoff, state: .live, shortDetail: "Q2", detail: "Q2 3:41",
+            awayTeamID: "2250", awayName: "Gonzaga", awayScore: "38",
+            homeTeamID: "26", homeName: "UCLA", homeScore: "41")
+        let headerPayload = Baseline.header(
+            sport: "basketball", slug: "mens-college-basketball", leagueName: "Men's College Basketball",
+            abbreviation: "NCAAM", kickoff: kickoff, events: [
+                Baseline.EventSpec(id: "401925879", awayName: "Gonzaga", awayTeamID: "2250", awayAbbreviation: "GONZ", homeName: "UCLA", homeTeamID: "26", homeAbbreviation: "UCLA", state: "in", shortDetail: "Q2 3:40", awayScore: "38", homeScore: "41")
+            ])
+        let loader = GatedScheduleLoader(payload: Baseline.emptyHeader)
+        await loader.setRoute(matching: "league=mens-college-basketball", steps: [.ok(headerPayload)])
+        let store = ncaamStore(games: [game], loader: loader, eligibleLeagues: [])
+
+        await store.refreshLive()
+
+        let expected = ScheduleRequestBuilder.urls(
+            for: LeagueCatalog.pollQuery(sport: .basketball, leagueSlug: "mens-college-basketball"),
+            now: Date(), calendar: .current).map(\.absoluteString)
+        #expect(await loader.startedURLs == expected)
+        #expect(!(await loader.startedURLs).contains { $0.contains("/sports/basketball/mens-college-basketball/scoreboard") })
+        #expect(store.game(id: "401925879")?.status.detail == "Q2 3:40")
+        #expect(store.consecutiveLiveMisses(for: "401925879") == 0)
+        #expect(store.gamesRevision == 2)
+    }
 }

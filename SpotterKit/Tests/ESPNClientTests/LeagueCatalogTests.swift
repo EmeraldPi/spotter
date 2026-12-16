@@ -31,4 +31,16 @@ import Testing
             for: League(id: "tennis/atp", sport: .tennis, slug: "atp", name: "ATP", abbreviation: "ATP"))
         #expect(atp == LeagueQuery(sport: .tennis, leagueSlug: nil, endpoint: .header, dates: .perDay))
     }
+
+    /// #08: the pilot adds only men's college basketball to the eligible set; discovery is
+    /// unchanged (the NCAAM discovery query stays the header range with `groups=50`).
+    @Test func siteScoreboardEligibilityDefaults() {
+        #expect(LeagueCatalog.siteScoreboardEligibleLeagues == [
+            ScoreboardLeagueKey(sport: .football, slug: "college-football"),
+            ScoreboardLeagueKey(sport: .basketball, slug: "mens-college-basketball"),
+        ])
+        let discovery = LeagueCatalog.defaultQueries.first { $0.leagueSlug == "mens-college-basketball" }
+        #expect(discovery?.sport == .basketball)
+        #expect(discovery?.endpoint == .header && discovery?.dates == .range && discovery?.groups == "50")
+    }
 }

@@ -38,11 +38,15 @@ public enum LeagueCatalog {
     /// Leagues validated for single-day site-scoreboard planning (`ScheduleRequestPlanner`).
     ///
     /// Central and reversible: a league is planned onto the site endpoint only while listed here.
-    /// Default contains only college football, the one slug whose site/v2 single-date route is
-    /// already proven in production (`collegeFootball` above); every other slug stays OFF
-    /// (planner falls back to the original poll query) until individually validated.
+    /// Contains college football (site/v2 single-date route already proven in production) and,
+    /// from #08, men's college basketball (pilot: #02 found the site scoreboard first on
+    /// 143/143 matched post-start scores). Removing a key is the one-switch rollback to that
+    /// league's original poll query, independent of hero scheduling. Every other slug stays OFF
+    /// (planner falls back to the original poll query) until individually validated. Discovery
+    /// (`defaultQueries`) is unaffected either way.
     public static let siteScoreboardEligibleLeagues: Set<ScoreboardLeagueKey> = [
-        ScoreboardLeagueKey(sport: .football, slug: "college-football")
+        ScoreboardLeagueKey(sport: .football, slug: "college-football"),
+        ScoreboardLeagueKey(sport: .basketball, slug: "mens-college-basketball"),
     ]
 
     /// Slate-date policy per league/sport for single-day site queries. Declared per league so

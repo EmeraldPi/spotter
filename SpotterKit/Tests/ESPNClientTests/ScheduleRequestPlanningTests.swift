@@ -322,7 +322,58 @@ import Testing
         #expect(LeagueCatalog.scoreboardDatePolicy(sport: .basketball, slug: "mens-college-basketball") == .eastern)
         #expect(LeagueCatalog.scoreboardDatePolicy(sport: .soccer, slug: "eng.1") == .utc)
         #expect(LeagueCatalog.scoreboardDatePolicy(sport: .tennis, slug: "atp") == .utc)
-        #expect(LeagueCatalog.siteScoreboardEligibleLeagues == [ScoreboardLeagueKey(sport: .football, slug: "college-football")])
+        #expect(LeagueCatalog.siteScoreboardEligibleLeagues == [
+            ScoreboardLeagueKey(sport: .football, slug: "college-football"),
+            ScoreboardLeagueKey(sport: .basketball, slug: "mens-college-basketball"),
+        ])
+    }
+
+    // MARK: - NCAAM pilot (#08)
+
+    /// #08: men's college basketball is default-eligible after the #02 evidence (site first on
+    /// 143/143 matched post-start scores). Two games on one Eastern slate share one site request
+    /// with the exact single-date `groups=50&limit=500` URL; the fallback stays the original
+    /// header poll query.
+    @Test func mensCollegeBasketballIsDefaultEligibleWithGroups50() {
+        let plan = ScheduleRequestPlanner.plan(
+            targets: [
+                target("401925879", .basketball, "mens-college-basketball", "2026-11-18T00:30:00Z"),  // Nov 17 19:30 EST
+                target("401906851", .basketball, "mens-college-basketball", "2026-11-18T01:30:00Z"),  // Nov 17 20:30 EST
+            ],
+            calendar: Self.newYork)
+        #expect(plan.requests.count == 1)
+        #expect(plan.requests[0].eventIDs == ["401906851", "401925879"])
+        #expect(plan.requests[0].date == "20261117")
+        #expect(
+            plan.requests[0].url.absoluteString
+                == "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard?dates=20261117&groups=50&limit=500")
+        let fallback = plan.fallbackQueriesByEventID["401925879"]
+        #expect(fallback == LeagueCatalog.pollQuery(sport: .basketball, leagueSlug: "mens-college-basketball"))
+        #expect(fallback?.endpoint == .header && fallback?.dates == .range && fallback?.groups == "50")
+    }
+
+    /// #08 scope pin: women's college basketball is NOT enabled by the pilot.
+    @Test func womensCollegeBasketballStaysHeaderUnderDefaultEligibility() {
+        let plan = ScheduleRequestPlanner.plan(
+            targets: [target("4019", .basketball, "womens-college-basketball", "2026-11-17T19:00:00Z")],
+            calendar: Self.newYork)
+        #expect(plan.requests.isEmpty)
+        let fallback = plan.fallbackQueriesByEventID["4019"]
+        #expect(fallback == LeagueCatalog.pollQuery(sport: .basketball, leagueSlug: "womens-college-basketball"))
+        #expect(fallback?.endpoint == .header && fallback?.groups == "50")
+    }
+
+    /// #08 rollback at the planner seam: without the men's-college-basketball key the plan emits
+    /// no site request and every target keeps the original header poll query.
+    @Test func removingMensCollegeBasketballFromEligibilityRestoresHeaderFallback() {
+        let rolledBack: Set<ScoreboardLeagueKey> = [ScoreboardLeagueKey(sport: .football, slug: "college-football")]
+        let plan = ScheduleRequestPlanner.plan(
+            targets: [target("401925879", .basketball, "mens-college-basketball", "2026-11-18T00:30:00Z")],
+            calendar: Self.newYork, eligibleLeagues: rolledBack)
+        #expect(plan.requests.isEmpty)
+        #expect(
+            plan.fallbackQueriesByEventID["401925879"]
+                == LeagueCatalog.pollQuery(sport: .basketball, leagueSlug: "mens-college-basketball"))
     }
 }
 

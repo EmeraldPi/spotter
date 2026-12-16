@@ -75,6 +75,10 @@ final class ScheduleStore {
     }
 
     @ObservationIgnored private let client: ESPNScheduleClient
+    /// Site-scoreboard eligibility handed to the poll planner (#07/#08). Production uses the
+    /// catalog default; tests inject a reduced set to exercise the rollback to the original
+    /// poll path through the real store. Not a setting: no UI, no persistence.
+    @ObservationIgnored private let siteScoreboardEligibleLeagues: Set<ScoreboardLeagueKey>
     @ObservationIgnored private let cache: JSONFileStore<ScheduleSnapshot>
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     /// Screens/players currently showing live content. The poll loop runs while this is non-empty.
@@ -121,9 +125,11 @@ final class ScheduleStore {
         client: ESPNScheduleClient = ESPNScheduleClient(),
         cache: JSONFileStore<ScheduleSnapshot> = JSONFileStore(fileURL: StorageLocation.scheduleCacheFile),
         sleep: @escaping @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
-        elapsed: @escaping @MainActor () -> Duration = { .seconds(ProcessInfo.processInfo.systemUptime) }
+        elapsed: @escaping @MainActor () -> Duration = { .seconds(ProcessInfo.processInfo.systemUptime) },
+        siteScoreboardEligibleLeagues: Set<ScoreboardLeagueKey> = LeagueCatalog.siteScoreboardEligibleLeagues
     ) {
         self.client = client
+        self.siteScoreboardEligibleLeagues = siteScoreboardEligibleLeagues
         self.cache = cache
         self.sleep = sleep
         self.elapsed = elapsed
@@ -143,12 +149,14 @@ final class ScheduleStore {
         feedNow: Date? = nil,
         client: ESPNScheduleClient = ESPNScheduleClient(loader: OfflineScheduleLoader()),
         sleep: @escaping @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
-        elapsed: @escaping @MainActor () -> Duration = { .seconds(ProcessInfo.processInfo.systemUptime) }
+        elapsed: @escaping @MainActor () -> Duration = { .seconds(ProcessInfo.processInfo.systemUptime) },
+        siteScoreboardEligibleLeagues: Set<ScoreboardLeagueKey> = LeagueCatalog.siteScoreboardEligibleLeagues
     ) {
         self.init(
             client: client,
             cache: JSONFileStore(fileURL: URL.temporaryDirectory.appending(path: "spotter-preview-schedule-\(UUID().uuidString).json")),
-            sleep: sleep, elapsed: elapsed)
+            sleep: sleep, elapsed: elapsed,
+            siteScoreboardEligibleLeagues: siteScoreboardEligibleLeagues)
         publishGames(previewGames)
         pinnedFeedNow = feedNow
         lastFullFetch = .now
@@ -286,7 +294,7 @@ final class ScheduleStore {
                     eventID: $0.id, sport: $0.league.sport, leagueSlug: $0.league.slug,
                     scheduledStart: $0.startDate)
             },
-            calendar: .current)
+            calendar: .current, eligibleLeagues: siteScoreboardEligibleLeagues)
         var siteTargetsByQuery: [LeagueQuery: [String]] = [:]
         for request in plan.requests {
             let query = LeagueCatalog.siteScoreboardQuery(sport: request.sport, slug: request.leagueSlug)
