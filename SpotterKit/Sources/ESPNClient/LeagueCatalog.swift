@@ -1,5 +1,16 @@
 import SpotterModels
 
+/// A (sport, competition slug) pair, used for per-league scoreboard eligibility.
+public struct ScoreboardLeagueKey: Sendable, Hashable {
+    public let sport: Sport
+    public let slug: String
+
+    public init(sport: Sport, slug: String) {
+        self.sport = sport
+        self.slug = slug
+    }
+}
+
 public enum LeagueCatalog {
     private static let collegeFootball = LeagueQuery(
         sport: .football, leagueSlug: "college-football", endpoint: .siteScoreboard, dates: .perDay)
@@ -24,14 +35,49 @@ public enum LeagueCatalog {
         tennis,
     ]
 
+    /// Leagues validated for single-day site-scoreboard planning (`ScheduleRequestPlanner`).
+    ///
+    /// Central and reversible: a league is planned onto the site endpoint only while listed here.
+    /// Default contains only college football, the one slug whose site/v2 single-date route is
+    /// already proven in production (`collegeFootball` above); every other slug stays OFF
+    /// (planner falls back to the original poll query) until individually validated.
+    public static let siteScoreboardEligibleLeagues: Set<ScoreboardLeagueKey> = [
+        ScoreboardLeagueKey(sport: .football, slug: "college-football")
+    ]
+
+    /// Slate-date policy per league/sport for single-day site queries. Declared per league so
+    /// enabling a slug never silently inherits a midnight convention.
+    ///
+    /// - US leagues (NFL, NBA, WNBA, NCAA basketball, college football; NHL/MLB/UFC by sport
+    ///   default): Eastern slate — a 02:00Z start belongs to the preceding Eastern date.
+    /// - Soccer and tennis: UTC date (no US slate; header paths for tennis stay unchanged).
+    public static func scoreboardDatePolicy(sport: Sport, slug: String?) -> ScoreboardDatePolicy {
+        switch (sport, slug) {
+        case (.football, "college-football"), (.football, "nfl"),
+             (.basketball, "nba"), (.basketball, "wnba"),
+             (.basketball, "mens-college-basketball"), (.basketball, "womens-college-basketball"):
+            .eastern
+        case (.soccer, _), (.tennis, _):
+            .utc
+        default:
+            .eastern
+        }
+    }
+
     /// Query used for 30 s live polls of a single league.
     public static func pollQuery(for league: League) -> LeagueQuery {
-        switch (league.sport, league.slug) {
+        pollQuery(sport: league.sport, leagueSlug: league.slug)
+    }
+
+    /// Query used for 30 s live polls, by sport and optional competition slug.
+    /// A nil slug is the sport-wide poll (tennis keeps its per-day query).
+    public static func pollQuery(sport: Sport, leagueSlug: String?) -> LeagueQuery {
+        switch (sport, leagueSlug) {
         case (.football, "college-football"): collegeFootball
         case (.basketball, "mens-college-basketball"): menCollegeBasketball
         case (.basketball, "womens-college-basketball"): womenCollegeBasketball
         case (.tennis, _): tennis
-        default: LeagueQuery(sport: league.sport, leagueSlug: league.slug)
+        default: LeagueQuery(sport: sport, leagueSlug: leagueSlug)
         }
     }
 }

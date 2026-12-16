@@ -1,0 +1,328 @@
+import Foundation
+import SpotterModels
+import Testing
+
+@testable import ESPNClient
+
+@Suite struct ScheduleRequestPlanningTests {
+    static func calendar(_ id: String) -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: id)!
+        return calendar
+    }
+
+    static let newYork = calendar("America/New_York")
+    static let tokyo = calendar("Asia/Tokyo")
+
+    /// 2026-11-17 12:00 America/New_York (same instant as ScheduleRequestBuilderTests.noon).
+    static let noon = Date(timeIntervalSince1970: 1_794_934_800)
+
+    func date(_ iso: String) -> Date {
+        ISO8601DateFormatter().date(from: iso)!
+    }
+
+    func target(_ id: String, _ sport: Sport, _ slug: String?, _ start: String) -> ScheduleRequestPlanner.Target {
+        ScheduleRequestPlanner.Target(eventID: id, sport: sport, leagueSlug: slug, scheduledStart: date(start))
+    }
+
+    static let nbaEligible: Set<ScoreboardLeagueKey> = [ScoreboardLeagueKey(sport: .basketball, slug: "nba")]
+
+    // MARK: - Dedup and coverage
+
+    @Test func twoSameLeagueHeroesShareOneSiteRequest() {
+        let plan = ScheduleRequestPlanner.plan(
+            targets: [
+                target("4011", .basketball, "nba", "2026-11-18T00:30:00Z"),
+                target("4012", .basketball, "nba", "2026-11-18T01:30:00Z"),
+            ],
+            calendar: Self.newYork, eligibleLeagues: Self.nbaEligible)
+        #expect(plan.requests.count == 1)
+        #expect(plan.requests[0].eventIDs == ["4011", "4012"])
+        #expect(
+            plan.requests[0].url.absoluteString
+                == "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=20261117&limit=500")
+        // The planned URL is a valid site-scoreboard label for the matching query.
+        #expect(
+            ScheduleRequestLabel(
+                url: plan.requests[0].url,
+                query: LeagueQuery(sport: .basketball, leagueSlug: "nba", endpoint: .siteScoreboard)) != nil)
+        // Numerical note: 00:30Z/01:30Z are 19:30/20:30 EST on Nov 17 — one Eastern slate.
+    }
+
+    @Test func duplicateTargetsFromHeroesAndRowsDedupe() {
+        let one = target("4011", .basketball, "nba", "2026-11-18T00:30:00Z")
+        let plan = ScheduleRequestPlanner.plan(
+            targets: [one, one], calendar: Self.newYork, eligibleLeagues: Self.nbaEligible)
+        #expect(plan.requests.count == 1)
+        #expect(plan.requests[0].eventIDs == ["4011"])
+        #expect(plan.fallbackQueriesByEventID.count == 1)
+    }
+
+    @Test func oneLeagueAcrossTwoDatesMakesTwoKeys() {
+        let plan = ScheduleRequestPlanner.plan(
+            targets: [
+                target("4011", .basketball, "nba", "2026-11-17T19:00:00Z"),  // Nov 17 14:00 EST
+                target("4012", .basketball, "nba", "2026-11-18T19:00:00Z"),  // Nov 18 14:00 EST
+            ],
+            calendar: Self.newYork, eligibleLeagues: Self.nbaEligible)
+        #expect(plan.requests.map(\.date) == ["20261117", "20261118"])
+        #expect(plan.requests[0].eventIDs == ["4011"])
+        #expect(plan.requests[1].eventIDs == ["4012"])
+    }
+
+    @Test func twoSportsMakeSeparateRequests() {
+        let eligible: Set<ScoreboardLeagueKey> = [
+            ScoreboardLeagueKey(sport: .basketball, slug: "nba"),
+            ScoreboardLeagueKey(sport: .football, slug: "nfl"),
+        ]
+        let plan = ScheduleRequestPlanner.plan(
+            targets: [
+                target("4011", .basketball, "nba", "2026-11-17T19:00:00Z"),
+                target("5011", .football, "nfl", "2026-11-17T19:00:00Z"),
+            ],
+            calendar: Self.newYork, eligibleLeagues: eligible)
+        #expect(plan.requests.count == 2)
+        let urls = plan.requests.map { $0.url.absoluteString }
+        #expect(urls.contains("https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=20261117&limit=500"))
+        #expect(urls.contains("https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?dates=20261117&limit=500"))
+    }
+
+    // MARK: - Eligibility and fallback
+
+    @Test func ineligibleLeagueKeepsOriginalPollFallbackOnly() {
+        // Default eligibility (no nba) — production poll behavior is the fallback.
+        let plan = ScheduleRequestPlanner.plan(
+            targets: [target("4011", .basketball, "nba", "2026-11-18T00:30:00Z")], calendar: Self.newYork)
+        #expect(plan.requests.isEmpty)
+        let fallback = plan.fallbackQueriesByEventID["4011"]
+        #expect(fallback == LeagueCatalog.pollQuery(for: League(id: "basketball/nba", sport: .basketball, slug: "nba", name: "NBA", abbreviation: "NBA")))
+        #expect(fallback?.endpoint == .header)
+        #expect(fallback?.dates == .range)
+    }
+
+    @Test func missingSlugFallsBackToSportWideQuery() {
+        let plan = ScheduleRequestPlanner.plan(
+            targets: [target("7011", .soccer, nil, "2026-11-17T20:00:00Z")],
+            calendar: Self.newYork, eligibleLeagues: [ScoreboardLeagueKey(sport: .soccer, slug: "eng.1")])
+        #expect(plan.requests.isEmpty)
+        #expect(plan.fallbackQueriesByEventID["7011"] == LeagueQuery(sport: .soccer, leagueSlug: nil))
+    }
+
+    @Test func nilSlugTennisFallsBackToPerDayPollQuery() {
+        let plan = ScheduleRequestPlanner.plan(
+            targets: [target("8002", .tennis, nil, "2026-11-17T15:00:00Z")],
+            calendar: Self.newYork, eligibleLeagues: [ScoreboardLeagueKey(sport: .tennis, slug: "atp")])
+        #expect(plan.requests.isEmpty)
+        #expect(plan.fallbackQueriesByEventID["8002"] == LeagueQuery(sport: .tennis, leagueSlug: nil, endpoint: .header, dates: .perDay))
+    }
+
+    @Test func unsupportedSlugFallsBackOnly() {
+        let plan = ScheduleRequestPlanner.plan(
+            targets: [target("4019", .basketball, "nba-g-league", "2026-11-17T19:00:00Z")],
+            calendar: Self.newYork, eligibleLeagues: Self.nbaEligible)
+        #expect(plan.requests.isEmpty)
+        #expect(plan.fallbackQueriesByEventID["4019"] == LeagueQuery(sport: .basketball, leagueSlug: "nba-g-league"))
+    }
+
+    @Test func tennisAndMMAneverPlanSiteRequests() {
+        let eligible: Set<ScoreboardLeagueKey> = [
+            ScoreboardLeagueKey(sport: .tennis, slug: "atp"),
+            ScoreboardLeagueKey(sport: .mma, slug: "ufc"),
+        ]
+        let plan = ScheduleRequestPlanner.plan(
+            targets: [
+                target("8001", .tennis, "atp", "2026-11-17T15:00:00Z"),
+                target("9001", .mma, "ufc", "2026-11-18T03:00:00Z"),
+            ],
+            calendar: Self.newYork, eligibleLeagues: eligible)
+        #expect(plan.requests.isEmpty)
+        #expect(plan.fallbackQueriesByEventID["8001"] == LeagueQuery(sport: .tennis, leagueSlug: nil, endpoint: .header, dates: .perDay))
+        #expect(plan.fallbackQueriesByEventID["9001"] == LeagueQuery(sport: .mma, leagueSlug: "ufc", endpoint: .header, dates: .range))
+    }
+
+    @Test func collegeFootballIsDefaultEligibleWithSingleEventDate() {
+        let plan = ScheduleRequestPlanner.plan(
+            targets: [target("4017001", .football, "college-football", "2026-11-17T17:00:00Z")],
+            calendar: Self.newYork)
+        #expect(plan.requests.count == 1)
+        #expect(plan.requests[0].url.absoluteString == "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?dates=20261117&limit=500")
+        // Fallback remains the production per-day site query, unchanged.
+        let fallback = plan.fallbackQueriesByEventID["4017001"]
+        #expect(fallback?.endpoint == .siteScoreboard)
+        #expect(fallback?.dates == .perDay)
+    }
+
+    @Test func collegeBasketballSiteQueryAddsGroups50OnlyForNCAA() {
+        let eligible: Set<ScoreboardLeagueKey> = [
+            ScoreboardLeagueKey(sport: .basketball, slug: "mens-college-basketball"),
+            ScoreboardLeagueKey(sport: .basketball, slug: "womens-college-basketball"),
+            ScoreboardLeagueKey(sport: .basketball, slug: "nba"),
+        ]
+        let plan = ScheduleRequestPlanner.plan(
+            targets: [
+                target("4011", .basketball, "mens-college-basketball", "2026-11-17T19:00:00Z"),
+                target("4012", .basketball, "womens-college-basketball", "2026-11-17T19:00:00Z"),
+                target("4013", .basketball, "nba", "2026-11-17T19:00:00Z"),
+            ],
+            calendar: Self.newYork, eligibleLeagues: eligible)
+        #expect(plan.requests.count == 3)
+        for request in plan.requests {
+            let url = request.url.absoluteString
+            let isNCAA = url.contains("college-basketball")
+            #expect(url.contains("groups=50") == isNCAA, "groups=50 iff NCAA: \(url)")
+            #expect(url.contains("limit=500"))
+        }
+    }
+
+    // MARK: - Date policy
+
+    @Test func earlyUTCGameBelongsToPrecedingEasternSlate() {
+        // 02:00Z Nov 18 = 21:00 EST Nov 17: Eastern date, and >2h before midnight so no adjacent key.
+        let plan = ScheduleRequestPlanner.plan(
+            targets: [target("4011", .basketball, "nba", "2026-11-18T02:00:00Z")],
+            calendar: Self.newYork, eligibleLeagues: Self.nbaEligible)
+        #expect(plan.requests.map(\.date) == ["20261117"])
+    }
+
+    @Test func startedYesterdayStillLiveUsesEventDateNotToday() {
+        // Event started Nov 17 18:00 EST; planned while "today" (injected calendar) is Nov 18 in Tokyo.
+        let plan = ScheduleRequestPlanner.plan(
+            targets: [target("4011", .basketball, "nba", "2026-11-17T23:00:00Z")],
+            calendar: Self.tokyo, eligibleLeagues: Self.nbaEligible)
+        #expect(plan.requests.map(\.date) == ["20261117"])
+    }
+
+    @Test func utcMidnightSplitsByLeaguePolicy() {
+        // 00:30Z Nov 18: UTC date Nov 18 for soccer; Eastern date Nov 17 (19:30 EST) for the NBA.
+        let soccer = ScheduleRequestPlanner.plan(
+            targets: [target("7041", .soccer, "eng.1", "2026-11-18T00:30:00Z")],
+            calendar: Self.newYork, eligibleLeagues: [ScoreboardLeagueKey(sport: .soccer, slug: "eng.1")])
+        #expect(soccer.requests.map(\.date) == ["20261117", "20261118"])  // adjacent previous within 2h of UTC midnight
+        #expect(soccer.requests.last { $0.date == "20261118" }?.eventIDs == ["7041"])
+
+        let nba = ScheduleRequestPlanner.plan(
+            targets: [target("4011", .basketball, "nba", "2026-11-18T00:30:00Z")],
+            calendar: Self.newYork, eligibleLeagues: Self.nbaEligible)
+        #expect(nba.requests.map(\.date) == ["20261117"])
+    }
+
+    @Test func nonUSDeviceCalendarDoesNotMoveEasternSlate() {
+        // 02:00Z Nov 18 is 11:00 Nov 18 in Tokyo, but still the Nov 17 Eastern slate.
+        let plan = ScheduleRequestPlanner.plan(
+            targets: [target("4011", .basketball, "nba", "2026-11-18T02:00:00Z")],
+            calendar: Self.tokyo, eligibleLeagues: Self.nbaEligible)
+        #expect(plan.requests.map(\.date) == ["20261117"])
+    }
+
+    @Test func deviceLocalPolicyUsesInjectedCalendar() {
+        let plan = ScheduleRequestPlanner.plan(
+            targets: [target("4011", .basketball, "nba", "2026-11-18T02:00:00Z")],
+            calendar: Self.tokyo, eligibleLeagues: Self.nbaEligible,
+            datePolicy: { _, _ in .deviceLocal })
+        #expect(plan.requests.map(\.date) == ["20261118"])
+    }
+
+    @Test func tomorrowEventUsesTomorrowDate() {
+        let plan = ScheduleRequestPlanner.plan(
+            targets: [target("4011", .basketball, "nba", "2026-11-19T19:00:00Z")],
+            calendar: Self.newYork, eligibleLeagues: Self.nbaEligible)
+        #expect(plan.requests.map(\.date) == ["20261119"])
+    }
+
+    @Test func nearEasternMidnightEmitsBoundedAdjacentDate() {
+        // 23:30 EST Nov 17 (04:30Z Nov 18): within 2h before Eastern midnight.
+        let plan = ScheduleRequestPlanner.plan(
+            targets: [target("4011", .basketball, "nba", "2026-11-18T04:30:00Z")],
+            calendar: Self.newYork, eligibleLeagues: Self.nbaEligible)
+        #expect(plan.requests.map(\.date) == ["20261117", "20261118"])
+        #expect(plan.requests.allSatisfy { $0.eventIDs == ["4011"] })
+    }
+
+    @Test func dstSpringForwardKeepsEasternSlateDates() {
+        // 2026-03-08: 06:30Z = 01:30 EST, 07:30Z = 03:30 EDT (2:00 jump). Both Mar 8 Eastern.
+        let early = ScheduleRequestPlanner.plan(
+            targets: [target("4011", .basketball, "nba", "2026-03-08T06:30:00Z")],
+            calendar: Self.newYork, eligibleLeagues: Self.nbaEligible)
+        #expect(early.requests.map(\.date) == ["20260307", "20260308"])  // 01:30 is within 2h after midnight
+        let late = ScheduleRequestPlanner.plan(
+            targets: [target("4012", .basketball, "nba", "2026-03-08T07:30:00Z")],
+            calendar: Self.newYork, eligibleLeagues: Self.nbaEligible)
+        #expect(late.requests.map(\.date) == ["20260308"])
+    }
+
+    @Test func dstFallBackRepeatedHourStaysOnSameSlate() {
+        // 2026-11-01: 05:30Z = 01:30 EDT (within 2h after midnight -> adjacent Oct 31 also planned);
+        // 06:30Z = 01:30 EST, 2.5h after midnight -> Nov 1 only. Both primaries are Nov 1 Eastern.
+        let first = ScheduleRequestPlanner.plan(
+            targets: [target("4011", .basketball, "nba", "2026-11-01T05:30:00Z")],
+            calendar: Self.newYork, eligibleLeagues: Self.nbaEligible)
+        #expect(first.requests.map(\.date) == ["20261031", "20261101"])
+        let second = ScheduleRequestPlanner.plan(
+            targets: [target("4011", .basketball, "nba", "2026-11-01T06:30:00Z")],
+            calendar: Self.newYork, eligibleLeagues: Self.nbaEligible)
+        #expect(second.requests.map(\.date) == ["20261101"])
+    }
+
+    // MARK: - URL shape invariants and discovery snapshot
+
+    @Test func plannedURLsAreSingleDateSiteScoreboardsWithLimit500() {
+        let eligible: Set<ScoreboardLeagueKey> = [
+            ScoreboardLeagueKey(sport: .basketball, slug: "nba"),
+            ScoreboardLeagueKey(sport: .soccer, slug: "eng.1"),
+            ScoreboardLeagueKey(sport: .football, slug: "nfl"),
+        ]
+        let plan = ScheduleRequestPlanner.plan(
+            targets: [
+                target("4011", .basketball, "nba", "2026-11-17T19:00:00Z"),
+                target("7041", .soccer, "eng.1", "2026-11-17T20:00:00Z"),
+                target("5011", .football, "nfl", "2026-11-18T04:30:00Z"),
+            ],
+            calendar: Self.newYork, eligibleLeagues: eligible)
+        #expect(!plan.requests.isEmpty)
+        for request in plan.requests {
+            let components = URLComponents(url: request.url, resolvingAgainstBaseURL: false)
+            #expect(components?.scheme == "https")
+            #expect(components?.host == "site.api.espn.com")
+            #expect(components?.path == "/apis/site/v2/sports/\(request.sport.rawValue)/\(request.leagueSlug)/scoreboard")
+            let items = components?.queryItems ?? []
+            #expect(items.filter { $0.name == "dates" }.first?.value == request.date)
+            #expect(request.date.unicodeScalars.count == 8)
+            #expect(!request.date.contains("-"))  // never a date range
+            #expect(items.filter { $0.name == "limit" }.first?.value == "500")
+            #expect(!items.contains { $0.name == "sport" || $0.name == "league" })
+        }
+    }
+
+    @Test func discoveryURLSetIsUnchanged() {
+        let urls = LeagueCatalog.defaultQueries.flatMap {
+            ScheduleRequestBuilder.urls(for: $0, now: Self.noon, calendar: Self.newYork).map(\.absoluteString)
+        }
+        let range = "20261116-20261119"
+        let header = "https://site.web.api.espn.com/apis/v2/scoreboard/header"
+        #expect(urls == [
+            "\(header)?sport=soccer&dates=\(range)&limit=500",
+            "\(header)?sport=hockey&dates=\(range)&limit=500",
+            "\(header)?sport=baseball&dates=\(range)&limit=500",
+            "\(header)?sport=mma&dates=\(range)&limit=500",
+            "\(header)?sport=football&league=nfl&dates=\(range)&limit=500",
+            "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?dates=20261117&limit=500",
+            "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?dates=20261118&limit=500",
+            "\(header)?sport=basketball&league=nba&dates=\(range)&limit=500",
+            "\(header)?sport=basketball&league=wnba&dates=\(range)&limit=500",
+            "\(header)?sport=basketball&league=mens-college-basketball&dates=\(range)&groups=50&limit=500",
+            "\(header)?sport=basketball&league=womens-college-basketball&dates=\(range)&groups=50&limit=500",
+            "\(header)?sport=tennis&dates=20261117&limit=500",
+            "\(header)?sport=tennis&dates=20261118&limit=500",
+        ])
+    }
+
+    @Test func catalogDatePoliciesAreExplicitPerLeague() {
+        #expect(LeagueCatalog.scoreboardDatePolicy(sport: .football, slug: "college-football") == .eastern)
+        #expect(LeagueCatalog.scoreboardDatePolicy(sport: .basketball, slug: "nba") == .eastern)
+        #expect(LeagueCatalog.scoreboardDatePolicy(sport: .basketball, slug: "mens-college-basketball") == .eastern)
+        #expect(LeagueCatalog.scoreboardDatePolicy(sport: .soccer, slug: "eng.1") == .utc)
+        #expect(LeagueCatalog.scoreboardDatePolicy(sport: .tennis, slug: "atp") == .utc)
+        #expect(LeagueCatalog.siteScoreboardEligibleLeagues == [ScoreboardLeagueKey(sport: .football, slug: "college-football")])
+    }
+}
+
