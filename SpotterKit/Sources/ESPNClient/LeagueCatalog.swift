@@ -69,6 +69,14 @@ public enum LeagueCatalog {
         pollQuery(sport: league.sport, leagueSlug: league.slug)
     }
 
+    /// Diagnostic query for one planned single-day site request (`ScheduleRequestPlan.Request`).
+    /// Targeted execution always uses the plan's explicit URL; the query's `dates` field is
+    /// never handed to `ScheduleRequestBuilder` on that path (a builder range would not be a
+    /// single-day site request), it only identifies the row in diagnostics/store bookkeeping.
+    public static func siteScoreboardQuery(sport: Sport, slug: String) -> LeagueQuery {
+        LeagueQuery(sport: sport, leagueSlug: slug, endpoint: .siteScoreboard)
+    }
+
     /// Query used for 30 s live polls, by sport and optional competition slug.
     /// A nil slug is the sport-wide poll (tennis keeps its per-day query).
     public static func pollQuery(sport: Sport, leagueSlug: String?) -> LeagueQuery {

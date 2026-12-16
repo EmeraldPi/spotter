@@ -101,6 +101,14 @@ final class ScheduleStore {
         let diagnosticsGeneration: Int
         let targetsByQuery: [LeagueQuery: [String]]
         let startedRevision: Int
+        /// #07: planner output for this poll's targets, the cached target copies the targeted
+        /// fetch validates against, site-query -> event IDs for incremental coverage resets,
+        /// and whether the targeted path runs at all (only when the plan has site requests;
+        /// otherwise the original poll path below is preserved exactly).
+        let plan: ScheduleRequestPlan
+        let targetGames: [Game]
+        let siteTargetsByQuery: [LeagueQuery: [String]]
+        let usedTargeted: Bool
     }
 
     init(
@@ -208,11 +216,22 @@ final class ScheduleStore {
         guard let context = beginLivePoll() else { return }
         defer { finishPoll(context) }
 
-        let ordered = context.targetsByQuery.keys.sorted { Self.sortKey($0) < Self.sortKey($1) }
-        let result = await client.fetch(
-            ordered, now: Date(), calendar: .current,
-            onDiagnostic: diagnosticSink(generation: context.diagnosticsGeneration),
-            onQueryResult: pollResultSink(contextID: context.id), kind: .poll)
+        let result: ScheduleFetchResult
+        if context.usedTargeted {
+            // #07: execute the planner's site requests with bounded fallback (client-owned).
+            result = await client.fetchTargeted(
+                plan: context.plan, cachedGames: context.targetGames, now: Date(),
+                calendar: .current,
+                onDiagnostic: diagnosticSink(generation: context.diagnosticsGeneration),
+                onQueryResult: pollResultSink(contextID: context.id), kind: .poll)
+        } else {
+            // Preserved original path: the planner yielded no site requests for these targets.
+            let ordered = context.targetsByQuery.keys.sorted { Self.sortKey($0) < Self.sortKey($1) }
+            result = await client.fetch(
+                ordered, now: Date(), calendar: .current,
+                onDiagnostic: diagnosticSink(generation: context.diagnosticsGeneration),
+                onQueryResult: pollResultSink(contextID: context.id), kind: .poll)
+        }
         guard pollFenceIsCurrent(context) else {
             lastDiscardedPollReason =
                 (Task.isCancelled || context.epoch != pollEpoch) ? .cancelled : .supersededByFullRefresh
@@ -253,6 +272,22 @@ final class ScheduleStore {
         for game in pollGames {
             targetsByQuery[LeagueCatalog.pollQuery(for: game.league), default: []].append(game.id)
         }
+        // #07: plan deduplicated single-day site requests for these targets in the planner
+        // (calendar per the store's existing convention); URL building stays in ESPNClient.
+        let plan = ScheduleRequestPlanner.plan(
+            targets: pollGames.map {
+                ScheduleRequestPlanner.Target(
+                    eventID: $0.id, sport: $0.league.sport, leagueSlug: $0.league.slug,
+                    scheduledStart: $0.startDate)
+            },
+            calendar: .current)
+        var siteTargetsByQuery: [LeagueQuery: [String]] = [:]
+        for request in plan.requests {
+            let query = LeagueCatalog.siteScoreboardQuery(sport: request.sport, slug: request.leagueSlug)
+            var ids = siteTargetsByQuery[query] ?? []
+            for id in request.eventIDs where !ids.contains(id) { ids.append(id) }
+            siteTargetsByQuery[query] = ids
+        }
         isLivePolling = true
         lastCoveringAttemptStartedAt = elapsed()
         requestGeneration += 1
@@ -260,7 +295,8 @@ final class ScheduleStore {
         let context = PollContext(
             id: UUID(), epoch: pollEpoch, generation: requestGeneration,
             diagnosticsGeneration: diagnosticsGeneration, targetsByQuery: targetsByQuery,
-            startedRevision: gamesRevision)
+            startedRevision: gamesRevision, plan: plan, targetGames: pollGames,
+            siteTargetsByQuery: siteTargetsByQuery, usedTargeted: !plan.requests.isEmpty)
         activePoll = context
         activePollCoveredIDs = []
         activePollPublishedAt = [:]
@@ -302,10 +338,10 @@ final class ScheduleStore {
         // Coverage is acceptance (#05): only a validly merged target resets its misses immediately,
         // final or unchanged score included. An uncovered target keeps its count here and takes
         // exactly one miss at poll end; the stored game itself is untouched either way.
-        if let targets = context.targetsByQuery[query] {
-            for id in targets where merge.coveredIDs.contains(id) {
-                liveCoverageByGameID[id] = LiveCoverage(consecutiveMisses: 0, verified: true)
-            }
+        let candidateTargets = (context.targetsByQuery[query] ?? [])
+            + (context.siteTargetsByQuery[query] ?? [])
+        for id in candidateTargets where merge.coveredIDs.contains(id) {
+            liveCoverageByGameID[id] = LiveCoverage(consecutiveMisses: 0, verified: true)
         }
         guard !games.isEmpty else { return }
         publishGames(merge.games)
@@ -409,16 +445,26 @@ final class ScheduleStore {
         guard generation == diagnosticsGeneration, !Task.isCancelled else { return }
         var event = event
         if case .queryFinished(let diagnostic) = event, let context = activePoll,
-            context.diagnosticsGeneration == generation,
-            let targets = context.targetsByQuery[diagnostic.query]
+            context.diagnosticsGeneration == generation
         {
-            let matched = targets.filter { activePollCoveredIDs.contains($0) }.count
-            let unmatched = targets.count - matched
-            let succeeded = diagnostic.hasSuccessfulLeg
-            event = .queryFinished(
-                diagnostic.enriched(
-                    matched: matched, missing: succeeded ? unmatched : 0, failed: succeeded ? 0 : unmatched,
-                    publishedAt: activePollPublishedAt[diagnostic.query]))
+            if context.usedTargeted {
+                // #07 client diagnostics already carry truthful per-leg target counts;
+                // preserve them and add only the publication time.
+                event = .queryFinished(
+                    diagnostic.enriched(
+                        matched: diagnostic.matchedTargetCount,
+                        missing: diagnostic.missingTargetCount,
+                        failed: diagnostic.failedTargetCount,
+                        publishedAt: activePollPublishedAt[diagnostic.query]))
+            } else if let targets = context.targetsByQuery[diagnostic.query] {
+                let matched = targets.filter { activePollCoveredIDs.contains($0) }.count
+                let unmatched = targets.count - matched
+                let succeeded = diagnostic.hasSuccessfulLeg
+                event = .queryFinished(
+                    diagnostic.enriched(
+                        matched: matched, missing: succeeded ? unmatched : 0, failed: succeeded ? 0 : unmatched,
+                        publishedAt: activePollPublishedAt[diagnostic.query]))
+            }
         }
         if case .queryFinished = event {} else if !verboseRequestLogging { return }
         diagnosticLog.append(event)
@@ -455,6 +501,18 @@ final class ScheduleStore {
         _ report: ScheduleFetchReport?, context: PollContext, coveredIDs: Set<String>
     ) -> ScheduleFetchReport? {
         guard let report else { return nil }
+        if context.usedTargeted {
+            // #07: keep the client's per-leg matched/missing/failed counts; add publication time.
+            return report.enriched(
+                publishedAt: Date(),
+                diagnostics: report.queries.map { diagnostic in
+                    diagnostic.enriched(
+                        matched: diagnostic.matchedTargetCount,
+                        missing: diagnostic.missingTargetCount,
+                        failed: diagnostic.failedTargetCount,
+                        publishedAt: activePollPublishedAt[diagnostic.query])
+                })
+        }
         let diagnostics = report.queries.map { diagnostic -> ScheduleQueryDiagnostic in
             guard let targets = context.targetsByQuery[diagnostic.query] else {
                 return diagnostic.enriched(

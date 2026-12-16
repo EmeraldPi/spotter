@@ -487,4 +487,192 @@ struct ScheduleReconciliationTests {
         #expect(store.gamesRevision == 2)
         #expect(try await savedGames(file) == store.games)
     }
+
+    // MARK: #07 targeted fetch through the real store
+
+    private var cfbLeague: League {
+        League(id: "football/college-football", sport: .football, slug: "college-football", name: "NCAA Football", abbreviation: "NCAAF")
+    }
+
+    private func cfbCachedGame(kickoff: Date) -> Game {
+        func competitor(_ teamID: String, name: String, score: String, isHome: Bool) -> Competitor {
+            Competitor(
+                key: TeamKey(leagueID: cfbLeague.id, teamID: teamID),
+                displayName: name, shortName: name, abbreviation: name,
+                location: nil, colorHex: nil, alternateColorHex: nil,
+                logoURL: nil, logoDarkURL: nil, score: score, isHome: isHome)
+        }
+        return Game(
+            id: "4017001", league: cfbLeague, startDate: kickoff,
+            name: "MTSU at Auburn", shortName: "MTSU @ AUB",
+            status: GameStatus(state: .live, shortDetail: "Q3", detail: "Q3 5:00"),
+            away: competitor("2417", name: "MTSU", score: "10", isHome: false),
+            home: competitor("2", name: "Auburn", score: "21", isHome: true),
+            broadcasts: [])
+    }
+
+    private func cfbSitePayload(homeTeamID: String, homeScore: String, awayScore: String, detail: String) -> Data {
+        Data(
+            """
+            {"leagues":[{"slug":"college-football","name":"NCAA Football","abbreviation":"NCAAF"}],"events":[{"id":"4017001","date":"2026-11-17T19:00:00Z","name":"MTSU at Auburn","shortName":"MTSU @ AUB","status":{"type":{"state":"in","shortDetail":"Q3","detail":"\(detail)"}},"competitions":[{"competitors":[{"id":"2417","homeAway":"away","score":"\(awayScore)","team":{"id":"2417","displayName":"MTSU"}},{"id":"\(homeTeamID)","homeAway":"home","score":"\(homeScore)","team":{"id":"\(homeTeamID)","displayName":"Home Team"}}]}]}]}
+            """.utf8)
+    }
+
+    /// Deterministic CFB kickoff (#07 verifier correction): usually now−1h, but college football
+    /// plans onto its Eastern slate with a 2h adjacent-date window, so a plain now−1h kickoff
+    /// near Eastern midnight would plan two site requests and break the request-count pins.
+    /// Near an Eastern midnight the kickoff clamps back to 21:30 ET the previous evening
+    /// (early window) or 20:00 ET the same day (late window): always at least 2h from both
+    /// Eastern midnights (planner emits exactly one date) and always well inside football's
+    /// strict 6h live ceiling at poll time. The planner derivation is a pure function of the
+    /// returned instant, so the exact-2h boundaries are deterministic.
+    private func cfbKickoff(now: Date = Date()) -> Date {
+        var etCalendar = Calendar(identifier: .gregorian)
+        etCalendar.timeZone = TimeZone(identifier: "America/New_York")!
+        let candidate = now.addingTimeInterval(-3600)
+        let dayStart = etCalendar.startOfDay(for: candidate)
+        guard let nextDayStart = etCalendar.date(byAdding: .day, value: 1, to: dayStart) else {
+            return candidate
+        }
+        let sinceMidnight = candidate.timeIntervalSince(dayStart)
+        let untilMidnight = nextDayStart.timeIntervalSince(candidate)
+        let safeWindow: TimeInterval = 2 * 3600
+        if sinceMidnight >= safeWindow && untilMidnight >= safeWindow { return candidate }
+        if sinceMidnight < safeWindow {
+            return dayStart.addingTimeInterval(-2.5 * 3600)  // Yesterday 21:30 ET.
+        }
+        return dayStart.addingTimeInterval(20 * 3600)  // Today 20:00 ET (19:00–21:00 local on DST days).
+    }
+
+    private func cfbStore(kickoff: Date, steps: [GatedScheduleLoader.Step]) async -> (ScheduleStore, GatedScheduleLoader) {
+        let loader = GatedScheduleLoader(payload: Data())
+        await loader.setRoute(matching: "college-football/scoreboard", steps: steps)
+        let clock = ManualPlaybackClock()
+        let store = ScheduleStore(
+            previewGames: [cfbCachedGame(kickoff: kickoff)],
+            client: ESPNScheduleClient(loader: loader, sleep: { _ in }),
+            sleep: { try await clock.sleep($0) }, elapsed: { clock.now })
+        return (store, loader)
+    }
+
+    /// Uncovered-merge recovery (#07): the targeted site response carries the wrong opponent
+    /// for the event ID, so the #04 merge rejects it; the same refresh then runs exactly one
+    /// bounded original poll-query fallback (per-day CFB query, two legs) and accepts its
+    /// valid copy by team ID. One coverage outcome: zero misses, verified.
+    @Test func wrongOpponentSitePollRecoversThroughBoundedFallbackInSameRefresh() async throws {
+        let kickoff = cfbKickoff()
+        let wrong = cfbSitePayload(homeTeamID: "9999", homeScore: "99", awayScore: "10", detail: "Q3 4:59")
+        let valid = cfbSitePayload(homeTeamID: "2", homeScore: "24", awayScore: "13", detail: "Q3 4:59")
+        let (store, loader) = await cfbStore(kickoff: kickoff, steps: [.ok(wrong), .ok(valid), .ok(valid)])
+        #expect(store.gamesRevision == 1)
+
+        await store.refreshLive()
+
+        let urls = await loader.startedURLs
+        #expect(urls.count == 3)  // One targeted site request, then the two fallback legs.
+        let plan = ScheduleRequestPlanner.plan(
+            targets: [
+                ScheduleRequestPlanner.Target(
+                    eventID: "4017001", sport: .football, leagueSlug: "college-football",
+                    scheduledStart: kickoff)
+            ],
+            calendar: .current)
+        #expect(plan.requests.count == 1)
+        #expect(urls.first == plan.requests.first?.url.absoluteString)
+        #expect(urls.dropFirst().allSatisfy { $0.contains("/sports/football/college-football/scoreboard") })
+        let game = store.game(id: "4017001")
+        #expect(game?.home.score == "24" && game?.away.score == "13")
+        #expect(game?.status.detail == "Q3 4:59")
+        #expect(game?.home.key.teamID == "2" && game?.away.key.teamID == "2417")
+        #expect(store.consecutiveLiveMisses(for: "4017001") == 0)
+        #expect(store.liveCoverageByGameID["4017001"] == ScheduleStore.LiveCoverage(consecutiveMisses: 0, verified: true))
+        #expect(store.gamesRevision == 2)  // Only the fallback publication changed games.
+        let report = try #require(store.lastFetchReport)
+        #expect(report.queries.count == 2)
+        #expect(report.queries.first?.matchedTargetCount == 0)
+        #expect(report.queries.first?.missingTargetCount == 1)
+        #expect(report.queries.last?.requestCount == 2)
+        #expect(report.queries.last?.matchedTargetCount == 1)
+    }
+
+    /// When the targeted site response validly covers the game, no fallback request is made.
+    @Test func coveredSitePollMakesNoFallbackRequest() async throws {
+        let kickoff = cfbKickoff()
+        let valid = cfbSitePayload(homeTeamID: "2", homeScore: "24", awayScore: "13", detail: "Q3 4:59")
+        let (store, loader) = await cfbStore(kickoff: kickoff, steps: [.ok(valid)])
+
+        await store.refreshLive()
+
+        #expect(await loader.startedURLs.count == 1)
+        #expect(store.game(id: "4017001")?.home.score == "24")
+        #expect(store.consecutiveLiveMisses(for: "4017001") == 0)
+        #expect(store.gamesRevision == 2)
+        #expect(store.lastFetchReport?.queries.count == 1)
+        #expect(store.lastFetchReport?.queries.first?.matchedTargetCount == 1)
+    }
+
+    /// Determinism pin (#07 verifier correction): at every Eastern boundary instant the derived
+    /// kickoff is in the past, inside football's 6h live ceiling, at least 2h from both Eastern
+    /// midnights, and plans exactly one site request — so the count assertions above hold at
+    /// any wall-clock time, including 23:00–03:00 ET.
+    @Test func cfbKickoffStaysSingleRequestAtEasternBoundaries() {
+        var etCalendar = Calendar(identifier: .gregorian)
+        etCalendar.timeZone = TimeZone(identifier: "America/New_York")!
+        func etDate(_ year: Int, _ month: Int, _ day: Int, _ hour: Int, _ minute: Int) -> Date {
+            etCalendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute))!
+        }
+        let probes = [
+            etDate(2026, 11, 18, 0, 30),   // Early window: clamp to yesterday 21:30 ET.
+            etDate(2026, 11, 18, 2, 30),   // Early window, latest: age 5h at clamp.
+            etDate(2026, 11, 18, 3, 0),    // Boundary: candidate exactly 2h after midnight.
+            etDate(2026, 11, 18, 3, 30),   // Normal path resumes.
+            etDate(2026, 11, 18, 12, 0),   // Midday normal path.
+            etDate(2026, 11, 18, 22, 30),  // Late window begins (candidate 21:30, still safe).
+            etDate(2026, 11, 18, 23, 30),  // Late window: clamp to today 20:00 ET.
+            etDate(2026, 3, 8, 1, 30),     // Spring-forward night.
+            etDate(2026, 11, 1, 23, 30),   // Fall-back night.
+        ]
+        for now in probes {
+            let kickoff = cfbKickoff(now: now)
+            #expect(kickoff <= now)
+            #expect(now.timeIntervalSince(kickoff) < 6 * 3600)  // Strict football live ceiling.
+            let dayStart = etCalendar.startOfDay(for: kickoff)
+            let nextDayStart = etCalendar.date(byAdding: .day, value: 1, to: dayStart)!
+            #expect(kickoff.timeIntervalSince(dayStart) >= 2 * 3600)
+            #expect(nextDayStart.timeIntervalSince(kickoff) >= 2 * 3600)
+            let plan = ScheduleRequestPlanner.plan(
+                targets: [
+                    ScheduleRequestPlanner.Target(
+                        eventID: "4017001", sport: .football, leagueSlug: "college-football",
+                        scheduledStart: kickoff)
+                ],
+                calendar: etCalendar)
+            #expect(plan.requests.count == 1)
+        }
+    }
+
+    /// Preservation (#07): with no site-eligible target the planner yields no site requests and
+    /// the store stays on the original poll path — exactly the eng.1 header poll request.
+    @Test func soccerPollWithNoSiteRequestsPreservesOriginalPath() async throws {
+        let kickoff = Baseline.alignedKickoff()
+        let (store, loader, file) = try await gateStore(kickoff: kickoff)
+        defer { removeCache(file) }
+        defer { releaseGates(loader) }
+        await loader.setLeague(Baseline.soccerPayload(
+            kickoff: kickoff,
+            events: [Baseline.bradford(minute: "68'", awayScore: "3"), Baseline.secondSoccer()]))
+        let before = await loader.startedURLs.count
+
+        await store.refreshLive()
+
+        let all = await loader.startedURLs
+        let pollURLs = Array(all.dropFirst(before))
+        let expected = ScheduleRequestBuilder.urls(
+            for: LeagueCatalog.pollQuery(sport: .soccer, leagueSlug: "eng.1"),
+            now: Date(), calendar: .current).map(\.absoluteString)
+        #expect(pollURLs == expected)
+        #expect(!pollURLs.contains { $0.contains("/sports/") })
+        #expect(Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "68' 0–3 live")
+        #expect(store.lastFetchReport?.queries.map(\.query) == [LeagueQuery(sport: .soccer, leagueSlug: "eng.1")])
+    }
 }

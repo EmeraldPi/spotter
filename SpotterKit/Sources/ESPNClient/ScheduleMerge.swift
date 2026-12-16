@@ -87,14 +87,15 @@ public enum ScheduleMerge {
     /// metadata: league, start date, names, broadcasts, orientation and competitor fields come
     /// from discovery, filled from the accepted copy only where discovery lacks them. Returns nil
     /// when the two copies genuinely describe different fixtures (league or team-key mismatch),
-    /// in which case there is no safe identity to carry the accepted play onto.
+    /// in which case there is no safe identity to carry the accepted play onto. Identity is the
+    /// key set itself (#07): matching distinct key sets carry even when a teamID is empty — the
+    /// empty slot is identified by elimination — while a one-sided empty teamID changes the set
+    /// and stays a mismatch.
     private static func carryingAcceptedPlay(discovery: Game, accepted: Game) -> Game? {
         guard discovery.id == accepted.id,
             discovery.league.id == accepted.league.id,
             discovery.home.key != discovery.away.key,
             accepted.home.key != accepted.away.key,
-            !discovery.home.key.teamID.isEmpty, !discovery.away.key.teamID.isEmpty,
-            !accepted.home.key.teamID.isEmpty, !accepted.away.key.teamID.isEmpty,
             Set([discovery.home.key, discovery.away.key]) == Set([accepted.home.key, accepted.away.key])
         else { return nil }
         let acceptedByKey = Dictionary(
@@ -184,7 +185,8 @@ public enum ScheduleMerge {
     /// One reusable pure merge for a live update of an existing team game.
     ///
     /// Valid only when event id and league match and both sides carry the same two distinct team
-    /// keys; anything else returns `nil` (uncovered) so the caller keeps the stored game. A valid
+    /// keys (matching key sets are the identity, empty teamID included — see `carryingAcceptedPlay`;
+    /// #07); anything else returns `nil` (uncovered) so the caller keeps the stored game. A valid
     /// update adopts state/clock and scores together — each score mapped by team key, so reversed
     /// home/away in the payload cannot swap scores — while discovery orientation and identity are
     /// kept: names, logos (light and dark), colors, network broadcasts and ordering come from the
@@ -198,8 +200,6 @@ public enum ScheduleMerge {
             cached.league.id == incoming.league.id,
             cached.home.key != cached.away.key,
             incoming.home.key != incoming.away.key,
-            !cached.home.key.teamID.isEmpty, !cached.away.key.teamID.isEmpty,
-            !incoming.home.key.teamID.isEmpty, !incoming.away.key.teamID.isEmpty,
             Set([cached.home.key, cached.away.key]) == Set([incoming.home.key, incoming.away.key]),
             incoming.status.state != .unknown,
             // Only authoritative discovery can reopen a final. Corrected finals still apply.

@@ -567,6 +567,121 @@ import Testing
         #expect(numericGame?.home.score == "21.5" && numericGame?.away.score == "17")
     }
 
+    // MARK: #07 carried #05 pins
+
+    /// Score-form table (#07): junk forms are missing data — cached score kept, clock adopts;
+    /// plain integer and decimal forms adopt.
+    @Test func scoreFormTablePinsRejectedAndAdoptedForms() {
+        let cached = discoveryGame()
+        for rejected in ["-", ".", "+3", "1.2.3", "3a"] {
+            let merged = ScheduleMerge.mergingPoll(
+                cached: [cached],
+                polled: [swappedSparseUpdate(auburnScore: rejected, mtsuScore: "17", detail: "Q3 4:45")]
+            ).first { $0.id == Self.eventID }
+            #expect(merged?.home.score == "24", "rejected form \(rejected) keeps cached home score")
+            #expect(merged?.away.score == "17", "valid away score adopts beside rejected \(rejected)")
+            #expect(merged?.status.detail == "Q3 4:45", "clock still adopts beside rejected \(rejected)")
+        }
+        for adopted in ["17", "21.5"] {
+            let merged = ScheduleMerge.mergingPoll(
+                cached: [cached],
+                polled: [swappedSparseUpdate(auburnScore: adopted, mtsuScore: "10", detail: "Q3 4:40")]
+            ).first { $0.id == Self.eventID }
+            #expect(merged?.home.score == adopted, "adopted form \(adopted)")
+        }
+    }
+
+    private func scheduledGame(start: Date) -> Game {
+        Game(
+            id: Self.eventID, league: collegeFootball, startDate: start,
+            name: "MTSU at Auburn", shortName: "MTSU @ AUB",
+            status: GameStatus(state: .scheduled, shortDetail: "Sat", detail: "Saturday 7:00 PM"),
+            away: competitor(
+                Self.mtsuID, name: "MTSU", score: nil, isHome: false, leagueID: collegeFootball.id),
+            home: competitor(
+                Self.auburnID, name: "Auburn", score: nil, isHome: true, leagueID: collegeFootball.id),
+            broadcasts: discoveryBroadcasts)
+    }
+
+    /// Retention boundaries (#07, pure merge seam): a covered scheduled game is retained through
+    /// successful broad omission inside the −6 h…+15 min poll window (both boundaries inclusive)
+    /// and dropped outside it; an `.unknown`-state covered game is never retained.
+    @Test func scheduledRetentionBoundariesPinPollWindow() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let empty = ScheduleFetchResult(games: [], failedQueries: [], attemptedQueryCount: 1)
+        func retained(_ game: Game) -> [Game] {
+            ScheduleMerge.mergingDiscovery(
+                cached: [game], result: empty, now: now,
+                targetedAccepted: [Self.eventID: game], targetedAcceptedAfterGeneration: [Self.eventID: 5],
+                discoveryGeneration: 6)
+        }
+        #expect(retained(scheduledGame(start: now.addingTimeInterval(-3600))) == [scheduledGame(start: now.addingTimeInterval(-3600))])
+        #expect(retained(scheduledGame(start: now.addingTimeInterval(600))).count == 1)
+        // Both boundaries are inclusive.
+        #expect(retained(scheduledGame(start: now.addingTimeInterval(-6 * 3600))).count == 1)
+        #expect(retained(scheduledGame(start: now.addingTimeInterval(15 * 60))).count == 1)
+        // One second outside either boundary drops the game.
+        #expect(retained(scheduledGame(start: now.addingTimeInterval(-6 * 3600 - 1))).isEmpty)
+        #expect(retained(scheduledGame(start: now.addingTimeInterval(15 * 60 + 1))).isEmpty)
+        // Unknown state is outside the retention window even when covered.
+        let unknown = discoveryGame(state: .unknown, detail: "")
+        #expect(retained(unknown).isEmpty)
+    }
+
+    /// Empty-teamID rule (#07 decision): identity is the competitor key set. When both sides'
+    /// key sets match exactly (distinct keys), an empty teamID still identifies its slot by
+    /// elimination, so the live merge maps by key and the discovery carry preserves accepted
+    /// play. A one-sided empty teamID changes the key set and stays uncovered (existing pins).
+    @Test func emptyTeamIDWithMatchingKeySetsMergesAndCarries() {
+        let cachedLive = Game(
+            id: Self.eventID, league: collegeFootball, startDate: Self.start,
+            name: "MTSU at Auburn", shortName: "MTSU @ AUB",
+            status: GameStatus(state: .live, shortDetail: "Q3", detail: "Q3 5:00"),
+            away: competitor("", name: "MTSU", score: "10", isHome: false, leagueID: collegeFootball.id),
+            home: competitor(
+                Self.auburnID, name: "Auburn", score: "24", isHome: true, leagueID: collegeFootball.id),
+            broadcasts: discoveryBroadcasts)
+        let swapped = Game(
+            id: Self.eventID, league: collegeFootball, startDate: Self.start,
+            name: "Auburn at MTSU", shortName: "AUB @ MTSU",
+            status: GameStatus(state: .live, shortDetail: "Q3", detail: "Q3 4:59"),
+            away: competitor(
+                Self.auburnID, name: "Auburn", score: "24", isHome: false, leagueID: collegeFootball.id),
+            home: competitor("", name: "MTSU", score: "17", isHome: true, leagueID: collegeFootball.id),
+            broadcasts: [])
+        let merged = ScheduleMerge.mergingLiveUpdate(cached: cachedLive, incoming: swapped)
+        #expect(merged?.away.score == "17")
+        #expect(merged?.home.score == "24")
+        #expect(merged?.status.detail == "Q3 4:59")
+
+        // Carry: accepted scheduled play (empty away teamID both sides) survives an older-started
+        // live discovery copy on discovery metadata, instead of losing it wholesale.
+        let accepted = Game(
+            id: Self.eventID, league: collegeFootball, startDate: Self.start,
+            name: "MTSU at Auburn", shortName: "MTSU @ AUB",
+            status: GameStatus(state: .scheduled, shortDetail: "Sat", detail: "Saturday 7:00 PM"),
+            away: competitor("", name: "MTSU", score: nil, isHome: false, leagueID: collegeFootball.id),
+            home: competitor(
+                Self.auburnID, name: "Auburn", score: nil, isHome: true, leagueID: collegeFootball.id),
+            broadcasts: discoveryBroadcasts)
+        var liveDiscovery = discoveryCopy()
+        liveDiscovery = Game(
+            id: liveDiscovery.id, league: liveDiscovery.league, startDate: liveDiscovery.startDate,
+            name: liveDiscovery.name, shortName: liveDiscovery.shortName, status: liveDiscovery.status,
+            away: competitor("", name: "MTSU", score: "10", isHome: false, leagueID: collegeFootball.id),
+            home: liveDiscovery.home, broadcasts: liveDiscovery.broadcasts)
+        let carried = ScheduleMerge.mergingDiscovery(
+            cached: [accepted],
+            result: ScheduleFetchResult(games: [liveDiscovery], failedQueries: [], attemptedQueryCount: 1),
+            now: reconciliationNow,
+            targetedAccepted: [Self.eventID: accepted], targetedAcceptedAfterGeneration: [Self.eventID: 5],
+            discoveryGeneration: 5)
+        let game = carried.first { $0.id == Self.eventID }
+        #expect(game?.status.state == .scheduled)
+        #expect(game?.home.score == nil && game?.away.score == nil)
+        #expect(game?.name == "Discovery Name")
+    }
+
     @Test func wholesaleDiscoveryCorrectionsStillApplyWithoutTargetedCoverage() {
         // Reduced final score (final -> corrected final).
         let cachedFinal = discoveryGame(state: .final, detail: "Final")
