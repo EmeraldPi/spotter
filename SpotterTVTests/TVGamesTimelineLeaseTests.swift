@@ -178,4 +178,64 @@ import Testing
         update(games: [game(state: .final, start: kickoff)], now: kickoff.addingTimeInterval(3600))
         #expect(recorder.history == [true, false])
     }
+
+    // MARK: Hero refresh targets (#11) from the same feed TVGamesView renders
+
+    private func heroFeed(
+        games: [Game], preferences: Preferences = Preferences(), stale: Set<String> = [], now: Date
+    ) -> HomeFeed {
+        HomeFeedBuilder.build(
+            games: games, day: .today, filter: FeedFilter(), preferences: preferences, now: now,
+            calendar: calendar, staleLiveGameIDs: stale)
+    }
+
+    @Test func heroTargetsAppearAtKickoffMinuteRebuild() {
+        let g = game(state: .scheduled, start: kickoff)
+        let before = feed(games: [g], now: kickoff.addingTimeInterval(-16 * 60))
+        #expect(visibleIDs(before).contains("g"))
+        #expect(before.heroTargetIDs.isEmpty)
+        let atKickoff = feed(games: [g], now: kickoff)
+        #expect(atKickoff.heroTargetIDs == ["g"])
+    }
+
+    @Test func delayedFavoriteInHiddenLeagueIsHeroTargetWithoutRow() {
+        let now = kickoff.addingTimeInterval(3600)
+        let g = game(state: .live, start: kickoff)
+        let favorite = FavoriteTeam(
+            key: TeamKey(leagueID: g.league.id, teamID: "gH"), displayName: "H", abbreviation: "H")
+        let prefs = Preferences(favoriteTeams: [favorite], hiddenLeagueIDs: [g.league.id])
+        let feed = heroFeed(games: [g], preferences: prefs, stale: ["g"], now: now)
+        #expect(feed.featured.map(\.id) == ["g"])
+        #expect(feed.rows.isEmpty)
+        #expect(feed.heroTargetIDs == ["g"])
+        #expect(TVGamesView.needsPolling(feed: feed, now: now))
+    }
+
+    @Test func liveOnlyDelayedHasNoHeroTargetButKeepsLeaseDemand() {
+        let now = kickoff.addingTimeInterval(3600)
+        let g = game(state: .live, start: kickoff)
+        let presentation = HomeFeedBuilder.build(
+            games: [g], day: .today, filter: FeedFilter(liveOnly: true), preferences: Preferences(), now: now,
+            calendar: calendar, staleLiveGameIDs: ["g"])
+        #expect(presentation.heroTargetIDs.isEmpty)
+        #expect(TVGamesView.needsPolling(feed: presentation, now: now))
+    }
+
+    @Test func finalRemovesHeroTargetAndLeaseDemand() {
+        let now = kickoff.addingTimeInterval(3600)
+        let liveFeed = feed(games: [game(state: .live, start: kickoff)], now: now)
+        #expect(liveFeed.heroTargetIDs == ["g"])
+        #expect(TVGamesView.needsPolling(feed: liveFeed, now: now))
+        let finalFeed = feed(games: [game(state: .final, start: kickoff)], now: now)
+        #expect(finalFeed.heroTargetIDs.isEmpty)
+        #expect(!TVGamesView.needsPolling(feed: finalFeed, now: now))
+    }
+
+    @Test func tennisAndMMAHeroesAreTargets() {
+        let now = kickoff.addingTimeInterval(3600)
+        let tennis = game("t", sport: .tennis, state: .live, start: kickoff)
+        let mma = game("m", sport: .mma, state: .live, start: kickoff)
+        let feed = feed(games: [tennis, mma], now: now)
+        #expect(feed.heroTargetIDs == ["t", "m"])
+    }
 }

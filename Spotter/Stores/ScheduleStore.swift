@@ -79,6 +79,12 @@ final class ScheduleStore {
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     /// Screens/players currently showing live content. The poll loop runs while this is non-empty.
     @ObservationIgnored private var liveOwners: Set<UUID> = []
+    /// Cached hero refresh targets (#11): the union of every Games screen's currently published
+    /// Featured hero IDs. Exposed for the future refresh coordinator; selection only — this set
+    /// starts no fetches and is distinct from the broader live lease (`liveOwners`/`pollingGames`).
+    private(set) var heroTargetIDs: Set<String> = []
+    /// Per-owner hero target contributions behind `heroTargetIDs`; mirrors `liveOwners` ownership.
+    @ObservationIgnored private var heroTargetsByOwner: [UUID: Set<String>] = [:]
     @ObservationIgnored private let sleep: @MainActor (Duration) async throws -> Void
     /// Monotonic clock for poll start deadlines (injected in tests; never wall time).
     @ObservationIgnored private let elapsed: @MainActor () -> Duration
@@ -555,6 +561,33 @@ final class ScheduleStore {
             pollTask = nil
             pollEpoch += 1
         }
+    }
+
+    /// Publishes one Games screen's hero refresh targets (#11). Idempotent: re-publishing an
+    /// owner's unchanged set (repeated renders, minute timeline rebuilds) changes nothing and
+    /// writes no observed state. The cached union is available as soon as the feed is built,
+    /// cached games included, without waiting for any refresh to finish.
+    func setHeroTargets(_ ids: Set<String>, owner: UUID) {
+        guard heroTargetsByOwner[owner] != ids else { return }
+        if ids.isEmpty {
+            heroTargetsByOwner.removeValue(forKey: owner)
+        } else {
+            heroTargetsByOwner[owner] = ids
+        }
+        refreshHeroTargetIDs()
+    }
+
+    /// Removes one owner's hero demand when its screen disappears. Only that owner's
+    /// contribution goes away; other owners keep theirs, and the last removal clears the cache.
+    func removeHeroTargets(owner: UUID) {
+        guard heroTargetsByOwner.removeValue(forKey: owner) != nil else { return }
+        refreshHeroTargetIDs()
+    }
+
+    private func refreshHeroTargetIDs() {
+        let union = Set(heroTargetsByOwner.values.flatMap { $0 })
+        guard union != heroTargetIDs else { return }
+        heroTargetIDs = union
     }
 
     /// Only one timer or poll. If a full refresh crosses the deadline, let its completion

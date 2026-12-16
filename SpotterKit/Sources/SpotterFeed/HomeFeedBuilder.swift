@@ -89,7 +89,21 @@ public enum HomeFeedBuilder {
                 return a.id < b.id
             }
 
-        var feed = HomeFeed(featured: featured, rows: rows, availableSports: availableSports, staleLiveGameIDs: staleLiveGameIDs)
+        // Hero refresh targets (#11): the smallest Featured subset whose score can have changed —
+        // believed live within the sport ceiling (effectively live, or update-delayed and still
+        // within validity), or scheduled whose kickoff has arrived within the trailing soon window.
+        // Distant-future favorites, future-soon games (no score yet), expired raw-live games and
+        // finals stay cards without becoming refresh targets; out-of-window stale records are left
+        // to ordinary discovery. Derived only from the rendered Featured list — no second ranking.
+        let heroTargetIDs = Set(featured.filter { game in
+            if game.isLive(at: now) { return true }
+            guard game.status.state == .scheduled else { return false }
+            return game.startDate <= now && game.startDate >= now.addingTimeInterval(-soonWindow)
+        }.map(\.id))
+
+        var feed = HomeFeed(
+            featured: featured, rows: rows, availableSports: availableSports,
+            staleLiveGameIDs: staleLiveGameIDs, heroTargetIDs: heroTargetIDs)
         if filter.liveOnly && !staleLiveGameIDs.isEmpty {
             feed.recoveryGames = dayGames.filter { game in
                 staleLiveGameIDs.contains(game.id) && game.isLive(at: now)
