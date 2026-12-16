@@ -44,23 +44,21 @@ fixtures are 1,476/1,477 bytes). Saves are counted by snapshot-file identity (`.
 operation changes iff that operation saved — exact written/not-written per operation, with the
 store's single `saveSnapshot` call per refresh/poll path bounding the count at one per operation.
 
-## Deviations recorded (not fixed here)
+## Deviations recorded (D1 open; D2/D3 fixed in #05)
 
 - **D1 — Full refresh is atomic.** `ScheduleStore.refresh()` passes no `onQueryResult`, so a
   completed targeted final waits for the slowest unrelated query (`ESPNScheduleClient.swift:28-30`
   documents full callers as atomic; polls publish per completed query). Hosted expectation marked
   known-issue in `manualFullRefreshWaitsForHeldUnrelatedSportBeforePublishingFinal`.
-- **D2 — Stale full discovery regresses a fresher final.** `ScheduleMerge.mergingPoll` protects
-  finals (`ScheduleMerge.swift:22`); `mergingPartialResult` (full path) replaces by id regardless.
-  Hosted expectations marked known-issue in `staleDiscoveryAfterFreshFinalPollRegressesScore`;
-  the package merge expectation (`fullMergeShouldRetainFinalOverStaleLiveCopy`) is likewise a
-  known issue expecting the final to be retained.
-- **D3 — Successful full omission drops the stored game.** `mergingPartialResult` keeps cached
-  games only when a covering query failed; a successful result that omits a game drops it.
-  Probed at the hosted store seam (`fullRefreshOmissionOfBradfordIsBaselineDeviation`, known
-  issue) because pure merge has no coverage context; the pre-existing
-  `ScheduleMergeTests.successfulLeaguesAreReplaced` separately pins slate replacement at merge
-  level. Poll omission differs: game kept + one miss.
+- **D2 — Stale full discovery regresses a fresher final. FIXED in #05** (`mergingDiscovery`:
+  a confirmed final is terminal against non-final copies; accepted targeted play survives a
+  discovery that started before it). The #03 known-issue expectations are now real assertions
+  (`staleDiscoveryAfterFreshFinalPollRegressesScore`, `fullMergeShouldRetainFinalOverStaleLiveCopy`).
+- **D3 — Successful full omission drops the stored game. FIXED in #05** (covered active games
+  retained through successful broad omission, bounded by poll windows/status; no miss counted
+  on full refreshes). Hosted expectation is now a real assertion
+  (`fullRefreshOmissionOfBradfordIsBaselineDeviation`). Poll omission behavior unchanged:
+  game kept + one miss. See `odd/tasks/scoreboard-first-05-reconciliation.md`.
 
 ## Commands (repeatable)
 

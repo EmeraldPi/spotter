@@ -48,7 +48,13 @@ import Testing
         }
         #expect(ScheduleMerge.mergingPoll(cached: [final], polled: [corrected]) == [corrected])
         let live = Self.game("a", nba, state: .live)
-        #expect(ScheduleMerge.mergingPartialResult(cached: [final], result: result([live], failed: [])) == [live])
+        // #05 D2 flip: a non-final discovery copy must not revive a confirmed final;
+        // only a corrected final (above) may replace it.
+        #expect(ScheduleMerge.mergingPartialResult(cached: [final], result: result([live], failed: [])) == [final])
+        for state in [GameState.scheduled, .unknown] {
+            let incoming = Self.game("a", nba, state: state)
+            #expect(ScheduleMerge.mergingPartialResult(cached: [final], result: result([incoming], failed: [])) == [final])
+        }
     }
 
     @Test func freshFetchStillHealsExpiredGhost() {

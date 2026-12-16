@@ -47,7 +47,7 @@ private final class StoreChangeSignal {
 /// Live Score Freshness #03 baseline characterization (revision 2497bd2): real `ScheduleStore`,
 /// `ESPNScheduleClient`, feed builder, manual clock and gated loader over synthetic payloads.
 /// Correct-behavior expectations that fail on the current code use `withKnownIssue` so the
-/// deviation is recorded, not enshrined — the fix ticket removes the marker when it flips.
+/// deviation is recorded, not enshrined — D2/D3 were flipped to real assertions by #05; D1 remains.
 /// Controlled time only; no network, no wall-clock timings, no render-time claims. Waits are
 /// cancellable loader/diagnostic signals; held loader requests are released by deferred cleanup
 /// on failure or cancellation as well as on the happy path.
@@ -266,7 +266,7 @@ struct ScheduleBaselineTests {
         #expect(try await savedGames(file) == store.games)
     }
 
-    // MARK: Full refresh ordering (deviation D1) and stale discovery (D2)
+    // MARK: Full refresh ordering (deviation D1) and stale discovery (D2, flipped by #05)
 
     @Test func manualFullRefreshWaitsForHeldUnrelatedSportBeforePublishingFinal() async throws {
         let kickoff = Baseline.alignedKickoff()
@@ -311,10 +311,9 @@ struct ScheduleBaselineTests {
 
         await loader.setRoute(matching: Baseline.soccerDiscovery, steps: [.ok(Baseline.soccerPayload(kickoff: kickoff, bradford: Baseline.bradford(), second: Baseline.secondSoccer()))])
         await store.refresh()
-        withKnownIssue("D2: a stale full discovery replaces a fresher polled final (mergingPartialResult has no final protection)") {
-            #expect(Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "FT 0–5 final")
-            #expect(!Baseline.feed(store: store, now: Date()).featured.map(\.id).contains(Baseline.bradfordID))
-        }
+        // #05 D2 flip: the confirmed final survives the stale discovery below.
+        #expect(Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "FT 0–5 final")
+        #expect(!Baseline.feed(store: store, now: Date()).featured.map(\.id).contains(Baseline.bradfordID))
         #expect(await loader.completedCount(matching: Baseline.soccerDiscovery) == 2)
     }
 
@@ -331,10 +330,10 @@ struct ScheduleBaselineTests {
         // …then a successful soccer discovery that omits Bradford entirely.
         await loader.setRoute(matching: Baseline.soccerDiscovery, steps: [.ok(Baseline.soccerPayload(kickoff: kickoff, events: [Baseline.secondSoccer()]))])
         await store.refresh()
-        withKnownIssue("D3: a successful full discovery omitting Bradford drops the stored game") {
-            #expect(store.game(id: Baseline.bradfordID) != nil)
-            #expect(Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "39' 0–2 live")
-        }
+        // #05 D3 flip: the covered active game is retained through the successful omission.
+        #expect(store.game(id: Baseline.bradfordID) != nil)
+        #expect(Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "39' 0–2 live")
+        #expect(store.consecutiveLiveMisses(for: Baseline.bradfordID) == 0)  // Full refreshes never count misses.
         #expect(store.lastFetchReport?.kind == .full)
         #expect(identity(file) != identityBefore)  // The full refresh still saved its slate.
         #expect(try await savedGames(file) == store.games)  // Save contents track the store either way.

@@ -69,17 +69,14 @@ import Testing
         #expect(merged.first { $0.id == Self.bradfordID }?.away.score == "5")
     }
 
-    /// Baseline deviation D2 at the merge seam: full-result merging has no final protection,
-    /// so a stale live copy currently replaces a fresher final. The expectation is the desired
-    /// behavior (final retained), recorded as a known issue — not a pin of the buggy outcome.
-    /// (Full-omission drop behavior, D3, is probed at the hosted store seam instead: pure
-    /// merge has no coverage context, so it does not belong as a passing pin here.)
+    /// Baseline deviation D2 at the merge seam, flipped by #05: full-result merging now
+    /// protects a confirmed final, so a stale live copy cannot replace it.
+    /// (Full-omission retention, D3, is probed at the hosted store seam instead: pure
+    /// partial merge has no coverage context, so it does not belong as a passing pin here.)
     @Test func fullMergeShouldRetainFinalOverStaleLiveCopy() throws {
         let result = ScheduleFetchResult(games: try liveGames(), failedQueries: [], attemptedQueryCount: 1)
         let merged = ScheduleMerge.mergingPartialResult(cached: try finalGames(), result: result)
-        withKnownIssue("D2: mergingPartialResult lets a stale live copy replace a fresher final") {
-            #expect(merged.first { $0.id == Self.bradfordID }?.status.state == .final)
-            #expect(merged.first { $0.id == Self.bradfordID }?.away.score == "5")
-        }
+        #expect(merged.first { $0.id == Self.bradfordID }?.status.state == .final)
+        #expect(merged.first { $0.id == Self.bradfordID }?.away.score == "5")
     }
 }

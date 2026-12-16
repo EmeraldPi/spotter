@@ -16,7 +16,14 @@ final class ScheduleStore {
     private(set) var isRefreshing = false
     /// True once `start()` has read the cached snapshot (before the network refresh).
     private(set) var hasLoaded = false
-    @ObservationIgnored private var fullRefreshGeneration = 0
+    /// Monotonic request counter, incremented when a fetch (full or poll) starts. Memory only.
+    /// Freshness between overlapping fetches is ordered by this generation, never by completion
+    /// order: play accepted from a fetch that started after a discovery fetch began survives that
+    /// discovery when it finally returns (#05).
+    @ObservationIgnored private var requestGeneration = 0
+    /// Generation of the most recently published full discovery; a poll that started earlier is
+    /// superseded by it, a poll that started later may still publish over it.
+    @ObservationIgnored private var newestPublishedFullGeneration = 0
     /// The last completed full refresh or live poll, including failed and empty-game results. Memory only; never part
     /// of the saved snapshot.
     private(set) var lastFetchReport: ScheduleFetchReport?
@@ -48,6 +55,16 @@ final class ScheduleStore {
     /// Per-game live coverage. Internal (not private) so hosted tests can assert the traced scenario.
     @ObservationIgnored var liveCoverageByGameID: [String: LiveCoverage] = [:]
 
+    /// Play last accepted from a targeted poll, per event, with the request counter value at
+    /// acceptance time. Full discovery reconciles against this (see `ScheduleMerge.mergingDiscovery`):
+    /// a discovery that started before acceptance cannot undo the accepted play. Memory only.
+    struct AcceptedTargeted: Equatable, Sendable {
+        var game: Game
+        var acceptedAfterGeneration: Int
+    }
+
+    @ObservationIgnored private var acceptedTargetedByID: [String: AcceptedTargeted] = [:]
+
     /// Games stale enough to lose live presentation: at least three consecutive completed poll misses during
     /// active demand while still within their sport's live-validity ceiling. Memory only; persisted status
     /// and scores are never rewritten.
@@ -71,14 +88,16 @@ final class ScheduleStore {
     @ObservationIgnored private var pollEpoch = 0
     @ObservationIgnored private var lastCoveringAttemptStartedAt: Duration?
     @ObservationIgnored private var activePoll: PollContext?
-    @ObservationIgnored private var activePollAccumulatedIDs: Set<String> = []
-    @ObservationIgnored private var activePollQueryIDs: [LeagueQuery: Set<String>] = [:]
+    /// Polled ids accepted (validly merged or appended) by the active poll so far. Coverage is
+    /// acceptance, not presence (#05): only covered ids reset misses; uncovered targets (surfaced
+    /// by the merge but not accumulated here) count one miss at poll end via the covered complement.
+    @ObservationIgnored private var activePollCoveredIDs: Set<String> = []
     @ObservationIgnored private var activePollPublishedAt: [LeagueQuery: Date] = [:]
 
     private struct PollContext {
         let id: UUID
         let epoch: Int
-        let fullGeneration: Int
+        let generation: Int
         let diagnosticsGeneration: Int
         let targetsByQuery: [LeagueQuery: [String]]
         let startedRevision: Int
@@ -152,6 +171,8 @@ final class ScheduleStore {
         }
 
         let now = Date()
+        requestGeneration += 1
+        let generation = requestGeneration
         diagnosticsGeneration += 1
         let diagnostics = diagnosticsGeneration
         let result = await client.fetch(
@@ -165,10 +186,20 @@ final class ScheduleStore {
         refreshProblem = outcome.problem
         guard !result.isCompleteFailure else { return }
 
-        publishGames(outcome.games)
-        reconcileCoverageAfterPublish(outcome.games, freshIDs: Set(result.games.map(\.id)))
+        // Reconcile against accepted targeted play by generation (#05): a poll that accepted play
+        // after this discovery started keeps it; this discovery still applies metadata and every
+        // uncovered event wholesale. The outcome above supplies only problem/lastFullFetch here.
+        let pendingTargetedIDs = activePoll.map { Set($0.targetsByQuery.values.flatMap { $0 }) } ?? []
+        let merged = ScheduleMerge.mergingDiscovery(
+            cached: games, result: result, now: now,
+            targetedAccepted: acceptedTargetedByID.mapValues(\.game),
+            targetedAcceptedAfterGeneration: acceptedTargetedByID.mapValues(\.acceptedAfterGeneration),
+            discoveryGeneration: generation, pendingTargetedIDs: pendingTargetedIDs)
+        publishGames(merged)
+        reconcileCoverageAfterPublish(merged, freshIDs: Set(result.games.map(\.id)))
+        pruneAcceptedTargetedAfterDiscovery(published: merged, discoveryGames: result.games)
+        newestPublishedFullGeneration = generation
         lastFullFetch = outcome.lastFullFetch
-        fullRefreshGeneration += 1
         await saveSnapshot()
     }
 
@@ -187,16 +218,20 @@ final class ScheduleStore {
                 (Task.isCancelled || context.epoch != pollEpoch) ? .cancelled : .supersededByFullRefresh
             return
         }
-        let polledIDs = activePollAccumulatedIDs.union(result.games.map(\.id))
+        // Batch merge kept for exactness (a fallback leg completing after its poll query); identical
+        // results are a no-op in `publishGames`, revision included. Coverage is evaluated on
+        // acceptance: covered targets reset, uncovered/omitted targets take one miss each.
+        let batchMerge = result.games.isEmpty
+            ? nil : ScheduleMerge.mergingPollWithCoverage(cached: games, polled: result.games)
+        let coveredIDs = activePollCoveredIDs.union(batchMerge?.coveredIDs ?? [])
         publishReport(
-            enrichedPollReport(result.report, context: context, polledIDs: polledIDs),
+            enrichedPollReport(result.report, context: context, coveredIDs: coveredIDs),
             generation: context.diagnosticsGeneration)
-        evaluatePollCoverage(context, report: result.report, polledIDs: polledIDs)
-        // Batch publish kept for exactness (a fallback leg completing after its poll query); identical
-        // results are a no-op in `publishGames`, revision included.
-        if !result.games.isEmpty {
-            publishGames(ScheduleMerge.mergingPoll(cached: games, polled: result.games))
-            reconcileCoverageAfterPublish(games, freshIDs: Set(result.games.map(\.id)))
+        evaluatePollCoverage(context, coveredIDs: coveredIDs)
+        if let batchMerge {
+            publishGames(batchMerge.games)
+            recordAcceptedTargeted(coveredIDs: batchMerge.coveredIDs)
+            reconcileCoverageAfterPublish(games, freshIDs: batchMerge.coveredIDs)
         }
         // At most one snapshot save per completed poll, however many queries published incrementally.
         if gamesRevision != context.startedRevision {
@@ -205,9 +240,11 @@ final class ScheduleStore {
     }
 
     /// Synchronous check-and-set (MainActor-serialized): marks the poll in flight and records its covering
-    /// attempt start. Returns nil when a poll/full refresh is already running or no game needs polling.
+    /// attempt start. Returns nil when a poll is already running or no game needs polling. A poll may
+    /// overlap an in-flight full refresh at this seam (the lease scheduler still coalesces its own
+    /// ticks with full refreshes); per-event generation reconciliation decides what may publish.
     private func beginLivePoll() -> PollContext? {
-        guard !isLivePolling, !isRefreshing, !Task.isCancelled else { return nil }
+        guard !isLivePolling, !Task.isCancelled else { return nil }
         let now = Date()
         let pollGames = Self.pollTargetGames(in: games, now: now)
         guard !pollGames.isEmpty else { return nil }
@@ -218,14 +255,14 @@ final class ScheduleStore {
         }
         isLivePolling = true
         lastCoveringAttemptStartedAt = elapsed()
+        requestGeneration += 1
         diagnosticsGeneration += 1
         let context = PollContext(
-            id: UUID(), epoch: pollEpoch, fullGeneration: fullRefreshGeneration,
+            id: UUID(), epoch: pollEpoch, generation: requestGeneration,
             diagnosticsGeneration: diagnosticsGeneration, targetsByQuery: targetsByQuery,
             startedRevision: gamesRevision)
         activePoll = context
-        activePollAccumulatedIDs = []
-        activePollQueryIDs = [:]
+        activePollCoveredIDs = []
         activePollPublishedAt = [:]
         return context
     }
@@ -233,17 +270,19 @@ final class ScheduleStore {
     private func finishPoll(_ context: PollContext) {
         if activePoll?.id == context.id {
             activePoll = nil
-            activePollAccumulatedIDs = []
-            activePollQueryIDs = [:]
+            activePollCoveredIDs = []
             activePollPublishedAt = [:]
         }
         isLivePolling = false
         scheduleNextPoll()
     }
 
+    /// A poll is superseded only by a full discovery that started after it; a full discovery that
+    /// started earlier (lower generation) publishes first without fencing this poll out, and the
+    /// poll's per-event merge then reconciles against the published games.
     private func pollFenceIsCurrent(_ context: PollContext) -> Bool {
         activePoll?.id == context.id && context.epoch == pollEpoch
-            && context.fullGeneration == fullRefreshGeneration && !Task.isCancelled
+            && newestPublishedFullGeneration <= context.generation && !Task.isCancelled
     }
 
     private func pollResultSink(contextID: UUID) -> @Sendable (LeagueQuery, [Game]) async -> Void {
@@ -255,41 +294,70 @@ final class ScheduleStore {
     /// superseded delivery changes nothing.
     private func publishPolledQuery(_ query: LeagueQuery, games: [Game], contextID: UUID) {
         guard let context = activePoll, context.id == contextID,
-            context.epoch == pollEpoch, context.fullGeneration == fullRefreshGeneration, !Task.isCancelled
+            context.epoch == pollEpoch, newestPublishedFullGeneration <= context.generation, !Task.isCancelled
         else { return }
         activePollPublishedAt[query] = Date()
-        for game in games {
-            activePollAccumulatedIDs.insert(game.id)
-            activePollQueryIDs[query, default: []].insert(game.id)
-        }
-        // An accepted result for a target resets its misses immediately, final or unchanged score included.
+        let merge = ScheduleMerge.mergingPollWithCoverage(cached: self.games, polled: games)
+        activePollCoveredIDs.formUnion(merge.coveredIDs)
+        // Coverage is acceptance (#05): only a validly merged target resets its misses immediately,
+        // final or unchanged score included. An uncovered target keeps its count here and takes
+        // exactly one miss at poll end; the stored game itself is untouched either way.
         if let targets = context.targetsByQuery[query] {
-            for id in targets where activePollQueryIDs[query]?.contains(id) == true {
+            for id in targets where merge.coveredIDs.contains(id) {
                 liveCoverageByGameID[id] = LiveCoverage(consecutiveMisses: 0, verified: true)
             }
         }
         guard !games.isEmpty else { return }
-        publishGames(ScheduleMerge.mergingPoll(cached: self.games, polled: games))
-        reconcileCoverageAfterPublish(self.games, freshIDs: Set(games.map(\.id)))
+        publishGames(merge.games)
+        recordAcceptedTargeted(coveredIDs: merge.coveredIDs)
+        reconcileCoverageAfterPublish(self.games, freshIDs: merge.coveredIDs)
     }
 
-    /// Poll-end coverage: matched targets were already reset (incrementally and here for fallback legs);
-    /// every other target of a completed poll takes one miss — missing when any leg succeeded, failed when
-    /// none did (the per-query split is recorded in diagnostics). Discarded polls never reach here.
-    private func evaluatePollCoverage(_ context: PollContext, report: ScheduleFetchReport?, polledIDs: Set<String>) {
+    /// Records the just-published merged games as accepted targeted play, stamped with the current
+    /// request counter so a discovery that started before now cannot undo them.
+    private func recordAcceptedTargeted(coveredIDs: Set<String>) {
+        guard !coveredIDs.isEmpty else { return }
+        let byID = Dictionary(games.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for id in coveredIDs {
+            guard let game = byID[id] else { continue }
+            acceptedTargetedByID[id] = AcceptedTargeted(game: game, acceptedAfterGeneration: requestGeneration)
+        }
+    }
+
+    /// After a discovery publish, targeted records are superseded exactly where discovery applied
+    /// wholesale (published == discovery copy); protected play keeps its record. Records for games
+    /// no longer stored are pruned.
+    private func pruneAcceptedTargetedAfterDiscovery(published: [Game], discoveryGames: [Game]) {
+        let publishedByID = Dictionary(published.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let discoveryByID = Dictionary(discoveryGames.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for id in Array(acceptedTargetedByID.keys) {
+            guard let publishedGame = publishedByID[id] else {
+                acceptedTargetedByID.removeValue(forKey: id)
+                continue
+            }
+            if let discovery = discoveryByID[id], publishedGame == discovery {
+                acceptedTargetedByID.removeValue(forKey: id)
+            }
+        }
+    }
+
+    /// Poll-end coverage: covered targets were already reset (incrementally and here for fallback legs);
+    /// every other target of a completed poll takes exactly one miss — omitted, uncovered or failed
+    /// (the per-query split is recorded in diagnostics). Full refreshes never count here.
+    /// Discarded polls never reach here.
+    private func evaluatePollCoverage(_ context: PollContext, coveredIDs: Set<String>) {
         for targets in context.targetsByQuery.values {
-            for id in targets where polledIDs.contains(id) {
+            for id in targets where coveredIDs.contains(id) {
                 liveCoverageByGameID[id] = LiveCoverage(consecutiveMisses: 0, verified: true)
             }
         }
         for targets in context.targetsByQuery.values {
-            for id in targets where !polledIDs.contains(id) {
+            for id in targets where !coveredIDs.contains(id) {
                 var coverage = liveCoverageByGameID[id] ?? LiveCoverage()
                 coverage.consecutiveMisses += 1
                 liveCoverageByGameID[id] = coverage
             }
         }
-        _ = report
         refreshStaleLiveGameIDs()
     }
 
@@ -303,6 +371,7 @@ final class ScheduleStore {
         }
         let present = Set(published.map(\.id))
         liveCoverageByGameID = liveCoverageByGameID.filter { present.contains($0.key) }
+        acceptedTargetedByID = acceptedTargetedByID.filter { present.contains($0.key) }
         refreshStaleLiveGameIDs()
     }
 
@@ -343,7 +412,7 @@ final class ScheduleStore {
             context.diagnosticsGeneration == generation,
             let targets = context.targetsByQuery[diagnostic.query]
         {
-            let matched = targets.filter { activePollAccumulatedIDs.contains($0) }.count
+            let matched = targets.filter { activePollCoveredIDs.contains($0) }.count
             let unmatched = targets.count - matched
             let succeeded = diagnostic.hasSuccessfulLeg
             event = .queryFinished(
@@ -383,7 +452,7 @@ final class ScheduleStore {
     }
 
     private func enrichedPollReport(
-        _ report: ScheduleFetchReport?, context: PollContext, polledIDs: Set<String>
+        _ report: ScheduleFetchReport?, context: PollContext, coveredIDs: Set<String>
     ) -> ScheduleFetchReport? {
         guard let report else { return nil }
         let diagnostics = report.queries.map { diagnostic -> ScheduleQueryDiagnostic in
@@ -392,7 +461,7 @@ final class ScheduleStore {
                     matched: diagnostic.matchedTargetCount, missing: diagnostic.missingTargetCount,
                     failed: diagnostic.failedTargetCount, publishedAt: activePollPublishedAt[diagnostic.query])
             }
-            let matched = targets.filter { polledIDs.contains($0) }.count
+            let matched = targets.filter { coveredIDs.contains($0) }.count
             let unmatched = targets.count - matched
             let fallbackSucceeded = report.queries.contains {
                 $0.query.endpoint == .personalized && $0.query.sport == diagnostic.query.sport && $0.hasSuccessfulLeg

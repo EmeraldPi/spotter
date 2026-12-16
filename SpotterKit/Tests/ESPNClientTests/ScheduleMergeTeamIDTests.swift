@@ -322,4 +322,271 @@ import Testing
         #expect(merged?.home.score == "24" && merged?.away.score == "10")
         #expect(merged?.status.detail == "Q3 4:59")
     }
+
+    // MARK: #05 reconciliation
+
+    @Test func emptyOrWhitespaceIncomingScoreKeepsCachedScoreWhileClockAdopts() {
+        let cached = discoveryGame()
+        // Carried #04 advisory: an empty/invalid-string score is missing data, not a 0 or an erasure.
+        let sparse = swappedSparseUpdate(auburnScore: "", mtsuScore: "  ", detail: "Q3 4:45")
+        let merged = ScheduleMerge.mergingPoll(cached: [cached], polled: [sparse])
+        let game = merged.first { $0.id == Self.eventID }
+        #expect(game?.home.score == "24" && game?.away.score == "10")
+        #expect(game?.status.detail == "Q3 4:45")
+        // Per-side: an empty home score keeps the cached home score while a valid away score adopts.
+        let mixed = swappedSparseUpdate(auburnScore: "", mtsuScore: "17", detail: "Q3 4:40")
+        let mixedGame = ScheduleMerge.mergingPoll(cached: [cached], polled: [mixed]).first { $0.id == Self.eventID }
+        #expect(mixedGame?.home.score == "24")
+        #expect(mixedGame?.away.score == "17")
+        #expect(mixedGame?.status.detail == "Q3 4:40")
+    }
+
+    @Test func pollWithCoverageSurfacesUncoveredPolledIDs() {
+        let cached = discoveryGame()
+        let valid = ScheduleMerge.mergingPollWithCoverage(cached: [cached], polled: [swappedSparseUpdate()])
+        #expect(valid.coveredIDs == [Self.eventID])
+        #expect(valid.uncoveredIDs.isEmpty)
+        #expect(valid.games.first { $0.id == Self.eventID }?.home.score == "24")
+
+        var wrongTeam = swappedSparseUpdate()
+        wrongTeam = Game(
+            id: wrongTeam.id, league: wrongTeam.league, startDate: wrongTeam.startDate, name: wrongTeam.name,
+            shortName: wrongTeam.shortName, status: wrongTeam.status, away: wrongTeam.away,
+            home: competitor("9999", name: "Other Team", score: "3", isHome: true, leagueID: collegeFootball.id),
+            broadcasts: [])
+        let wrong = ScheduleMerge.mergingPollWithCoverage(cached: [cached], polled: [wrongTeam])
+        #expect(wrong.uncoveredIDs == [Self.eventID])
+        #expect(wrong.coveredIDs.isEmpty)
+        #expect(wrong.games == [cached])
+
+        var unknown = swappedSparseUpdate()
+        unknown = Game(
+            id: unknown.id, league: unknown.league, startDate: unknown.startDate, name: unknown.name,
+            shortName: unknown.shortName,
+            status: GameStatus(state: .unknown, shortDetail: "", detail: ""),
+            away: unknown.away, home: unknown.home, broadcasts: [])
+        let unknownResult = ScheduleMerge.mergingPollWithCoverage(cached: [cached], polled: [unknown])
+        #expect(unknownResult.uncoveredIDs == [Self.eventID])
+        #expect(unknownResult.games == [cached])
+
+        // A genuinely new id appends and counts as covered (accepted into the store).
+        var appended = swappedSparseUpdate()
+        appended = Game(
+            id: "401920803", league: appended.league, startDate: appended.startDate, name: appended.name,
+            shortName: appended.shortName, status: appended.status, away: appended.away,
+            home: appended.home, broadcasts: [])
+        let fresh = ScheduleMerge.mergingPollWithCoverage(cached: [cached], polled: [appended])
+        #expect(fresh.coveredIDs == ["401920803"])
+        #expect(fresh.uncoveredIDs.isEmpty)
+        #expect(fresh.games.count == 2)
+    }
+
+    private var reconciliationNow: Date { Self.start.addingTimeInterval(1800) }
+
+    /// Discovery copy for the same fixture: later detail, a changed broadcast list and a moved
+    /// start date, so tests can tell which fields came from discovery vs accepted play.
+    private func discoveryCopy(state: GameState = .live, auburnScore: String = "21", mtsuScore: String = "10") -> Game {
+        Game(
+            id: Self.eventID, league: collegeFootball, startDate: Self.start.addingTimeInterval(3600),
+            name: "Discovery Name", shortName: "DISC",
+            status: GameStatus(state: state, shortDetail: "Q3", detail: "Q3 4:00"),
+            away: competitor(
+                Self.mtsuID, name: "MTSU", score: mtsuScore, isHome: false, leagueID: collegeFootball.id),
+            home: competitor(
+                Self.auburnID, name: "Auburn", score: auburnScore, isHome: true, leagueID: collegeFootball.id),
+            broadcasts: [
+                Broadcast(
+                    name: "Discovery Net", shortName: "DN", callLetters: nil, slug: "dn", medium: .tv,
+                    isNational: true, priority: 1)
+            ])
+    }
+
+    @Test func discoveryKeepsTargetedAcceptedPlayWhenDiscoveryStartedEarlier() {
+        let accepted = discoveryGame()  // Auburn 24 – MTSU 10, Q3 5:00, rich broadcasts.
+        let merged = ScheduleMerge.mergingDiscovery(
+            cached: [accepted],
+            result: ScheduleFetchResult(games: [discoveryCopy()], failedQueries: [], attemptedQueryCount: 1),
+            now: reconciliationNow,
+            targetedAccepted: [Self.eventID: accepted], targetedAcceptedAfterGeneration: [Self.eventID: 5],
+            discoveryGeneration: 3)
+        let game = merged.first { $0.id == Self.eventID }
+        // Play preserved from the accepted targeted update...
+        #expect(game?.home.score == "24" && game?.away.score == "10")
+        #expect(game?.status.detail == "Q3 5:00")
+        // ...while discovery metadata (name, broadcasts, start date) still applies.
+        #expect(game?.name == "Discovery Name")
+        #expect(game?.broadcasts.first?.name == "Discovery Net")
+        #expect(game?.startDate == Self.start.addingTimeInterval(3600))
+    }
+
+    @Test func discoveryAppliesCorrectionWhenItStartedAfterTargetedAcceptance() {
+        let accepted = discoveryGame()
+        let merged = ScheduleMerge.mergingDiscovery(
+            cached: [accepted],
+            result: ScheduleFetchResult(games: [discoveryCopy()], failedQueries: [], attemptedQueryCount: 1),
+            now: reconciliationNow,
+            targetedAccepted: [Self.eventID: accepted], targetedAcceptedAfterGeneration: [Self.eventID: 5],
+            discoveryGeneration: 6)
+        let game = merged.first { $0.id == Self.eventID }
+        // A later-started discovery is the authoritative correction path: reduced Auburn score applies.
+        #expect(game?.home.score == "21" && game?.away.score == "10")
+        #expect(game?.status.detail == "Q3 4:00")
+    }
+
+    @Test func discoveryFinalProgressesOverTargetedLiveAcceptance() {
+        let accepted = discoveryGame()
+        let merged = ScheduleMerge.mergingDiscovery(
+            cached: [accepted],
+            result: ScheduleFetchResult(
+                games: [discoveryCopy(state: .final)], failedQueries: [], attemptedQueryCount: 1),
+            now: reconciliationNow,
+            targetedAccepted: [Self.eventID: accepted], targetedAcceptedAfterGeneration: [Self.eventID: 5],
+            discoveryGeneration: 3)
+        let game = merged.first { $0.id == Self.eventID }
+        #expect(game?.status.state == .final)
+        #expect(game?.home.score == "21")
+    }
+
+    @Test func discoveryKeepsConfirmedFinalPlayButAdoptsMetadata() {
+        let cachedFinal = discoveryGame(state: .final, detail: "Final")
+        let merged = ScheduleMerge.mergingDiscovery(
+            cached: [cachedFinal],
+            result: ScheduleFetchResult(games: [discoveryCopy()], failedQueries: [], attemptedQueryCount: 1),
+            now: reconciliationNow)
+        let game = merged.first { $0.id == Self.eventID }
+        #expect(game?.status.state == .final)
+        #expect(game?.home.score == "24" && game?.away.score == "10")
+        #expect(game?.name == "Discovery Name")
+        #expect(game?.broadcasts.first?.name == "Discovery Net")
+    }
+
+    @Test func successfulDiscoveryOmissionRetainsCoveredActiveGameWithinBounds() {
+        let accepted = discoveryGame()
+        let empty = ScheduleFetchResult(games: [], failedQueries: [], attemptedQueryCount: 1)
+        // Covered (targeted-accepted) and still live within validity: retained through omission.
+        let retained = ScheduleMerge.mergingDiscovery(
+            cached: [accepted], result: empty, now: reconciliationNow,
+            targetedAccepted: [Self.eventID: accepted], targetedAcceptedAfterGeneration: [Self.eventID: 5],
+            discoveryGeneration: 6)
+        #expect(retained == [accepted])
+        // Pending targeted coverage (poll in flight, nothing accepted yet) also retains.
+        let pendingRetained = ScheduleMerge.mergingDiscovery(
+            cached: [accepted], result: empty, now: reconciliationNow,
+            discoveryGeneration: 6, pendingTargetedIDs: [Self.eventID])
+        #expect(pendingRetained == [accepted])
+        // Expired live window (football ceiling 6 h from start): genuine expiry drops it.
+        let expired = ScheduleMerge.mergingDiscovery(
+            cached: [accepted], result: empty, now: Self.start.addingTimeInterval(7 * 3600),
+            targetedAccepted: [Self.eventID: accepted], targetedAcceptedAfterGeneration: [Self.eventID: 5],
+            discoveryGeneration: 6)
+        #expect(expired.isEmpty)
+        // No coverage at all: a successful omission is a genuine removal.
+        let uncovered = ScheduleMerge.mergingDiscovery(
+            cached: [accepted], result: empty, now: reconciliationNow, discoveryGeneration: 6)
+        #expect(uncovered.isEmpty)
+        // A final game is outside the retention window even when covered.
+        let cachedFinal = discoveryGame(state: .final, detail: "Final")
+        let finalDropped = ScheduleMerge.mergingDiscovery(
+            cached: [cachedFinal], result: empty, now: reconciliationNow,
+            targetedAccepted: [Self.eventID: cachedFinal], targetedAcceptedAfterGeneration: [Self.eventID: 5],
+            discoveryGeneration: 6)
+        #expect(finalDropped.isEmpty)
+    }
+
+    /// Verifier blocker regression: accepted play carried on an older-started (here equal-
+    /// generation) live discovery copy. `mergingLiveUpdate` rejects the live→scheduled
+    /// regression, so the carry must happen explicitly: accepted scheduled play (status + nil
+    /// scores) survives, discovery identity/metadata (start date, name, broadcasts) applies.
+    @Test func discoveryCarriesAcceptedScheduledPlayOnLiveDiscoveryMetadata() {
+        let accepted = discoveryGame(state: .scheduled, detail: "Saturday 7:00 PM")
+        let merged = ScheduleMerge.mergingDiscovery(
+            cached: [accepted],
+            result: ScheduleFetchResult(games: [discoveryCopy()], failedQueries: [], attemptedQueryCount: 1),
+            now: reconciliationNow,
+            targetedAccepted: [Self.eventID: accepted], targetedAcceptedAfterGeneration: [Self.eventID: 5],
+            discoveryGeneration: 5)  // Equality boundary: acceptedAfter == discoveryGeneration protects.
+        let game = merged.first { $0.id == Self.eventID }
+        #expect(game?.status.state == .scheduled)
+        #expect(game?.status.detail == "Saturday 7:00 PM")
+        #expect(game?.home.score == nil && game?.away.score == nil)  // Discovery live scores must not leak.
+        #expect(game?.name == "Discovery Name")
+        #expect(game?.broadcasts.first?.name == "Discovery Net")
+        #expect(game?.startDate == Self.start.addingTimeInterval(3600))
+        #expect(game?.home.key == accepted.home.key && game?.away.key == accepted.away.key)
+    }
+
+    /// Advisory 2: a newer accepted final keeps its play (and discovery metadata) over an
+    /// older-started discovery final with a different score; finals are outside the retention
+    /// window, so generation protection must not depend on it.
+    @Test func discoveryKeepsNewerAcceptedFinalScoreOverOlderDiscoveryFinal() {
+        let accepted = discoveryGame(state: .final, detail: "Final")  // Auburn 24
+        let merged = ScheduleMerge.mergingDiscovery(
+            cached: [accepted],
+            result: ScheduleFetchResult(
+                games: [discoveryCopy(state: .final)], failedQueries: [], attemptedQueryCount: 1),
+            now: reconciliationNow,
+            targetedAccepted: [Self.eventID: accepted], targetedAcceptedAfterGeneration: [Self.eventID: 5],
+            discoveryGeneration: 3)
+        let game = merged.first { $0.id == Self.eventID }
+        #expect(game?.status.state == .final)
+        #expect(game?.home.score == "24" && game?.away.score == "10")
+        #expect(game?.status.detail == "Final")
+        #expect(game?.name == "Discovery Name")
+    }
+
+    /// Documented sub-case: when accepted and discovery genuinely describe different fixtures
+    /// (team keys mismatch), the accepted play cannot be carried onto the discovery identity,
+    /// so discovery wholesale wins.
+    @Test func discoveryWinsWholesaleWhenAcceptedTeamsMismatchDiscovery() {
+        let accepted = discoveryGame()
+        var wrong = discoveryCopy()
+        wrong = Game(
+            id: wrong.id, league: wrong.league, startDate: wrong.startDate, name: wrong.name,
+            shortName: wrong.shortName, status: wrong.status, away: wrong.away,
+            home: competitor("9999", name: "Other Team", score: "21", isHome: true, leagueID: collegeFootball.id),
+            broadcasts: wrong.broadcasts)
+        let merged = ScheduleMerge.mergingDiscovery(
+            cached: [accepted],
+            result: ScheduleFetchResult(games: [wrong], failedQueries: [], attemptedQueryCount: 1),
+            now: reconciliationNow,
+            targetedAccepted: [Self.eventID: accepted], targetedAcceptedAfterGeneration: [Self.eventID: 5],
+            discoveryGeneration: 3)
+        #expect(merged.first { $0.id == Self.eventID } == wrong)
+    }
+
+    /// Advisory 3: non-numeric junk scores are missing data, not scores to adopt; valid
+    /// numeric (and decimal) forms still adopt.
+    @Test func nonNumericIncomingScoreKeepsCachedWhileNumericAndDecimalAdopt() {
+        let cached = discoveryGame()
+        let junk = swappedSparseUpdate(auburnScore: "N/A", mtsuScore: "abc", detail: "Q3 4:45")
+        let junkGame = ScheduleMerge.mergingPoll(cached: [cached], polled: [junk]).first { $0.id == Self.eventID }
+        #expect(junkGame?.home.score == "24" && junkGame?.away.score == "10")
+        #expect(junkGame?.status.detail == "Q3 4:45")
+        let numeric = swappedSparseUpdate(auburnScore: "21.5", mtsuScore: "17", detail: "Q3 4:40")
+        let numericGame = ScheduleMerge.mergingPoll(cached: [cached], polled: [numeric]).first { $0.id == Self.eventID }
+        #expect(numericGame?.home.score == "21.5" && numericGame?.away.score == "17")
+    }
+
+    @Test func wholesaleDiscoveryCorrectionsStillApplyWithoutTargetedCoverage() {
+        // Reduced final score (final -> corrected final).
+        let cachedFinal = discoveryGame(state: .final, detail: "Final")
+        let correctedFinal = ScheduleMerge.mergingPartialResult(
+            cached: [cachedFinal],
+            result: ScheduleFetchResult(
+                games: [discoveryCopy(state: .final)], failedQueries: [], attemptedQueryCount: 1))
+        #expect(correctedFinal.first { $0.id == Self.eventID }?.status.state == .final)
+        #expect(correctedFinal.first { $0.id == Self.eventID }?.home.score == "21")
+        // Rescheduling / postponement (scheduled -> scheduled, moved date) and
+        // cancellation (scheduled -> final) replace wholesale.
+        let scheduled = discoveryGame(state: .scheduled, detail: "Saturday 7:00 PM")
+        let moved = ScheduleMerge.mergingPartialResult(
+            cached: [scheduled],
+            result: ScheduleFetchResult(games: [discoveryCopy()], failedQueries: [], attemptedQueryCount: 1))
+        #expect(moved.first { $0.id == Self.eventID }?.startDate == Self.start.addingTimeInterval(3600))
+        let cancelled = ScheduleMerge.mergingPartialResult(
+            cached: [scheduled],
+            result: ScheduleFetchResult(
+                games: [discoveryCopy(state: .final)], failedQueries: [], attemptedQueryCount: 1))
+        #expect(cancelled.first { $0.id == Self.eventID }?.status.state == .final)
+    }
 }
