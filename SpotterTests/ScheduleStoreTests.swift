@@ -125,7 +125,14 @@ private func mutatedHeaderFixture(
     return try JSONSerialization.data(withJSONObject: root)
 }
 
-private func traceGame(id: String, league: League, awayScore: String, homeScore: String, start: Date) -> Game {
+/// Seeded live game for the traced-update scenarios. Team IDs default to placeholders for games
+/// whose ids never appear in a poll payload (trace-b, second-nba — omission targets only); the
+/// NBA event 401910007 must carry the real header-nba fixture ids (Memphis "29" away,
+/// Cleveland "5" home) or the team-ID merge correctly rejects its poll updates as uncovered.
+private func traceGame(
+    id: String, league: League, awayScore: String, homeScore: String, start: Date,
+    awayTeamID: String = "away", homeTeamID: String = "home"
+) -> Game {
     func competitor(_ team: String, home: Bool, score: String) -> Competitor {
         Competitor(
             key: TeamKey(leagueID: league.id, teamID: team), displayName: team, shortName: team,
@@ -135,8 +142,8 @@ private func traceGame(id: String, league: League, awayScore: String, homeScore:
     return Game(
         id: id, league: league, startDate: start, name: "\(id) name", shortName: id,
         status: GameStatus(state: .live, shortDetail: "Q1", detail: "1st Quarter"),
-        away: competitor("away", home: false, score: awayScore),
-        home: competitor("home", home: true, score: homeScore), broadcasts: [])
+        away: competitor(awayTeamID, home: false, score: awayScore),
+        home: competitor(homeTeamID, home: true, score: homeScore), broadcasts: [])
 }
 
 @MainActor
@@ -262,7 +269,7 @@ struct ScheduleStoreTests {
         let start = Date().addingTimeInterval(-3600)
         let nba = League(id: "basketball/nba", sport: .basketball, slug: "nba", name: "NBA", abbreviation: "NBA")
         let epl = League(id: "soccer/eng.1", sport: .soccer, slug: "eng.1", name: "EPL", abbreviation: "EPL")
-        let a = traceGame(id: "401910007", league: nba, awayScore: "1", homeScore: "0", start: start)
+        let a = traceGame(id: "401910007", league: nba, awayScore: "1", homeScore: "0", start: start, awayTeamID: "29", homeTeamID: "5")
         let b = traceGame(id: "trace-b", league: epl, awayScore: "0", homeScore: "0", start: start)
         let secondNBA = traceGame(id: "second-nba", league: nba, awayScore: "0", homeScore: "0", start: start)
         let updated = try mutatedHeaderFixture(
@@ -293,7 +300,7 @@ struct ScheduleStoreTests {
         let start = Date().addingTimeInterval(-3600)
         let nba = League(id: "basketball/nba", sport: .basketball, slug: "nba", name: "NBA", abbreviation: "NBA")
         let epl = League(id: "soccer/eng.1", sport: .soccer, slug: "eng.1", name: "EPL", abbreviation: "EPL")
-        let a = traceGame(id: "401910007", league: nba, awayScore: "1", homeScore: "0", start: start)
+        let a = traceGame(id: "401910007", league: nba, awayScore: "1", homeScore: "0", start: start, awayTeamID: "29", homeTeamID: "5")
         let b = traceGame(id: "trace-b", league: epl, awayScore: "0", homeScore: "0", start: start)
         let live2 = try mutatedHeaderFixture(
             "header-nba", eventID: a.id, date: start, state: "in", awayScore: "2", homeScore: "0", shortDetail: "Q2")
@@ -363,7 +370,7 @@ struct ScheduleStoreTests {
     @Test func acceptedUnchangedAndZeroZeroResultsResetMisses() async throws {
         let start = Date().addingTimeInterval(-3600)
         let nba = League(id: "basketball/nba", sport: .basketball, slug: "nba", name: "NBA", abbreviation: "NBA")
-        let a = traceGame(id: "401910007", league: nba, awayScore: "0", homeScore: "0", start: start)
+        let a = traceGame(id: "401910007", league: nba, awayScore: "0", homeScore: "0", start: start, awayTeamID: "29", homeTeamID: "5")
         let zeroZero = try mutatedHeaderFixture(
             "header-nba", eventID: a.id, date: start, state: "in", awayScore: "0", homeScore: "0", shortDetail: "Q1")
         let emptyNBA = try mutatedHeaderFixture("header-nba", eventID: a.id, date: start, empty: true)
@@ -382,7 +389,7 @@ struct ScheduleStoreTests {
     @Test func liveOnlyFilterKeepsPollingDemandWhileOnlyStaleGameRemains() async throws {
         let start = Date().addingTimeInterval(-3600)
         let nba = League(id: "basketball/nba", sport: .basketball, slug: "nba", name: "NBA", abbreviation: "NBA")
-        let a = traceGame(id: "401910007", league: nba, awayScore: "2", homeScore: "0", start: start)
+        let a = traceGame(id: "401910007", league: nba, awayScore: "2", homeScore: "0", start: start, awayTeamID: "29", homeTeamID: "5")
         let emptyNBA = try mutatedHeaderFixture("header-nba", eventID: a.id, date: start, empty: true)
         let recovered = try mutatedHeaderFixture(
             "header-nba", eventID: a.id, date: start, state: "in", awayScore: "3", homeScore: "0", shortDetail: "Q3")

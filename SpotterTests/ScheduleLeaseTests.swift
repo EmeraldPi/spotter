@@ -61,14 +61,18 @@ struct ScheduleLeaseTests {
         h.store.setLiveContentVisible(false, owner: b)
     }
 
-    @Test func removingOneOwnerLeavesTheOtherOwnersNextTick() async {
-        let h = ScheduleLeaseHarness()
+    @Test func removingOneOwnerLeavesTheOtherOwnersNextTick() async throws {
+        // Poll payload carries the seeded live game as a valid live update (90–84), so the tick's
+        // fetch is observable in the store, not just in the loader count.
+        let h = ScheduleLeaseHarness(payload: try ScheduleLeaseHarness.liveUpdatePayload())
         h.store.setLiveContentVisible(true, owner: a)
         h.store.setLiveContentVisible(true, owner: b)
         h.store.setLiveContentVisible(false, owner: a)
         await tick(h)
         #expect(await h.loader.entered > 0)
-        #expect(h.liveState != .live)  // the tick really fetched and merged
+        #expect(h.liveState == .live)  // the tick really fetched and merged
+        #expect(h.store.game(id: h.liveGame.id)?.away.score == "90")
+        #expect(h.store.game(id: h.liveGame.id)?.home.score == "84")
         h.store.setLiveContentVisible(false, owner: b)
     }
 
