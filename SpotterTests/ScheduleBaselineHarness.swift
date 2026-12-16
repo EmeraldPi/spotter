@@ -25,12 +25,48 @@ enum ScheduleBaseline {
     static let soccerLeague = "league=eng.1"
     static let hockeyDiscovery = "sport=hockey&dates="
     static let nbaLeague = "league=nba"
+    /// #09: live NBA polls plan onto the single-date site scoreboard; discovery and the
+    /// bounded fallback keep the header query above. Poll routes/holds/waits in baseline
+    /// tests use this substring; seeding (full discovery) keeps `nbaLeague`.
+    static let nbaSiteLeague = "/sports/basketball/nba/scoreboard"
 
     /// Calendar-aligned kickoff: today (local) and at most 1 h ago, so feed day-membership
     /// assertions are meaningful at any local time (incl. shortly after midnight, where a plain
     /// `now-1h` kickoff falls yesterday and today-feed exclusions become vacuous).
     static func alignedKickoff(now: Date = Date(), calendar: Calendar = .current) -> Date {
         max(calendar.startOfDay(for: now), now.addingTimeInterval(-3600))
+    }
+
+    /// Deterministic NBA poll instant (#09): usually now−1h, clamped so the Eastern-slate
+    /// plan is exactly one site request (at least 2h from both Eastern midnights — the
+    /// planner emits an adjacent date only strictly inside 2h) and the age stays strictly
+    /// inside basketball's 5h live ceiling. Same derivation as the reconciliation suite's
+    /// `ncaamKickoff` (pinned equal there across DST boundaries). The NBA seed in
+    /// `seededStore` uses this date so poll request/byte pins are wall-clock independent;
+    /// soccer keeps `alignedKickoff` for feed assertions.
+    ///
+    /// Clamps are absolute intervals from the bracketing midnights, calendar-aware on
+    /// 23h/24h/25h days. Early clamp stays exactly `dayStart−2h`: the branch triggers
+    /// for now < dayStart+3h, so age < 5h holds strictly, and distance-to-midnight is
+    /// exactly 2h (not strictly inside the planner's adjacent window). A −2.5h early
+    /// clamp would age to 5h10m at now = dayStart+2h40m — over the strict ceiling.
+    /// Late clamp is `nextDayStart−2.5h` (absolute): on the 25h fall-back day the old
+    /// `dayStart+20h` sat 5.5h before a Nov 2 00:30 EST `now`, aging the game past the
+    /// ceiling; −2.5h from the next midnight keeps age < 3.5h and distance ≥ 2.5h.
+    static func easternSafeKickoff(now: Date = Date()) -> Date {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/New_York")!
+        let candidate = now.addingTimeInterval(-3600)
+        let dayStart = calendar.startOfDay(for: candidate)
+        guard let nextDayStart = calendar.date(byAdding: .day, value: 1, to: dayStart) else { return candidate }
+        let safe: TimeInterval = 2 * 3600
+        if candidate.timeIntervalSince(dayStart) >= safe, nextDayStart.timeIntervalSince(candidate) >= safe {
+            return candidate
+        }
+        if candidate.timeIntervalSince(dayStart) < safe {
+            return dayStart.addingTimeInterval(-safe)
+        }
+        return nextDayStart.addingTimeInterval(-2.5 * 3600)
     }
 
     /// Identity of the snapshot cache file for save counting: `JSONFileStore.save` writes with
@@ -155,6 +191,39 @@ enum ScheduleBaseline {
 
     static func nbaPayload(kickoff: Date, game: EventSpec) -> Data {
         header(sport: "basketball", slug: "nba", leagueName: "NBA", abbreviation: "NBA", kickoff: kickoff, events: [game])
+    }
+
+    /// Site-scoreboard shape of the same synthetic NBA game (#09 poll path):
+    /// `{"leagues":[{slug…}],"events":[{…,"status":{"type":…},"competitions":[{competitors:[{team:{…}}]}]}]}`.
+    /// Decodes through the real `ESPNScoreboardDecoder` to the same identities/scores as
+    /// `nbaPayload`; only the envelope differs, which is exactly the route under test.
+    static func nbaSitePayload(kickoff: Date, game: EventSpec) -> Data {
+        let formatter = ISO8601DateFormatter()
+        let date = formatter.string(from: kickoff)
+        func siteCompetitor(_ teamID: String, _ side: String, _ name: String, _ abbreviation: String, _ score: String) -> [String: Any] {
+            ["id": teamID, "homeAway": side, "score": score,
+             "team": ["id": teamID, "displayName": name, "abbreviation": abbreviation]]
+        }
+        let statusType: [String: Any] = ["state": game.state, "completed": game.state == "post", "shortDetail": game.shortDetail, "detail": game.shortDetail]
+        let event: [String: Any] = [
+            "id": game.id,
+            "date": date,
+            "name": "\(game.awayName) at \(game.homeName)",
+            "shortName": "\(game.awayAbbreviation) @ \(game.homeAbbreviation)",
+            "status": ["type": statusType],
+            "competitions": [[
+                "status": ["type": statusType],
+                "competitors": [
+                    siteCompetitor(game.awayTeamID, "away", game.awayName, game.awayAbbreviation, game.awayScore),
+                    siteCompetitor(game.homeTeamID, "home", game.homeName, game.homeAbbreviation, game.homeScore),
+                ],
+            ]],
+        ]
+        let root: [String: Any] = [
+            "leagues": [["slug": "nba", "name": "NBA", "abbreviation": "NBA"]],
+            "events": [event],
+        ]
+        return try! JSONSerialization.data(withJSONObject: root, options: [.sortedKeys])
     }
 
     /// The games a payload decodes to through the real header decoder — used to seed caches so

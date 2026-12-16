@@ -38,28 +38,49 @@ public enum LeagueCatalog {
     /// Leagues validated for single-day site-scoreboard planning (`ScheduleRequestPlanner`).
     ///
     /// Central and reversible: a league is planned onto the site endpoint only while listed here.
-    /// Contains college football (site/v2 single-date route already proven in production) and,
-    /// from #08, men's college basketball (pilot: #02 found the site scoreboard first on
-    /// 143/143 matched post-start scores). Removing a key is the one-switch rollback to that
+    /// Contains college football (site/v2 single-date route already proven in production),
+    /// men's college basketball (#08 pilot: #02 found the site scoreboard first on 143/143
+    /// matched post-start scores), and from #09 the remaining verified basketball, football,
+    /// hockey and baseball leagues. Removing a key is the one-switch rollback to that
     /// league's original poll query, independent of hero scheduling. Every other slug stays OFF
     /// (planner falls back to the original poll query) until individually validated. Discovery
     /// (`defaultQueries`) is unaffected either way.
+    ///
+    /// #09 scope: slugs are spelled exactly as in `defaultQueries` or in recorded fixture
+    /// league entries (`header-hockey-discovery.json` for nhl/men's/women's college hockey,
+    /// `personalized-baseball-offseason.json` for mlb) — no invented slugs. PWHL, college
+    /// baseball, the World Baseball Classic and the Dominican winter league have no
+    /// in-repo catalog slug/league entry and stay OFF as excluded-unproven (see the #09
+    /// odd doc); soccer stays OFF for #10; tennis/MMA are hard-excluded by the planner.
     public static let siteScoreboardEligibleLeagues: Set<ScoreboardLeagueKey> = [
         ScoreboardLeagueKey(sport: .football, slug: "college-football"),
+        ScoreboardLeagueKey(sport: .football, slug: "nfl"),
+        ScoreboardLeagueKey(sport: .basketball, slug: "nba"),
+        ScoreboardLeagueKey(sport: .basketball, slug: "wnba"),
         ScoreboardLeagueKey(sport: .basketball, slug: "mens-college-basketball"),
+        ScoreboardLeagueKey(sport: .basketball, slug: "womens-college-basketball"),
+        ScoreboardLeagueKey(sport: .hockey, slug: "nhl"),
+        ScoreboardLeagueKey(sport: .hockey, slug: "mens-college-hockey"),
+        ScoreboardLeagueKey(sport: .hockey, slug: "womens-college-hockey"),
+        ScoreboardLeagueKey(sport: .baseball, slug: "mlb"),
     ]
 
     /// Slate-date policy per league/sport for single-day site queries. Declared per league so
     /// enabling a slug never silently inherits a midnight convention.
     ///
-    /// - US leagues (NFL, NBA, WNBA, NCAA basketball, college football; NHL/MLB/UFC by sport
-    ///   default): Eastern slate — a 02:00Z start belongs to the preceding Eastern date.
+    /// - US leagues (NFL, NBA, WNBA, NCAA basketball, college football, NHL, men's/women's
+    ///   college hockey, MLB; other hockey/baseball/MMA slugs by sport default): Eastern
+    ///   slate — a 02:00Z start belongs to the preceding Eastern date. (#09 verified the
+    ///   hockey/baseball default against the #06 table; the enabled slugs are now declared
+    ///   explicitly so they never silently inherit a midnight convention.)
     /// - Soccer and tennis: UTC date (no US slate; header paths for tennis stay unchanged).
     public static func scoreboardDatePolicy(sport: Sport, slug: String?) -> ScoreboardDatePolicy {
         switch (sport, slug) {
         case (.football, "college-football"), (.football, "nfl"),
              (.basketball, "nba"), (.basketball, "wnba"),
-             (.basketball, "mens-college-basketball"), (.basketball, "womens-college-basketball"):
+             (.basketball, "mens-college-basketball"), (.basketball, "womens-college-basketball"),
+             (.hockey, "nhl"), (.hockey, "mens-college-hockey"), (.hockey, "womens-college-hockey"),
+             (.baseball, "mlb"):
             .eastern
         case (.soccer, _), (.tennis, _):
             .utc

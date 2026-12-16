@@ -161,7 +161,7 @@ import Testing
 /// publication per completed site request, and at most one bounded original poll-query
 /// fallback per shared key for still-uncovered eligible targets. Deterministic scripted
 /// loader only — no sleeps, no live network. NBA is injected as planner-eligible here to pin
-/// execution shapes; production eligibility stays college-football only (#06).
+/// execution shapes (production eligibility expanded in #09; see ScheduleRequestPlanningTests).
 @Suite(.timeLimit(.minutes(1))) struct ESPNScheduleClientTargetedTests {
     var calendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
@@ -280,6 +280,48 @@ import Testing
             cachedGame("4011", awayID: "29", homeID: "5", awayScore: "90", homeScore: "84"),
             cachedGame("4012", awayID: "13", homeID: "17", awayScore: "101", homeScore: "99"),
         ]
+    }
+
+    /// #09 decoded identity/state per enabled slug: synthetic site payloads (shape copied
+    /// from the recorded `scoreboard-cfb.json` fixture, labeled synthetic here — not recorded
+    /// live samples) decode to the exact league id/slug, team IDs and mapped states.
+    /// Unrecognized states (including a postponed state string) map to `.unknown` and are
+    /// therefore uncovered downstream (#04/#07 pins), never adopted as live play.
+    @Test func sitePayloadsDecodeIdentityAndStatesPerRolloutLeague() throws {
+        struct Case {
+            var sport: Sport
+            var slug: String
+            var espnState: String
+            var detail: String
+            var expected: GameState
+        }
+        let cases: [Case] = [
+            Case(sport: .basketball, slug: "nba", espnState: "in", detail: "Q3 4:30", expected: .live),
+            Case(sport: .basketball, slug: "womens-college-basketball", espnState: "in", detail: "Q4 1:58", expected: .live),
+            Case(sport: .football, slug: "nfl", espnState: "in", detail: "Q3 12:00", expected: .live),
+            Case(sport: .hockey, slug: "nhl", espnState: "in", detail: "2nd Intermission", expected: .live),
+            Case(sport: .hockey, slug: "mens-college-hockey", espnState: "pre", detail: "Sat 7:00 PM", expected: .scheduled),
+            Case(sport: .baseball, slug: "mlb", espnState: "in", detail: "Bot 5th, 2 outs", expected: .live),
+            Case(sport: .football, slug: "nfl", espnState: "post", detail: "Final", expected: .final),
+            Case(sport: .baseball, slug: "mlb", espnState: "postponed", detail: "Postponed", expected: .unknown),
+            // #09 verifier completion: the remaining four eligible slugs, same identity/state pins.
+            Case(sport: .football, slug: "college-football", espnState: "in", detail: "Q3 4:59", expected: .live),
+            Case(sport: .basketball, slug: "wnba", espnState: "in", detail: "Q2 1:00", expected: .live),
+            Case(sport: .basketball, slug: "mens-college-basketball", espnState: "in", detail: "Q1 7:11", expected: .live),
+            Case(sport: .hockey, slug: "womens-college-hockey", espnState: "in", detail: "3rd Period", expected: .live),
+        ]
+        for entry in cases {
+            let payload = PayloadGame(
+                id: "777001", awayID: "11", homeID: "22", awayScore: "0", homeScore: "0",
+                state: entry.espnState, detail: entry.detail)
+            let games = try ESPNScoreboardDecoder.decode(sitePayload([payload], slug: entry.slug), sport: entry.sport)
+            #expect(games.count == 1, "\(entry.slug) \(entry.espnState)")
+            #expect(games.first?.league.id == "\(entry.sport.rawValue)/\(entry.slug)", "\(entry.slug) league id")
+            #expect(games.first?.league.slug == entry.slug, "\(entry.slug) league slug")
+            #expect(games.first?.away.key.teamID == "11" && games.first?.home.key.teamID == "22", "\(entry.slug) team IDs")
+            #expect(games.first?.status.state == entry.expected, "\(entry.slug) state \(entry.espnState)")
+            #expect(games.first?.status.detail == entry.detail, "\(entry.slug) detail")
+        }
     }
 
     @Test func twoGamesOneSiteResponseAndNoFallback() async throws {
@@ -634,14 +676,15 @@ import Testing
     }
 
     @Test func targetedFetchWithNoSiteRequestsUsesOriginalPollQuery() async {
-        // Default eligibility (NBA off): no site requests; the original poll query runs once.
+        // No site requests (eligibility emptied; NBA is default-eligible since #09): the
+        // original poll query runs once, byte-for-byte the pre-targeted path.
         let plan = ScheduleRequestPlanner.plan(
             targets: [
                 ScheduleRequestPlanner.Target(
                     eventID: "4011", sport: .basketball, leagueSlug: "nba",
                     scheduledStart: ISO8601DateFormatter().date(from: "2026-11-17T19:00:00Z")!)
             ],
-            calendar: calendar)
+            calendar: calendar, eligibleLeagues: [])
         #expect(plan.requests.isEmpty)
         let loader = ScriptedScheduleLoader([(Self.headerRule, [.ok(headerPayload([game1]))])])
         let result = await fetchTargeted(

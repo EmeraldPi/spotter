@@ -276,8 +276,12 @@ struct ScheduleStoreTests {
             "header-nba", eventID: a.id, date: start, state: state, awayScore: "2", homeScore: "0", shortDetail: "Q2")
         let emptySoccer = try mutatedHeaderFixture("header-soccer-discovery", eventID: "unused", date: start, empty: true)
         let loader = TraceLoader(nbaSteps: [.payload(updated)], soccerPayload: emptySoccer, soccerHeld: true)
+        // Trace intent is incremental publication, not routing (#09: NBA site rollout is
+        // pinned in the planning/reconciliation suites), so eligibility is emptied and the
+        // header poll path under trace runs byte-for-byte as before.
         let store = ScheduleStore(
-            previewGames: [a, secondNBA, b], client: ESPNScheduleClient(loader: loader))
+            previewGames: [a, secondNBA, b], client: ESPNScheduleClient(loader: loader),
+            siteScoreboardEligibleLeagues: [])
 
         let poll = Task { await store.refreshLive() }
         // Query completion follows the incremental callback, irrespective of task scheduling.
@@ -311,7 +315,10 @@ struct ScheduleStoreTests {
         let loader = TraceLoader(
             nbaSteps: [.payload(live2), .payload(emptyNBA), .status(404), .payload(emptyNBA), .payload(final)],
             soccerPayload: emptySoccer)
-        let store = ScheduleStore(previewGames: [a, b], client: ESPNScheduleClient(loader: loader))
+        // Header poll path is the subject of this trace (#09 seam; see above).
+        let store = ScheduleStore(
+            previewGames: [a, b], client: ESPNScheduleClient(loader: loader),
+            siteScoreboardEligibleLeagues: [])
         store.setVerboseRequestLogging(true)
         let nbaQuery = LeagueCatalog.pollQuery(for: nba)
 
@@ -375,7 +382,10 @@ struct ScheduleStoreTests {
             "header-nba", eventID: a.id, date: start, state: "in", awayScore: "0", homeScore: "0", shortDetail: "Q1")
         let emptyNBA = try mutatedHeaderFixture("header-nba", eventID: a.id, date: start, empty: true)
         let loader = TraceLoader(nbaSteps: [.payload(emptyNBA), .payload(zeroZero)], soccerPayload: emptyNBA)
-        let store = ScheduleStore(previewGames: [a], client: ESPNScheduleClient(loader: loader))
+        // Header poll path is the subject here (#09 seam; see livePollPublishes… above).
+        let store = ScheduleStore(
+            previewGames: [a], client: ESPNScheduleClient(loader: loader),
+            siteScoreboardEligibleLeagues: [])
 
         await store.refreshLive()  // omitted: miss 1
         #expect(store.consecutiveLiveMisses(for: a.id) == 1)
@@ -397,9 +407,11 @@ struct ScheduleStoreTests {
             nbaSteps: [.payload(emptyNBA), .payload(emptyNBA), .payload(emptyNBA), .payload(recovered)],
             soccerPayload: emptyNBA)
         let clock = ManualPlaybackClock()
+        // Header poll path is the subject here (#09 seam; see livePollPublishes… above).
         let store = ScheduleStore(
             previewGames: [a], client: ESPNScheduleClient(loader: loader),
-            sleep: { try await clock.sleep($0) }, elapsed: { clock.now })
+            sleep: { try await clock.sleep($0) }, elapsed: { clock.now },
+            siteScoreboardEligibleLeagues: [])
         let lease = ScreenLiveLease(owner: UUID()) { store.setLiveContentVisible($0, owner: $1) }
         // Exercise the actual presentation feed, including its recovery demand.
         func demand() -> Bool {

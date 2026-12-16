@@ -90,12 +90,13 @@ import Testing
     // MARK: - Eligibility and fallback
 
     @Test func ineligibleLeagueKeepsOriginalPollFallbackOnly() {
-        // Default eligibility (no nba) — production poll behavior is the fallback.
+        // Soccer is not site-eligible under the default set (#10 owns it) — production poll
+        // behavior is the fallback.
         let plan = ScheduleRequestPlanner.plan(
-            targets: [target("4011", .basketball, "nba", "2026-11-18T00:30:00Z")], calendar: Self.newYork)
+            targets: [target("7041", .soccer, "eng.1", "2026-11-17T20:00:00Z")], calendar: Self.newYork)
         #expect(plan.requests.isEmpty)
-        let fallback = plan.fallbackQueriesByEventID["4011"]
-        #expect(fallback == LeagueCatalog.pollQuery(for: League(id: "basketball/nba", sport: .basketball, slug: "nba", name: "NBA", abbreviation: "NBA")))
+        let fallback = plan.fallbackQueriesByEventID["7041"]
+        #expect(fallback == LeagueCatalog.pollQuery(for: League(id: "soccer/eng.1", sport: .soccer, slug: "eng.1", name: "EPL", abbreviation: "EPL")))
         #expect(fallback?.endpoint == .header)
         #expect(fallback?.dates == .range)
     }
@@ -324,7 +325,15 @@ import Testing
         #expect(LeagueCatalog.scoreboardDatePolicy(sport: .tennis, slug: "atp") == .utc)
         #expect(LeagueCatalog.siteScoreboardEligibleLeagues == [
             ScoreboardLeagueKey(sport: .football, slug: "college-football"),
+            ScoreboardLeagueKey(sport: .football, slug: "nfl"),
+            ScoreboardLeagueKey(sport: .basketball, slug: "nba"),
+            ScoreboardLeagueKey(sport: .basketball, slug: "wnba"),
             ScoreboardLeagueKey(sport: .basketball, slug: "mens-college-basketball"),
+            ScoreboardLeagueKey(sport: .basketball, slug: "womens-college-basketball"),
+            ScoreboardLeagueKey(sport: .hockey, slug: "nhl"),
+            ScoreboardLeagueKey(sport: .hockey, slug: "mens-college-hockey"),
+            ScoreboardLeagueKey(sport: .hockey, slug: "womens-college-hockey"),
+            ScoreboardLeagueKey(sport: .baseball, slug: "mlb"),
         ])
     }
 
@@ -352,15 +361,111 @@ import Testing
         #expect(fallback?.endpoint == .header && fallback?.dates == .range && fallback?.groups == "50")
     }
 
-    /// #08 scope pin: women's college basketball is NOT enabled by the pilot.
-    @Test func womensCollegeBasketballStaysHeaderUnderDefaultEligibility() {
+    /// #09: women's college basketball joins the default-eligible set with `groups=50` on the
+    /// site URL; the fallback stays the original header poll query (also `groups=50`).
+    @Test func womensCollegeBasketballIsDefaultEligibleWithGroups50() {
         let plan = ScheduleRequestPlanner.plan(
             targets: [target("4019", .basketball, "womens-college-basketball", "2026-11-17T19:00:00Z")],
             calendar: Self.newYork)
-        #expect(plan.requests.isEmpty)
+        #expect(plan.requests.count == 1)
+        #expect(
+            plan.requests.first?.url.absoluteString
+                == "https://site.api.espn.com/apis/site/v2/sports/basketball/womens-college-basketball/scoreboard?dates=20261117&groups=50&limit=500")
         let fallback = plan.fallbackQueriesByEventID["4019"]
         #expect(fallback == LeagueCatalog.pollQuery(sport: .basketball, leagueSlug: "womens-college-basketball"))
         #expect(fallback?.endpoint == .header && fallback?.groups == "50")
+    }
+
+    // MARK: - #09 league rollout
+
+    /// #09 enabled slugs, spelled exactly as in `LeagueCatalog.defaultQueries` or the recorded
+    /// fixture league entries (`header-hockey-discovery.json`, `personalized-baseball-offseason.json`).
+    /// The 02:00Z start is 21:00 EST the previous evening: one request on the preceding Eastern
+    /// slate (20261117), which also pins `.eastern` for hockey/baseball (UTC would say 20261118).
+    private struct RolloutLeague {
+        var sport: Sport
+        var slug: String
+        var expectedURL: String
+    }
+
+    private static let rolloutLeagues: [RolloutLeague] = [
+        RolloutLeague(sport: .football, slug: "college-football", expectedURL: "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?dates=20261117&limit=500"),
+        RolloutLeague(sport: .football, slug: "nfl", expectedURL: "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?dates=20261117&limit=500"),
+        RolloutLeague(sport: .basketball, slug: "nba", expectedURL: "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=20261117&limit=500"),
+        RolloutLeague(sport: .basketball, slug: "wnba", expectedURL: "https://site.api.espn.com/apis/site/v2/sports/basketball/wnba/scoreboard?dates=20261117&limit=500"),
+        RolloutLeague(sport: .basketball, slug: "mens-college-basketball", expectedURL: "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard?dates=20261117&groups=50&limit=500"),
+        RolloutLeague(sport: .basketball, slug: "womens-college-basketball", expectedURL: "https://site.api.espn.com/apis/site/v2/sports/basketball/womens-college-basketball/scoreboard?dates=20261117&groups=50&limit=500"),
+        RolloutLeague(sport: .hockey, slug: "nhl", expectedURL: "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard?dates=20261117&limit=500"),
+        RolloutLeague(sport: .hockey, slug: "mens-college-hockey", expectedURL: "https://site.api.espn.com/apis/site/v2/sports/hockey/mens-college-hockey/scoreboard?dates=20261117&limit=500"),
+        RolloutLeague(sport: .hockey, slug: "womens-college-hockey", expectedURL: "https://site.api.espn.com/apis/site/v2/sports/hockey/womens-college-hockey/scoreboard?dates=20261117&limit=500"),
+        RolloutLeague(sport: .baseball, slug: "mlb", expectedURL: "https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard?dates=20261117&limit=500"),
+    ]
+
+    /// #09 route table: under DEFAULT eligibility every enabled slug plans exactly one
+    /// single-date site request with the exact URL (NCAA basketball carries `groups=50`, all
+    /// others do not), and every target's fallback stays its original `pollQuery`.
+    @Test func everyRolloutLeaguePlansExactSiteURLByDefault() {
+        for league in Self.rolloutLeagues {
+            let plan = ScheduleRequestPlanner.plan(
+                targets: [target("9001", league.sport, league.slug, "2026-11-18T02:00:00Z")],
+                calendar: Self.newYork)
+            #expect(plan.requests.count == 1, "\(league.sport.rawValue)/\(league.slug)")
+            #expect(plan.requests.first?.date == "20261117", "\(league.slug) Eastern slate")
+            #expect(plan.requests.first?.url.absoluteString == league.expectedURL, "\(league.slug) URL")
+            #expect(
+                plan.fallbackQueriesByEventID["9001"]
+                    == LeagueCatalog.pollQuery(sport: league.sport, leagueSlug: league.slug),
+                "\(league.slug) fallback")
+        }
+    }
+
+    /// #09 independent revert: removing one key from the eligible set sends only that league
+    /// back to its original poll query; a peer league keeps planning onto the site endpoint.
+    @Test func removingOneRolloutKeyRevertsOnlyThatLeague() {
+        for league in Self.rolloutLeagues {
+            let key = ScoreboardLeagueKey(sport: league.sport, slug: league.slug)
+            let eligible = LeagueCatalog.siteScoreboardEligibleLeagues.subtracting([key])
+            // Control peer: NBA, except when NBA itself is the reverted league (then NFL).
+            let peerSlug = league.slug == "nba" ? "nfl" : "nba"
+            let peerSport: Sport = league.slug == "nba" ? .football : .basketball
+            let plan = ScheduleRequestPlanner.plan(
+                targets: [
+                    target("9001", league.sport, league.slug, "2026-11-18T02:00:00Z"),
+                    target("9002", peerSport, peerSlug, "2026-11-18T02:00:00Z"),
+                ],
+                calendar: Self.newYork, eligibleLeagues: eligible)
+            #expect(plan.requests.count == 1, "\(league.slug) reverted")
+            #expect(plan.requests.first?.leagueSlug == peerSlug, "\(league.slug) peer stays site")
+            #expect(
+                plan.fallbackQueriesByEventID["9001"]
+                    == LeagueCatalog.pollQuery(sport: league.sport, leagueSlug: league.slug),
+                "\(league.slug) fallback restored")
+        }
+    }
+
+    /// #09 negative controls (literal evidence IDs): Wimbledon (event 188-2026, nested
+    /// groupings — 65 header matches vs zero generic site matches in the #09 evidence) and
+    /// UFC 600061401 (generic site returns the wrong fighters) must NEVER plan site requests,
+    /// even when a caller injects them as eligible. Both stay on their header poll paths.
+    @Test func wimbledonAndUFCNeverPlanSiteEvenWhenInjectedEligible() {
+        let eligible: Set<ScoreboardLeagueKey> = [
+            ScoreboardLeagueKey(sport: .tennis, slug: "atp"),
+            ScoreboardLeagueKey(sport: .mma, slug: "ufc"),
+        ]
+        let plan = ScheduleRequestPlanner.plan(
+            targets: [
+                target("188-2026", .tennis, "atp", "2026-11-17T15:00:00Z"),
+                target("600061401", .mma, "ufc", "2026-11-18T03:00:00Z"),
+            ],
+            calendar: Self.newYork, eligibleLeagues: eligible)
+        #expect(plan.requests.isEmpty)
+        #expect(plan.fallbackQueriesByEventID["188-2026"] == LeagueQuery(sport: .tennis, leagueSlug: nil, endpoint: .header, dates: .perDay))
+        #expect(plan.fallbackQueriesByEventID["600061401"] == LeagueQuery(sport: .mma, leagueSlug: "ufc", endpoint: .header, dates: .range))
+        // And under default eligibility neither is eligible either (set pin covers the catalog).
+        let defaultPlan = ScheduleRequestPlanner.plan(
+            targets: [target("188-2026", .tennis, "atp", "2026-11-17T15:00:00Z")],
+            calendar: Self.newYork)
+        #expect(defaultPlan.requests.isEmpty)
     }
 
     /// #08 rollback at the planner seam: without the men's-college-basketball key the plan emits

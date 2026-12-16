@@ -720,13 +720,13 @@ struct ScheduleReconciliationTests {
         var detail: String
     }
 
-    private func ncaamSitePayload(events: [NCAAMEventSpec]) -> Data {
+    private func ncaamSitePayload(events: [NCAAMEventSpec], slug: String = "mens-college-basketball") -> Data {
         let objects = events.map { event in
             """
             {"id":"\(event.id)","date":"\(event.date)","name":"Game \(event.id)","shortName":"G \(event.id)","status":{"type":{"state":"\(event.state)","shortDetail":"\(event.shortDetail)","detail":"\(event.detail)"}},"competitions":[{"competitors":[{"id":"\(event.awayTeamID)","homeAway":"away","score":"\(event.awayScore)","team":{"id":"\(event.awayTeamID)","displayName":"Away \(event.awayTeamID)"}},{"id":"\(event.homeTeamID)","homeAway":"home","score":"\(event.homeScore)","team":{"id":"\(event.homeTeamID)","displayName":"Home \(event.homeTeamID)"}}]}]}
             """
         }
-        return Data("{\"leagues\":[{\"slug\":\"mens-college-basketball\"}],\"events\":[\(objects.joined(separator: ","))]}".utf8)
+        return Data("{\"leagues\":[{\"slug\":\"\(slug)\"}],\"events\":[\(objects.joined(separator: ","))]}".utf8)
     }
 
     private func easternCalendar() -> Calendar {
@@ -735,11 +735,16 @@ struct ScheduleReconciliationTests {
         return calendar
     }
 
-    /// Deterministic NCAAM live kickoff (#08): usually now−1h, clamped so the Eastern-slate plan is
-    /// exactly one site request (at least 2h from both Eastern midnights — the planner emits an
-    /// adjacent date only strictly inside 2h) and the age stays strictly inside basketball's 5h
-    /// live ceiling. Early-window clamp is yesterday 22:00 ET (age <5h while now <03:00 ET);
-    /// late-window clamp is today 20:00 ET (age 2–4h).
+    /// Deterministic NCAAM live kickoff (#08, DST-corrected #09 verifier): usually now−1h,
+    /// clamped so the Eastern-slate plan is exactly one site request (at least 2h from both
+    /// Eastern midnights — the planner emits an adjacent date only strictly inside 2h) and
+    /// the age stays strictly inside basketball's 5h live ceiling. Clamps are absolute
+    /// intervals from the bracketing midnights, calendar-aware on 23h/24h/25h days:
+    /// early clamp exactly `dayStart−2h` (branch implies now < dayStart+3h, so age <5h
+    /// strictly, distance exactly 2h = single request); late clamp `nextDayStart−2.5h`
+    /// (the old `dayStart+20h` aged to 5.5h at Nov 2 00:30 EST on the 25h fall-back day;
+    /// −2.5h from the next midnight keeps age <3.5h and distance ≥2.5h on every day length).
+    /// Mirrored by `ScheduleBaseline.easternSafeKickoff` (pinned equal below).
     private func ncaamKickoff(now: Date = Date()) -> Date {
         let calendar = easternCalendar()
         let candidate = now.addingTimeInterval(-3600)
@@ -752,7 +757,7 @@ struct ScheduleReconciliationTests {
         if candidate.timeIntervalSince(dayStart) < safe {
             return dayStart.addingTimeInterval(-safe)
         }
-        return dayStart.addingTimeInterval(20 * 3600)
+        return nextDayStart.addingTimeInterval(-2.5 * 3600)
     }
 
     /// Deterministic NCAAM tipoff start: usually now+5min (inside the 15min poll window), clamped
@@ -785,20 +790,41 @@ struct ScheduleReconciliationTests {
             siteScoreboardEligibleLeagues: eligibleLeagues)
     }
 
-    /// Determinism pin (#08): at every probed instant on a normal Eastern day and both DST
-    /// transition days, the derived live kickoff and tipoff start are inside their poll windows
-    /// and each plans exactly one site request.
+    /// Bounded wait for the first incremental diagnostic entry (#09 verifier): yields at
+    /// most 2000 times, then returns false so the caller records a failure with a
+    /// diagnostics dump and still releases held peers — a stuck poll fails fast instead
+    /// of hanging the suite (no unbounded yield loops).
+    private func waitForFirstDiagnosticEntry(store: ScheduleStore) async -> Bool {
+        var spins = 0
+        while store.diagnosticLogEntries.isEmpty && spins < 2000 {
+            await Task.yield()
+            spins += 1
+        }
+        return !store.diagnosticLogEntries.isEmpty
+    }
+
+    /// Determinism pin (#08, extended #09 verifier): at every probed instant on a normal
+    /// Eastern day and both DST transition days — through 26h so the Nov 2 00:00–01:00 EST
+    /// window after the 25h fall-back day is covered — the derived live kickoff and tipoff
+    /// start are inside their poll windows and each plans exactly one site request. The
+    /// kickoff additionally asserts strict age <5h, ≥2h from both bracketing midnights,
+    /// and equality with the baseline harness's `easternSafeKickoff` derivation.
     @Test func ncaamKickoffAndTipoffStaySingleRequestAtEasternBoundaries() {
         let calendar = easternCalendar()
         func dayStart(_ year: Int, _ month: Int, _ day: Int) -> Date {
             calendar.date(from: DateComponents(year: year, month: month, day: day))!
         }
         for start in [dayStart(2026, 11, 18), dayStart(2026, 3, 8), dayStart(2026, 11, 1)] {
-            for step in stride(from: 600.0, through: 25 * 3600, by: 1800) {
+            for step in stride(from: 600.0, through: 26 * 3600, by: 1800) {
                 let now = start.addingTimeInterval(step)
                 let kickoff = ncaamKickoff(now: now)
                 #expect(kickoff <= now)
                 #expect(now.timeIntervalSince(kickoff) < 5 * 3600)  // Strict basketball live ceiling.
+                let kickoffDayStart = calendar.startOfDay(for: kickoff)
+                let kickoffNextDayStart = calendar.date(byAdding: .day, value: 1, to: kickoffDayStart)!
+                #expect(kickoff.timeIntervalSince(kickoffDayStart) >= 2 * 3600)
+                #expect(kickoffNextDayStart.timeIntervalSince(kickoff) >= 2 * 3600)
+                #expect(ScheduleBaseline.easternSafeKickoff(now: now) == kickoff)
                 let livePlan = ScheduleRequestPlanner.plan(
                     targets: [
                         ScheduleRequestPlanner.Target(
@@ -823,9 +849,10 @@ struct ScheduleReconciliationTests {
     }
 
     /// #08 core: two live NCAAM games share one single-date `groups=50` site request; the
-    /// clock-only update publishes incrementally while a held NBA peer (mixed poll, original
-    /// header path) is still in flight. Steady poll: 1 site request for 2 games — the same
-    /// request count as the original single header poll query (see odd doc table).
+    /// clock-only update publishes incrementally while a held NBA peer is still in flight.
+    /// Steady poll: 1 site request for 2 games — the same request count as the original
+    /// single header poll query (see odd doc table). (#09: NBA is now site-eligible too, so
+    /// the held peer is its site request instead of its former header poll request.)
     @Test func twoNCAAMGamesShareOneSiteQueryAndPublishWhileNBAPeerIsHeld() async throws {
         let kickoff = ncaamKickoff()
         let iso = ISO8601DateFormatter().string(from: kickoff)
@@ -855,19 +882,22 @@ struct ScheduleReconciliationTests {
                 Baseline.EventSpec(id: "401925879", awayName: "Gonzaga", awayTeamID: "2250", awayAbbreviation: "GONZ", homeName: "UCLA", homeTeamID: "26", homeAbbreviation: "UCLA", state: "in", shortDetail: "Q2 3:40", awayScore: "38", homeScore: "41"),
                 Baseline.EventSpec(id: "401906851", awayName: "Dayton", awayTeamID: "2168", awayAbbreviation: "DAY", homeName: "Michigan", homeTeamID: "130", homeAbbreviation: "MICH", state: "in", shortDetail: "Q1 7:11", awayScore: "30", homeScore: "33"),
             ])
+        let nbaSitePayload = ncaamSitePayload(events: [
+            NCAAMEventSpec(id: Baseline.nbaID, date: iso, awayTeamID: "905", awayScore: "42", homeTeamID: "906", homeScore: "38", state: "in", shortDetail: "Q2", detail: "Q2 5:00"),
+        ], slug: "nba")
         let loader = GatedScheduleLoader(payload: Baseline.emptyHeader)
         await loader.setRoute(matching: "/sports/basketball/mens-college-basketball/scoreboard", steps: [.ok(sitePayload)])
-        await loader.setRoute(matching: "league=nba", steps: [.ok(Baseline.nbaPayload(kickoff: kickoff, game: Baseline.nba(detail: "Q2 5:00", awayScore: "42", homeScore: "38")))])
+        await loader.setRoute(matching: "/sports/basketball/nba/scoreboard", steps: [.ok(nbaSitePayload)])
         await loader.setRoute(matching: "league=mens-college-basketball", steps: [.ok(Baseline.emptyHeader)])
         let store = ncaamStore(games: [first, second, nba], loader: loader)
         #expect(store.gamesRevision == 1)
         let bytesBefore = await loader.responseBytes
-        await loader.hold(matching: "league=nba")
+        await loader.hold(matching: "/sports/basketball/nba/scoreboard")
         defer { Task { await loader.releaseHeld() } }
 
         let poll = Task { await store.refreshLive() }
         // Query completion follows the incremental callback (same seam as ScheduleStoreTests).
-        while store.diagnosticLogEntries.isEmpty { await Task.yield() }
+        #expect(await waitForFirstDiagnosticEntry(store: store), "first diagnostic entry arrived; log: \(store.diagnosticLogEntries)")
 
         // Clock-only updates are already published; scores unchanged; held NBA peer untouched.
         #expect(store.game(id: "401925879")?.status.detail == "Q2 3:40")
@@ -897,7 +927,8 @@ struct ScheduleReconciliationTests {
         #expect(siteURLs == [plan.requests[0].url.absoluteString])
         #expect(siteURLs.first?.contains("&groups=50&limit=500") == true)
         #expect(urls.filter { $0.contains("league=mens-college-basketball") }.isEmpty)  // Covered: no fallback.
-        #expect(urls.filter { $0.contains("league=nba") }.count == 1)  // Mixed poll: NBA keeps the header path.
+        #expect(urls.filter { $0.contains("league=nba") }.isEmpty)  // #09: NBA plans site, never its old header query.
+        #expect(urls.filter { $0.contains("/sports/basketball/nba/scoreboard") }.count == 1)
         #expect(store.lastFetchReport?.queries.count == 2)
         print("NCAAM #08 steady poll (2 games): site \(sitePayload.count) bytes/1 request; header-equivalent \(headerPayload.count) bytes/1 request")
     }
@@ -1049,5 +1080,85 @@ struct ScheduleReconciliationTests {
         #expect(store.game(id: "401925879")?.status.detail == "Q2 3:40")
         #expect(store.consecutiveLiveMisses(for: "401925879") == 0)
         #expect(store.gamesRevision == 2)
+    }
+
+    // MARK: #09 mixed-league rollout poll through the real store
+
+    private var nhlLeague: League {
+        League(id: "hockey/nhl", sport: .hockey, slug: "nhl", name: "NHL", abbreviation: "NHL")
+    }
+
+    /// #09 core: in one mixed poll the NBA site request succeeds and publishes its clock-only
+    /// update while the NHL site peer is still held (one slow/failing league cannot hold the
+    /// others); the NHL site leg then fails (503, retried once by the existing retry policy),
+    /// exactly one bounded fallback runs, returns no cover, and the cached NHL game is kept
+    /// verbatim with exactly one coverage miss. Synthetic payloads only (no live traffic).
+    @Test func nbaPublishesWhileNHLHeldThenNHLFallsBackOnceAndKeepsCached() async throws {
+        // Reuses the #08 eastern-safe instant: at least 2h from both Eastern midnights (one
+        // planned request on the Eastern slate) and inside every enabled sport's live ceiling
+        // (basketball 5h is the tightest; hockey is 6h). NHL plans `.eastern` by sport default.
+        let kickoff = ncaamKickoff()
+        let iso = ISO8601DateFormatter().string(from: kickoff)
+        let nhlPlan = ScheduleRequestPlanner.plan(
+            targets: [
+                ScheduleRequestPlanner.Target(eventID: "401904999", sport: .hockey, leagueSlug: "nhl", scheduledStart: kickoff)
+            ],
+            calendar: .current)
+        #expect(nhlPlan.requests.count == 1)
+        #expect(nhlPlan.requests.first?.url.absoluteString.contains("/sports/hockey/nhl/scoreboard?dates=") == true)
+
+        let nba = Game(
+            id: Baseline.nbaID, league: nbaLeague, startDate: kickoff,
+            name: "Harbor City at Capital", shortName: "HAR @ CAP",
+            status: GameStatus(state: .live, shortDetail: "Q2", detail: "Q2 5:00"),
+            away: cachedCompetitor(leagueID: nbaLeague.id, teamID: "905", name: "Harbor City", score: "40", isHome: false),
+            home: cachedCompetitor(leagueID: nbaLeague.id, teamID: "906", name: "Capital", score: "38", isHome: true),
+            broadcasts: [])
+        let nhl = Game(
+            id: "401904999", league: nhlLeague, startDate: kickoff,
+            name: "Away Hockey at Home Hockey", shortName: "AWY @ HOM",
+            status: GameStatus(state: .live, shortDetail: "2nd Period", detail: "2nd Period"),
+            away: cachedCompetitor(leagueID: nhlLeague.id, teamID: "21", name: "Away Hockey", score: "2", isHome: false),
+            home: cachedCompetitor(leagueID: nhlLeague.id, teamID: "10", name: "Home Hockey", score: "1", isHome: true),
+            broadcasts: [])
+        let nbaSitePayload = ncaamSitePayload(events: [
+            NCAAMEventSpec(id: Baseline.nbaID, date: iso, awayTeamID: "905", awayScore: "40", homeTeamID: "906", homeScore: "38", state: "in", shortDetail: "Q2", detail: "Q2 4:59"),
+        ], slug: "nba")
+        let loader = GatedScheduleLoader(payload: Baseline.emptyHeader)
+        await loader.setRoute(matching: "/sports/basketball/nba/scoreboard", steps: [.ok(nbaSitePayload)])
+        await loader.setRoute(matching: "/sports/hockey/nhl/scoreboard", steps: [.ok(Data(), status: 503)])
+        await loader.setRoute(matching: "league=nhl", steps: [.ok(Baseline.emptyHeader)])
+        let store = ncaamStore(games: [nba, nhl], loader: loader)
+        #expect(store.gamesRevision == 1)
+        await loader.hold(matching: "/sports/hockey/nhl/scoreboard")
+        defer { Task { await loader.releaseHeld() } }  // Backstop only; the poll path stops holding below.
+
+        let poll = Task { await store.refreshLive() }
+        #expect(await waitForFirstDiagnosticEntry(store: store), "first diagnostic entry arrived; log: \(store.diagnosticLogEntries)")
+
+        // NBA clock-only update already published (scores unchanged); held NHL peer untouched.
+        #expect(store.game(id: Baseline.nbaID)?.status.detail == "Q2 4:59")
+        #expect(store.game(id: Baseline.nbaID)?.away.score == "40" && store.game(id: Baseline.nbaID)?.home.score == "38")
+        #expect(store.game(id: "401904999")?.status.detail == "2nd Period")
+        #expect(store.game(id: "401904999")?.away.score == "2" && store.game(id: "401904999")?.home.score == "1")
+        #expect(store.gamesRevision == 2)
+
+        // Stop holding BEFORE releasing: the released 503 leg retries once (existing policy)
+        // and that retry must pass the gate instead of being held again.
+        await loader.stopHolding()
+        await loader.releaseHeld()
+        await poll.value
+
+        // NHL site failed (503 + the one existing-policy retry), one bounded fallback ran and
+        // returned no cover: cached NHL game kept verbatim, exactly one miss; NBA stays covered.
+        #expect(store.game(id: "401904999") == nhl)
+        #expect(store.consecutiveLiveMisses(for: "401904999") == 1)
+        #expect(store.consecutiveLiveMisses(for: Baseline.nbaID) == 0)
+        #expect(store.gamesRevision == 2)
+        let urls = await loader.startedURLs
+        #expect(urls.filter { $0.contains("/sports/basketball/nba/scoreboard") }.count == 1)
+        #expect(urls.filter { $0.contains("/sports/hockey/nhl/scoreboard") }.count == 2)  // 503 + one retry.
+        #expect(urls.filter { $0.contains("league=nhl") }.count == 1)  // Bounded fallback, exactly once.
+        #expect(urls.count == 4)
     }
 }

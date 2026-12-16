@@ -682,6 +682,108 @@ import Testing
         #expect(game?.name == "Discovery Name")
     }
 
+    // MARK: #09 per-sport clock/pregame cases at the merge seam
+
+    private func rolloutGame(
+        league: League, state: GameState, detail: String,
+        awayScore: String?, homeScore: String?, awayName: String = "Away", homeName: String = "Home",
+        broadcasts: [Broadcast] = [], logos: Bool = false
+    ) -> Game {
+        Game(
+            id: Self.eventID, league: league, startDate: Self.start,
+            name: "\(awayName) at \(homeName)", shortName: "AWY @ HOM",
+            status: GameStatus(state: state, shortDetail: detail, detail: detail),
+            away: competitor(
+                "11", name: awayName, score: awayScore, isHome: false, leagueID: league.id,
+                logo: logos ? "https://example.invalid/away.png" : nil),
+            home: competitor(
+                "22", name: homeName, score: homeScore, isHome: true, leagueID: league.id,
+                logo: logos ? "https://example.invalid/home.png" : nil),
+            broadcasts: broadcasts)
+    }
+
+    /// #09: clock/display-only changes through the site scoreboard (football quarter,
+    /// hockey period → intermission → OT, baseball inning/outs) adopt the new display
+    /// fields while scores, team-ID identity and discovery metadata survive the merge.
+    /// Synthetic games built in-test (no recorded samples invented as real).
+    @Test func rolloutClockOnlyChangesAdoptDisplayFieldsAndKeepScoresPerSport() {
+        struct Case {
+            var league: League
+            var cachedDetail: String
+            var incomingDetail: String
+            var awayScore: String
+            var homeScore: String
+        }
+        func league(_ sport: Sport, _ slug: String, _ name: String) -> League {
+            League(id: "\(sport.rawValue)/\(slug)", sport: sport, slug: slug, name: name, abbreviation: name)
+        }
+        let cases: [Case] = [
+            Case(league: league(.basketball, "nba", "NBA"), cachedDetail: "Q3 5:00", incomingDetail: "Q3 4:30", awayScore: "90", homeScore: "84"),
+            Case(league: league(.basketball, "wnba", "WNBA"), cachedDetail: "Q2 1:00", incomingDetail: "Q2 0:45", awayScore: "61", homeScore: "58"),
+            Case(league: league(.basketball, "womens-college-basketball", "NCAAW"), cachedDetail: "Q4 2:00", incomingDetail: "Q4 1:58", awayScore: "70", homeScore: "69"),
+            Case(league: league(.football, "nfl", "NFL"), cachedDetail: "Q2 0:00", incomingDetail: "Q3 12:00", awayScore: "14", homeScore: "10"),
+            Case(league: league(.hockey, "nhl", "NHL"), cachedDetail: "2nd Period", incomingDetail: "2nd Intermission", awayScore: "2", homeScore: "1"),
+            Case(league: league(.hockey, "nhl", "NHL"), cachedDetail: "3rd Period", incomingDetail: "OT 5:00", awayScore: "2", homeScore: "2"),
+            Case(league: league(.baseball, "mlb", "MLB"), cachedDetail: "Bot 5th, 1 out", incomingDetail: "Bot 5th, 2 outs", awayScore: "3", homeScore: "2"),
+            // #09 verifier completion: remaining eligible slugs (wnba above plus these).
+            Case(league: league(.football, "college-football", "NCAAF"), cachedDetail: "Q1 5:00", incomingDetail: "Q1 4:30", awayScore: "7", homeScore: "3"),
+            Case(league: league(.basketball, "mens-college-basketball", "NCAAM"), cachedDetail: "Q1 7:12", incomingDetail: "Q1 7:11", awayScore: "30", homeScore: "33"),
+            Case(league: league(.hockey, "womens-college-hockey", "NCAAWH"), cachedDetail: "2nd Period", incomingDetail: "3rd Period", awayScore: "1", homeScore: "2"),
+            Case(league: league(.hockey, "mens-college-hockey", "NCAAMH"), cachedDetail: "1st Period", incomingDetail: "1st Intermission", awayScore: "2", homeScore: "1"),
+        ]
+        for entry in cases {
+            let cached = rolloutGame(
+                league: entry.league, state: .live, detail: entry.cachedDetail,
+                awayScore: entry.awayScore, homeScore: entry.homeScore,
+                broadcasts: discoveryBroadcasts, logos: true)
+            let incoming = rolloutGame(
+                league: entry.league, state: .live, detail: entry.incomingDetail,
+                awayScore: entry.awayScore, homeScore: entry.homeScore)
+            let merged = ScheduleMerge.mergingLiveUpdate(cached: cached, incoming: incoming)
+            #expect(merged != nil, "\(entry.league.slug) clock-only update accepted")
+            #expect(merged?.status.detail == entry.incomingDetail, "\(entry.league.slug) display adopted")
+            #expect(merged?.away.score == entry.awayScore && merged?.home.score == entry.homeScore, "\(entry.league.slug) scores kept")
+            #expect(merged?.away.key == cached.away.key && merged?.home.key == cached.home.key, "\(entry.league.slug) team IDs")
+            #expect(merged?.broadcasts == cached.broadcasts, "\(entry.league.slug) broadcasts survive")
+            #expect(merged?.home.logoURL == cached.home.logoURL, "\(entry.league.slug) logos survive")
+            #expect(merged?.league == cached.league, "\(entry.league.slug) league survives")
+        }
+    }
+
+    /// #09 pregame suppression per enabled sport (#04 rule): a scheduled site scoreboard's
+    /// 0–0 must not be adopted as a started score; the game stays scheduled with no scores.
+    @Test func rolloutPregameZeroZeroIsNotAdoptedUnderMergedScheduledState() {
+        func league(_ sport: Sport, _ slug: String, _ name: String) -> League {
+            League(id: "\(sport.rawValue)/\(slug)", sport: sport, slug: slug, name: name, abbreviation: name)
+        }
+        for entry in [
+            // All ten eligible slugs (#09 verifier completion: last six added).
+            league(.football, "college-football", "NCAAF"),
+            league(.football, "nfl", "NFL"),
+            league(.basketball, "nba", "NBA"),
+            league(.basketball, "wnba", "WNBA"),
+            league(.basketball, "mens-college-basketball", "NCAAM"),
+            league(.basketball, "womens-college-basketball", "NCAAW"),
+            league(.hockey, "nhl", "NHL"),
+            league(.hockey, "mens-college-hockey", "NCAAMH"),
+            league(.hockey, "womens-college-hockey", "NCAAWH"),
+            league(.baseball, "mlb", "MLB"),
+        ] {
+            let cached = rolloutGame(
+                league: entry, state: .scheduled, detail: "Saturday 7:00 PM",
+                awayScore: nil, homeScore: nil, broadcasts: discoveryBroadcasts)
+            let incoming = rolloutGame(
+                league: entry, state: .scheduled, detail: "Saturday 7:30 PM",
+                awayScore: "0", homeScore: "0")
+            let merged = ScheduleMerge.mergingPoll(cached: [cached], polled: [incoming])
+                .first { $0.id == Self.eventID }
+            #expect(merged?.status.state == .scheduled, "\(entry.slug) stays scheduled")
+            #expect(merged?.away.score == nil && merged?.home.score == nil, "\(entry.slug) 0-0 suppressed")
+            #expect(merged?.status.detail == "Saturday 7:30 PM", "\(entry.slug) detail adopted")
+            #expect(merged?.broadcasts == cached.broadcasts, "\(entry.slug) metadata survives")
+        }
+    }
+
     @Test func wholesaleDiscoveryCorrectionsStillApplyWithoutTargetedCoverage() {
         // Reduced final score (final -> corrected final).
         let cachedFinal = discoveryGame(state: .final, detail: "Final")

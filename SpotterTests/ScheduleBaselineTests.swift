@@ -108,7 +108,9 @@ struct ScheduleBaselineTests {
         await Baseline.installCollegeFootballRoute(on: loader)
         await loader.setRoute(matching: Baseline.soccerDiscovery, steps: [.ok(Baseline.soccerPayload(kickoff: kickoff, bradford: Baseline.bradford(), second: Baseline.secondSoccer()))])
         if includeNBA {
-            await loader.setRoute(matching: Baseline.nbaLeague, steps: [.ok(Baseline.nbaPayload(kickoff: kickoff, game: Baseline.nba()))])
+            // Discovery stays the header query; the seed date is Eastern-safe so later NBA
+            // polls plan exactly one site request at any wall-clock time (#09).
+            await loader.setRoute(matching: Baseline.nbaLeague, steps: [.ok(Baseline.nbaPayload(kickoff: Baseline.easternSafeKickoff(), game: Baseline.nba()))])
         }
         let (cache, file) = Baseline.emptyCache()
         let clock = ManualPlaybackClock()
@@ -347,10 +349,12 @@ struct ScheduleBaselineTests {
         defer { removeCache(file) }
         defer { releaseHeldRequests(loader) }
         let finalPayload = finalSoccerPayload(kickoff: kickoff)
-        let nbaUnchanged = Baseline.nbaPayload(kickoff: kickoff, game: Baseline.nba())
+        // #09: the NBA poll leg is the single-date site request (1 request, site bytes);
+        // the header query remains only as the bounded fallback, unused when covered.
+        let nbaUnchanged = Baseline.nbaSitePayload(kickoff: kickoff, game: Baseline.nba())
         await loader.setRoute(matching: Baseline.soccerLeague, steps: [.ok(finalPayload)])
-        await loader.setRoute(matching: Baseline.nbaLeague, steps: [.ok(nbaUnchanged)])
-        await loader.hold(matching: Baseline.nbaLeague)
+        await loader.setRoute(matching: Baseline.nbaSiteLeague, steps: [.ok(nbaUnchanged)])
+        await loader.hold(matching: Baseline.nbaSiteLeague)
         let bytesBefore = await loader.responseBytes
         let identityBefore = identity(file)
         let soccerQuery = LeagueCatalog.pollQuery(for: store.game(id: Baseline.bradfordID)!.league)
@@ -362,7 +366,7 @@ struct ScheduleBaselineTests {
         #expect(store.gamesRevision == 2)  // Asserted BEFORE the held NBA query is released.
         #expect(Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "FT 0–5 final")
         #expect(Baseline.scoreLine(store.game(id: Baseline.nbaID)) == "Q2 38–40 live")
-        #expect(await loader.completedCount(matching: Baseline.nbaLeague) == 1)  // Only the seed discovery.
+        #expect(await loader.completedCount(matching: Baseline.nbaLeague) == 1)  // Only the seed discovery (header); the held site leg has not completed.
         #expect(identity(file) == identityBefore)  // No save mid-poll: saves happen once at poll end.
         let feed = Baseline.feed(store: store, now: Date())
         #expect(!feed.featured.map(\.id).contains(Baseline.bradfordID))
@@ -374,7 +378,7 @@ struct ScheduleBaselineTests {
         #expect(await loader.responseBytes - bytesBefore == finalPayload.count + nbaUnchanged.count)
         let completed = await loader.completedURLs
         let soccerLast = completed.lastIndex(where: { $0.contains(Baseline.soccerLeague) })
-        let nbaLast = completed.lastIndex(where: { $0.contains(Baseline.nbaLeague) })
+        let nbaLast = completed.lastIndex(where: { $0.contains(Baseline.nbaSiteLeague) })
         #expect(soccerLast != nil && nbaLast != nil && soccerLast! < nbaLast!)
         #expect(store.lastFetchReport?.kind == .poll)
         #expect(identity(file) != identityBefore)  // The completed poll saved once at its end.
@@ -477,7 +481,8 @@ struct ScheduleBaselineTests {
         let omit = Baseline.soccerPayload(kickoff: kickoff, events: [Baseline.secondSoccer()])
         let unchanged = Baseline.soccerPayload(kickoff: kickoff, bradford: Baseline.bradford(), second: Baseline.secondSoccer())
         await loader.setRoute(matching: Baseline.soccerLeague, steps: [.ok(omit), .ok(omit), .ok(unchanged)])
-        await loader.setRoute(matching: Baseline.nbaLeague, steps: [.ok(Baseline.nbaPayload(kickoff: kickoff, game: Baseline.nba()))])
+        // #09: NBA poll legs are single-date site requests (seed discovery stays header).
+        await loader.setRoute(matching: Baseline.nbaSiteLeague, steps: [.ok(Baseline.nbaSitePayload(kickoff: kickoff, game: Baseline.nba()))])
         await store.refreshLive()
         await store.refreshLive()
         #expect(store.consecutiveLiveMisses(for: Baseline.bradfordID) == 2)
@@ -486,7 +491,7 @@ struct ScheduleBaselineTests {
         await loader.hold(matching: Baseline.soccerLeague)
         let poll = Task { await store.refreshLive() }
         try await loader.waitForStarted(matching: Baseline.soccerLeague, count: 3)
-        try await loader.waitForCompleted(matching: Baseline.nbaLeague, count: 4)  // Held poll's NBA leg done before re-routing.
+        try await loader.waitForCompleted(matching: Baseline.nbaSiteLeague, count: 3)  // Polls 1–2 + held poll's NBA site leg (seed was header discovery).
 
         // A full refresh that cannot cover soccer (discovery 404s, and its personalized fallback
         // URL matches the same 404 substring) but changes the NBA game: it bumps the full
@@ -516,14 +521,15 @@ struct ScheduleBaselineTests {
         defer { releaseHeldRequests(loader) }
         let omit = Baseline.soccerPayload(kickoff: kickoff, events: [Baseline.secondSoccer()])
         await loader.setRoute(matching: Baseline.soccerLeague, steps: [.ok(omit), .ok(omit)])
-        await loader.setRoute(matching: Baseline.nbaLeague, steps: [.ok(Baseline.nbaPayload(kickoff: kickoff, game: Baseline.nba()))])
+        // #09: NBA poll legs are single-date site requests (seed discovery stays header).
+        await loader.setRoute(matching: Baseline.nbaSiteLeague, steps: [.ok(Baseline.nbaSitePayload(kickoff: kickoff, game: Baseline.nba()))])
         await store.refreshLive()
         #expect(store.consecutiveLiveMisses(for: Baseline.bradfordID) == 1)
 
         await loader.hold(matching: Baseline.soccerLeague)
         let poll = Task { await store.refreshLive() }
         try await loader.waitForStarted(matching: Baseline.soccerLeague, count: 2)
-        try await loader.waitForCompleted(matching: Baseline.nbaLeague, count: 3)  // Seed + poll1 + held poll's NBA leg.
+        try await loader.waitForCompleted(matching: Baseline.nbaSiteLeague, count: 2)  // Poll1 + held poll's NBA site leg (seed was header discovery).
 
         let nbaChanged = Baseline.nbaPayload(kickoff: kickoff, game: Baseline.nba(detail: "Q3", awayScore: "55", homeScore: "51"))
         await loader.setRoute(matching: Baseline.soccerDiscovery, steps: [.ok(Data(), status: 404)])
