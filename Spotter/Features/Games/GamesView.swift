@@ -94,6 +94,15 @@ struct GamesView: View {
 }
 
 #if DEBUG
+/// Hosted-screen-proof test seam (#13, correction): DEBUG-only construction starting the real screen
+/// under a filter (Live-only) without synthesizing chip taps. Absent from Release entirely.
+extension GamesView {
+    init(initialDay: ScheduleDay? = nil, initialPath: [GameRoute]? = nil, initialFilter: FeedFilter) {
+        self.init(initialDay: initialDay, initialPath: initialPath)
+        _filter = State(initialValue: initialFilter)
+    }
+}
+
 #Preview("Games – today") {
     GamesView()
         .environment(PreviewData.scheduleStore())

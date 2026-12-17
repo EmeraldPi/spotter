@@ -32,7 +32,15 @@ actor GatedScheduleLoader: HTTPDataLoading {
     private var routes: [Route] = []
     private var holding = false
     private var holdMatching: String?
-    private var held: [CheckedContinuation<Void, Never>] = []
+    /// Additional held substrings (#13): multiple routes can be held independently and released
+    /// per-substring via `releaseHeld(matching:)`, so a test can complete one leg while another
+    /// remains held. Empty by default; existing single-hold callers are unaffected.
+    private var additionalHolds: Set<String> = []
+    private struct HeldRequest {
+        let address: String
+        let continuation: CheckedContinuation<Void, Never>
+    }
+    private var held: [HeldRequest] = []
     private var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
 
     init(payload: Data) { self.payload = payload }
@@ -59,15 +67,28 @@ actor GatedScheduleLoader: HTTPDataLoading {
         holdMatching = substring
     }
 
+    /// Adds another independently held substring (#13; see `additionalHolds`).
+    func holdAdditional(matching substring: String) {
+        holding = true
+        additionalHolds.insert(substring)
+    }
+
     func stopHolding() {
         holding = false
         holdMatching = nil
+        additionalHolds = []
     }
 
-    func releaseHeld() {
-        let waiting = held
-        held = []
-        for continuation in waiting { continuation.resume() }
+    /// Releases held requests, optionally only those whose address contains `substring` (#13).
+    /// With no argument every held request is released (the original behavior).
+    func releaseHeld(matching substring: String? = nil) {
+        var waiting: [HeldRequest] = []
+        held = held.filter { request in
+            if let substring, !request.address.contains(substring) { return true }
+            waiting.append(request)
+            return false
+        }
+        for request in waiting { request.continuation.resume() }
     }
 
     func startedCount(matching substring: String) -> Int {
@@ -131,8 +152,10 @@ actor GatedScheduleLoader: HTTPDataLoading {
         startedURLs.append(address)
         wakeWaiters()
         let answer = answer(for: address)  // Captured at entry: a held request answers with what it asked for.
-        if holding, holdMatching.map({ address.contains($0) }) ?? true {
-            await withCheckedContinuation { held.append($0) }
+        let isHeld = holding && (holdMatching.map({ address.contains($0) }) ?? true
+            || additionalHolds.contains { address.contains($0) })
+        if isHeld {
+            await withCheckedContinuation { held.append(HeldRequest(address: address, continuation: $0)) }
         }
         let (status, body): (Int, Data) =
             switch answer {

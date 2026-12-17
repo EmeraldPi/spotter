@@ -145,8 +145,10 @@ final class ScheduleStore {
     }
 
     /// Demo only: the clock the Games feed is built at. Nil in production (always the real clock); set solely by the
-    /// DEBUG preview initializer, so the demo feed cannot change with the time of day.
-    @ObservationIgnored private(set) var pinnedFeedNow: Date?
+    /// DEBUG preview initializer, so the demo feed cannot change with the time of day. Observed (not ignored) so the
+    /// DEBUG test seam below can move the pinned clock under a hosted Games screen and re-render its feed exactly
+    /// as a minute timeline rebuild would; in production it never changes after construction.
+    private(set) var pinnedFeedNow: Date?
 
     /// The instant a Games screen builds its feed at: the demo's pinned clock, otherwise `real`.
     func feedNow(_ real: Date) -> Date { pinnedFeedNow ?? real }
@@ -548,6 +550,12 @@ final class ScheduleStore {
     /// deterministic without waiting out the 300 s policy in wall-clock time.
     func setLastFullFetchForTesting(_ date: Date?) {
         lastFullFetch = date
+    }
+
+    /// Test seam (#13): moves the pinned feed clock under a hosted Games screen, so a
+    /// kickoff crossing re-renders through the real view wiring with no user input.
+    func setPinnedFeedNowForTesting(_ date: Date?) {
+        pinnedFeedNow = date
     }
 
     func seedDiagnosticsForPreview(report: ScheduleFetchReport?, events: [ScheduleFetchEvent], verbose: Bool = true) {
