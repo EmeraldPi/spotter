@@ -4,6 +4,8 @@ import SpotterNetworking
 
 public actor ESPNScheduleClient {
     private let loader: any HTTPDataLoading
+    /// #12: concurrent identical-URL loads share one transport attempt (see InFlightRequestCoalescer).
+    private let inFlightRequests = InFlightRequestCoalescer()
 
     private let sleep: @Sendable (Duration) async throws -> Void
     private let timestamp: @Sendable () -> Date
@@ -42,7 +44,7 @@ public actor ESPNScheduleClient {
         let fetchStart = await elapsed()
         let phaseOne = await Self.runPhase(
             queries, now: now, calendar: calendar, loader: loader, sleep: sleep, timestamp: timestamp,
-            elapsed: elapsed, onDiagnostic: onDiagnostic, onQueryResult: onQueryResult)
+            elapsed: elapsed, coalescer: inFlightRequests, onDiagnostic: onDiagnostic, onQueryResult: onQueryResult)
 
         // Phase 2: one personalized fallback per finally-failed slug-less header discovery. It never recurses and
         // never starts once the task is cancelled.
@@ -66,7 +68,7 @@ public actor ESPNScheduleClient {
             ? (loads: [:], diagnostics: [ScheduleQueryDiagnostic?]())
             : await Self.runPhase(
                 fallbackQueries, now: now, calendar: calendar, loader: loader, sleep: sleep, timestamp: timestamp,
-                elapsed: elapsed, onDiagnostic: onDiagnostic, onQueryResult: { query, games in
+                elapsed: elapsed, coalescer: inFlightRequests, onDiagnostic: onDiagnostic, onQueryResult: { query, games in
                     await onQueryResult(query, games.filter { !primaryIDs.contains($0.id) })
                 })
 
@@ -129,6 +131,7 @@ public actor ESPNScheduleClient {
         let sleep = sleep
         let timestamp = timestamp
         let elapsed = elapsed
+        let coalescer = inFlightRequests
         let startedAt = timestamp()
         let fetchStart = await elapsed()
 
@@ -139,7 +142,7 @@ public actor ESPNScheduleClient {
 
         async let sitePhase = Self.runSitePhase(
             plan.requests, cachedByID: cachedByID, expectedByID: expectedByID, targetIDs: targetIDs,
-            loader: loader, sleep: sleep, timestamp: timestamp, elapsed: elapsed,
+            loader: loader, sleep: sleep, timestamp: timestamp, elapsed: elapsed, coalescer: coalescer,
             onDiagnostic: onDiagnostic, onQueryResult: onQueryResult)
         let unplannedByQuery = Self.groupByQuery(
             targetIDs.filter { !plannedIDs.contains($0) }, plan: plan)
@@ -150,7 +153,7 @@ public actor ESPNScheduleClient {
             unplannedQueries, targetSetsByQuery: unplannedByQuery, excludedIDs: [],
             cachedByID: cachedByID, expectedByID: expectedByID, targetIDs: targetIDs,
             now: now, calendar: calendar, loader: loader, sleep: sleep, timestamp: timestamp,
-            elapsed: elapsed, onDiagnostic: onDiagnostic, onQueryResult: onQueryResult)
+            elapsed: elapsed, coalescer: coalescer, onDiagnostic: onDiagnostic, onQueryResult: onQueryResult)
         let site = await sitePhase
         let unplanned = await unplannedPhase
 
@@ -184,7 +187,7 @@ public actor ESPNScheduleClient {
                 excludedIDs: deliveredAfterSiteUnplanned,
                 cachedByID: cachedByID, expectedByID: expectedByID, targetIDs: targetIDs,
                 now: now, calendar: calendar, loader: loader, sleep: sleep, timestamp: timestamp,
-                elapsed: elapsed, onDiagnostic: onDiagnostic, onQueryResult: onQueryResult)
+                elapsed: elapsed, coalescer: coalescer, onDiagnostic: onDiagnostic, onQueryResult: onQueryResult)
             : emptyPhase
         coveredIDs.formUnion(Self.validatedTargetIDs(
             [Self.phaseGames(fallback.loads)], cachedByID: cachedByID,
@@ -226,7 +229,7 @@ public actor ESPNScheduleClient {
                 excludedIDs: deliveredBeforePersonalized,
                 cachedByID: cachedByID, expectedByID: expectedByID, targetIDs: targetIDs,
                 now: now, calendar: calendar, loader: loader, sleep: sleep, timestamp: timestamp,
-                elapsed: elapsed, onDiagnostic: onDiagnostic, onQueryResult: onQueryResult)
+                elapsed: elapsed, coalescer: coalescer, onDiagnostic: onDiagnostic, onQueryResult: onQueryResult)
             : emptyPhase
 
         // Final batch: phase order S-U-F-P, first deliverable occurrence of an id wins.
@@ -394,6 +397,7 @@ public actor ESPNScheduleClient {
         expectedByID: [String: TargetExpectation], targetIDs: Set<String>,
         loader: any HTTPDataLoading, sleep: @escaping @Sendable (Duration) async throws -> Void,
         timestamp: @escaping @Sendable () -> Date, elapsed: @escaping @Sendable () async -> Duration,
+        coalescer: InFlightRequestCoalescer,
         onDiagnostic: @escaping @Sendable (ScheduleFetchEvent) async -> Void,
         onQueryResult: @escaping @Sendable (LeagueQuery, [Game]) async -> Void
     ) async -> (loads: [Int: URLLoad], diagnostics: [ScheduleQueryDiagnostic]) {
@@ -403,7 +407,7 @@ public actor ESPNScheduleClient {
                     let load = await Self.load(
                         request.url, urlIndex: 0,
                         query: LeagueCatalog.siteScoreboardQuery(sport: request.sport, slug: request.leagueSlug),
-                        loader: loader, sleep: sleep, timestamp: timestamp, elapsed: elapsed,
+                        loader: loader, sleep: sleep, timestamp: timestamp, elapsed: elapsed, coalescer: coalescer,
                         onDiagnostic: onDiagnostic)
                     return (index, load)
                 }
@@ -446,13 +450,14 @@ public actor ESPNScheduleClient {
         now: Date, calendar: Calendar, loader: any HTTPDataLoading,
         sleep: @escaping @Sendable (Duration) async throws -> Void,
         timestamp: @escaping @Sendable () -> Date, elapsed: @escaping @Sendable () async -> Duration,
+        coalescer: InFlightRequestCoalescer,
         onDiagnostic: @escaping @Sendable (ScheduleFetchEvent) async -> Void,
         onQueryResult: @escaping @Sendable (LeagueQuery, [Game]) async -> Void
     ) async -> (loads: [Key: URLLoad], diagnostics: [ScheduleQueryDiagnostic?]) {
         let box = TargetedMatchBox()
         let result = await runPhase(
             queries, now: now, calendar: calendar, loader: loader, sleep: sleep,
-            timestamp: timestamp, elapsed: elapsed,
+            timestamp: timestamp, elapsed: elapsed, coalescer: coalescer,
             onDiagnostic: { event in
                 if case .queryFinished(let diagnostic) = event,
                    let targets = targetSetsByQuery[diagnostic.query] {
@@ -492,6 +497,7 @@ public actor ESPNScheduleClient {
         _ queries: [LeagueQuery], now: Date, calendar: Calendar, loader: any HTTPDataLoading,
         sleep: @escaping @Sendable (Duration) async throws -> Void, timestamp: @escaping @Sendable () -> Date,
         elapsed: @escaping @Sendable () async -> Duration,
+        coalescer: InFlightRequestCoalescer,
         onDiagnostic: @escaping @Sendable (ScheduleFetchEvent) async -> Void,
         onQueryResult: @escaping @Sendable (LeagueQuery, [Game]) async -> Void
     ) async -> (loads: [Key: URLLoad], diagnostics: [ScheduleQueryDiagnostic?]) {
@@ -499,7 +505,7 @@ public actor ESPNScheduleClient {
             QueryJob(query: query, urls: ScheduleRequestBuilder.urls(for: query, now: now, calendar: calendar))
         }
         return await runJobs(
-            jobs, loader: loader, sleep: sleep, timestamp: timestamp, elapsed: elapsed,
+            jobs, loader: loader, sleep: sleep, timestamp: timestamp, elapsed: elapsed, coalescer: coalescer,
             onDiagnostic: onDiagnostic, onQueryResult: onQueryResult)
     }
 
@@ -514,6 +520,7 @@ public actor ESPNScheduleClient {
         _ jobs: [QueryJob], loader: any HTTPDataLoading,
         sleep: @escaping @Sendable (Duration) async throws -> Void, timestamp: @escaping @Sendable () -> Date,
         elapsed: @escaping @Sendable () async -> Duration,
+        coalescer: InFlightRequestCoalescer,
         onDiagnostic: @escaping @Sendable (ScheduleFetchEvent) async -> Void,
         onQueryResult: @escaping @Sendable (LeagueQuery, [Game]) async -> Void
     ) async -> (loads: [Key: URLLoad], diagnostics: [ScheduleQueryDiagnostic?]) {
@@ -528,7 +535,7 @@ public actor ESPNScheduleClient {
                     group.addTask {
                         let load = await Self.load(
                             url, urlIndex: urlIndex, query: query, loader: loader, sleep: sleep,
-                            timestamp: timestamp, elapsed: elapsed, onDiagnostic: onDiagnostic)
+                            timestamp: timestamp, elapsed: elapsed, coalescer: coalescer, onDiagnostic: onDiagnostic)
                         return (Key(query: index, url: urlIndex), load)
                     }
                 }
@@ -601,6 +608,7 @@ public actor ESPNScheduleClient {
         _ url: URL, urlIndex: Int, query: LeagueQuery, loader: any HTTPDataLoading,
         sleep: @Sendable (Duration) async throws -> Void,
         timestamp: @Sendable () -> Date, elapsed: @Sendable () async -> Duration,
+        coalescer: InFlightRequestCoalescer,
         onDiagnostic: @Sendable (ScheduleFetchEvent) async -> Void
     ) async -> URLLoad {
         let label = ScheduleRequestLabel(url: url, query: query)
@@ -622,7 +630,7 @@ public actor ESPNScheduleClient {
         while true {
             if Task.isCancelled { return await finish(nil, .cancelled) }
             let began = await elapsed()
-            switch await request(url, loader: loader) {
+            switch await coalescer.attempt(for: url) { await Self.request(url, loader: loader) } {
             case .failure(let outcome, let transient):
                 await record(outcome, began: began, games: 0)
                 guard transient, attempt < maxAttempts else { return await finish(nil, outcome) }
@@ -677,6 +685,41 @@ public actor ESPNScheduleClient {
             case NSURLErrorCancelled: return .failure(.cancelled, transient: false)
             default: return .failure(.network, transient: false)
             }
+        }
+    }
+
+    /// #12 point 5: in-flight coalescing of identical-URL transport attempts.
+    ///
+    /// Discovery and a hero poll can need the identical URL at the same moment (e.g. the
+    /// per-day tennis query, or a college-football site date). Exactly one HTTP attempt
+    /// then serves both consumers; each still decodes the shared body with its own query
+    /// and records its own attempt diagnostics in `load`. The shared task is unstructured
+    /// on purpose: cancelling one consumer does not cancel it (the cancelled consumer
+    /// discards the result via its `Task.isCancelled` checks in `load`), so the surviving
+    /// consumer still receives the response. Sharing covers one concurrent attempt only --
+    /// a consumer that retries after a transient failure makes a fresh attempt once the
+    /// shared one has finished and been removed. Entries are removed by token when the
+    /// shared attempt completes, so sequential (non-concurrent) loads are never coalesced.
+    private actor InFlightRequestCoalescer {
+        private var inFlight: [String: (token: UUID, task: Task<Attempt, Never>)] = [:]
+
+        func attempt(for url: URL, make: @escaping @Sendable () async -> Attempt) async -> Attempt {
+            let key = url.absoluteString
+            if let existing = inFlight[key] {
+                let attempt = await existing.task.value
+                removeIfCurrent(key, token: existing.token)
+                return attempt
+            }
+            let token = UUID()
+            let task = Task { await make() }
+            inFlight[key] = (token, task)
+            let attempt = await task.value
+            removeIfCurrent(key, token: token)
+            return attempt
+        }
+
+        private func removeIfCurrent(_ key: String, token: UUID) {
+            if inFlight[key]?.token == token { inFlight.removeValue(forKey: key) }
         }
     }
 }

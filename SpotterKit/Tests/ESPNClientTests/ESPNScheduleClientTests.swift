@@ -959,6 +959,72 @@ import Testing
             #expect(game?.home.score == "1" && game?.away.score == "1", "\(eventID) regulation goals only; tallies never summed")
         }
     }
+
+    // MARK: #12 same-URL in-flight sharing
+
+    /// Bounded spin (suite precedent) so a stuck consumer fails fast instead of hanging.
+    private func spinUntil(_ condition: @Sendable () async -> Bool) async -> Bool {
+        var spins = 0
+        while spins < 20_000 {
+            if await condition() { return true }
+            await Task.yield()
+            spins += 1
+        }
+        return false
+    }
+
+    /// Gives a just-started consumer every chance to reach the transport before asserting
+    /// the shared-request count (a non-sharing consumer would record its own request here).
+    private func settleConsumer() async {
+        for _ in 0..<5_000 { await Task.yield() }
+    }
+
+    /// #12 point 5: two concurrent fetches needing the identical URL (hero poll + discovery
+    /// on the real store) are served by exactly ONE HTTP request; both consumers decode the
+    /// shared body independently.
+    @Test func concurrentSameURLFetchesShareOneHTTPRequest() async throws {
+        let loader = ScriptedScheduleLoader([("league=nba", [.ok(try loadFixture("header-nba"))])])
+        await loader.hold(matching: "league=nba")
+        let client = ESPNScheduleClient(loader: loader)
+        let calendar = calendar
+        let query = LeagueQuery(sport: .basketball, leagueSlug: "nba")
+        let first = Task { await client.fetch([query], now: Date(), calendar: calendar) }
+        #expect(await spinUntil { await loader.totalAttempts == 1 })
+        let second = Task { await client.fetch([query], now: Date(), calendar: calendar) }
+        await settleConsumer()
+        #expect(await loader.totalAttempts == 1)  // The second consumer joined the in-flight request.
+        await loader.releaseHeld()
+        let firstResult = await first.value
+        let secondResult = await second.value
+        #expect(await loader.totalAttempts == 1)
+        #expect(!firstResult.games.isEmpty)
+        #expect(secondResult.games.map { $0.id } == firstResult.games.map { $0.id })
+        #expect(firstResult.failedQueries.isEmpty && secondResult.failedQueries.isEmpty)
+    }
+
+    /// #12 point 5: cancelling one consumer of a shared request discards only that
+    /// consumer's result; the shared HTTP call completes for the survivor, so the count
+    /// stays at exactly one attempt.
+    @Test func cancellingOneSharedConsumerDoesNotCorruptTheOther() async throws {
+        let loader = ScriptedScheduleLoader([("league=nba", [.ok(try loadFixture("header-nba"))])])
+        await loader.hold(matching: "league=nba")
+        let client = ESPNScheduleClient(loader: loader)
+        let calendar = calendar
+        let query = LeagueQuery(sport: .basketball, leagueSlug: "nba")
+        let survivor = Task { await client.fetch([query], now: Date(), calendar: calendar) }
+        #expect(await spinUntil { await loader.totalAttempts == 1 })
+        let victim = Task { await client.fetch([query], now: Date(), calendar: calendar) }
+        await settleConsumer()
+        #expect(await loader.totalAttempts == 1)
+        victim.cancel()
+        await loader.releaseHeld()
+        let survivorResult = await survivor.value
+        let victimResult = await victim.value
+        #expect(await loader.totalAttempts == 1)
+        #expect(!survivorResult.games.isEmpty)
+        #expect(victimResult.games.isEmpty)  // Cancelled load discards the shared body.
+        #expect(victimResult.failedQueries == [query])
+    }
 }
 
 private extension Array {

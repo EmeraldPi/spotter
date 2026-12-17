@@ -340,14 +340,16 @@ enum ScheduleBaseline {
     /// the original header poll path pass a reduced set (see `soccerHeaderEligibility`).
     static func makeStore(
         loader: GatedScheduleLoader, cache: JSONFileStore<ScheduleSnapshot>, clock: ManualPlaybackClock,
-        eligibleLeagues: Set<ScoreboardLeagueKey> = LeagueCatalog.siteScoreboardEligibleLeagues
+        eligibleLeagues: Set<ScoreboardLeagueKey> = LeagueCatalog.siteScoreboardEligibleLeagues,
+        heroPrioritizationEnabled: Bool = true
     ) -> ScheduleStore {
         ScheduleStore(
             client: ESPNScheduleClient(loader: loader, sleep: { _ in }),
             cache: cache,
             sleep: { try await clock.sleep($0) },
             elapsed: { clock.now },
-            siteScoreboardEligibleLeagues: eligibleLeagues)
+            siteScoreboardEligibleLeagues: eligibleLeagues,
+            heroPrioritizationEnabled: heroPrioritizationEnabled)
     }
 
     /// A temp cache file pre-seeded with `games` as the last snapshot; caller removes the file.

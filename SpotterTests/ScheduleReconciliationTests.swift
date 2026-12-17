@@ -18,17 +18,23 @@ private actor TwoGateLoader: HTTPDataLoading {
     private var leagueOpen = true
     private var heldDiscovery: [CheckedContinuation<Void, Never>] = []
     private var heldLeague: [CheckedContinuation<Void, Never>] = []
+    private var tennisData: Data
+    private var tennisOpen = true
+    private var heldTennis: [CheckedContinuation<Void, Never>] = []
     private var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
 
-    init(discovery: Data, league: Data) {
+    init(discovery: Data, league: Data, tennis: Data = Data(#"{"sports":[]}"#.utf8)) {
         self.discoveryData = discovery
         self.leagueData = league
+        self.tennisData = tennis
     }
 
     func setDiscovery(_ data: Data) { discoveryData = data }
     func setLeague(_ data: Data) { leagueData = data }
+    func setTennis(_ data: Data) { tennisData = data }
     func holdDiscovery() { discoveryOpen = false }
     func holdLeague() { leagueOpen = false }
+    func holdTennis() { tennisOpen = false }
 
     func openDiscovery() {
         discoveryOpen = true
@@ -41,6 +47,13 @@ private actor TwoGateLoader: HTTPDataLoading {
         leagueOpen = true
         let waiting = heldLeague
         heldLeague = []
+        for continuation in waiting { continuation.resume() }
+    }
+
+    func openTennis() {
+        tennisOpen = true
+        let waiting = heldTennis
+        heldTennis = []
         for continuation in waiting { continuation.resume() }
     }
 
@@ -77,6 +90,9 @@ private actor TwoGateLoader: HTTPDataLoading {
         } else if address.contains("league=eng.1") {
             if !leagueOpen { await withCheckedContinuation { heldLeague.append($0) } }
             body = leagueData
+        } else if address.contains("sport=tennis") {
+            if !tennisOpen { await withCheckedContinuation { heldTennis.append($0) } }
+            body = tennisData
         } else if address.contains("/sports/football/college-football/scoreboard") {
             body = Data(#"{"events":[],"leagues":[{"slug":"college-football"}]}"#.utf8)
         } else {
@@ -1410,5 +1426,831 @@ struct ScheduleReconciliationTests {
         #expect(urls.filter { $0.contains(Baseline.soccerSiteLeague) }.count == 1)
         #expect(urls.filter { $0.contains(Baseline.nbaSiteLeague) }.count == 1)
         #expect(!urls.contains { $0.contains("league=eng.1") || $0.contains("league=nba") })
+    }
+
+    // MARK: #12 hero prioritization (owner-aware coordinator inside the existing poll loop)
+
+    /// Bounded spin (suite precedent) so a stuck async seam fails fast with a dump instead of hanging.
+    private func spinUntil(_ condition: () async -> Bool) async -> Bool {
+        var spins = 0
+        while spins < 20_000 {
+            if await condition() { return true }
+            await Task.yield()
+            spins += 1
+        }
+        return false
+    }
+
+    private func settle(_ yields: Int = 2_000) async {
+        for _ in 0..<yields { await Task.yield() }
+    }
+
+    private func seededSoccerGames(kickoff: Date) throws -> [Game] {
+        try Baseline.decodedGames(Baseline.soccerPayload(
+            kickoff: kickoff, bradford: Baseline.bradford(), second: Baseline.secondSoccer()))
+    }
+
+    private func heroStore(
+        loader: GatedScheduleLoader, games: [Game], fetchedAt: Date, clock: ManualPlaybackClock,
+        heroEnabled: Bool = true
+    ) async throws -> (ScheduleStore, URL) {
+        let (cache, file) = try await Baseline.seededCache(games: games, fetchedAt: fetchedAt)
+        let store = Baseline.makeStore(loader: loader, cache: cache, clock: clock, heroPrioritizationEnabled: heroEnabled)
+        return (store, file)
+    }
+
+    /// A store whose cached snapshot is the seed payload and whose `start()` discovery route
+    /// answers that same payload (so seeding lands at revision 1 and never moves it).
+    private func startedHeroStore(kickoff: Date, loader: GatedScheduleLoader, clock: ManualPlaybackClock) async throws -> (ScheduleStore, URL) {
+        await loader.setRoute(matching: Baseline.soccerDiscovery, steps: [.ok(Baseline.soccerPayload(
+            kickoff: kickoff, bradford: Baseline.bradford(), second: Baseline.secondSoccer()))])
+        let (store, file) = try await heroStore(loader: loader, games: try seededSoccerGames(kickoff: kickoff), fetchedAt: Date(), clock: clock)
+        await store.start()
+        #expect(store.gamesRevision == 1)
+        #expect(Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "39' 0–2 live")
+        return (store, file)
+    }
+
+    /// Seeds the site route with the unchanged seed game, acquires the lease and hero demand,
+    /// and waits until the ensuing first poll has parked the loop on the manual clock.
+    private func establishLeaseAndHeroes(kickoff: Date, loader: GatedScheduleLoader, clock: ManualPlaybackClock, store: ScheduleStore, owner: UUID) async throws {
+        await loader.setRoute(matching: Baseline.soccerSiteLeague, steps: [.ok(Baseline.soccerSitePayload(
+            kickoff: kickoff, events: [Baseline.bradford(), Baseline.secondSoccer()]))])
+        store.setLiveContentVisible(true, owner: owner)
+        store.setHeroTargets([Baseline.bradfordID], owner: owner)
+        #expect(await spinUntil { clock.pendingSleeps == 1 }, "poll loop parked; log: \(store.diagnosticLogEntries)")
+    }
+
+    /// Cached launch: the snapshot renders at revision 1, the hero poll starts alongside the
+    /// held discovery, publishes 68' before release (31 s of monotonic time pass meanwhile),
+    /// persists exactly once per completion stage under the OLD fetchedAt, and the accepted
+    /// play then survives the late stale discovery while the unrelated update applies.
+    @Test func cachedLaunchPublishesHeroBeforeHeldDiscoveryAndPersistsOncePerStage() async throws {
+        let kickoff = Baseline.soccerKickoff()
+        let fetchedAt = Date().addingTimeInterval(-600)
+        let loader = GatedScheduleLoader(payload: Baseline.emptyHeader)
+        await Baseline.installCollegeFootballRoute(on: loader)
+        await loader.setRoute(matching: Baseline.soccerDiscovery, steps: [.ok(Baseline.soccerPayload(
+            kickoff: kickoff, bradford: Baseline.bradford(minute: "66'"),
+            second: Baseline.secondSoccer(minute: "41'", awayScore: "2")))])
+        await loader.setRoute(matching: Baseline.soccerSiteLeague, steps: [.ok(Baseline.soccerSitePayload(
+            kickoff: kickoff, events: [Baseline.bradford(minute: "68'", awayScore: "3")]))])
+        let clock = ManualPlaybackClock()
+        let (store, file) = try await heroStore(loader: loader, games: try seededSoccerGames(kickoff: kickoff), fetchedAt: fetchedAt, clock: clock)
+        defer { removeCache(file) }
+        defer { Task { await loader.stopHolding(); await loader.releaseHeld() } }
+        let owner = UUID()
+        await loader.hold(matching: Baseline.soccerDiscovery)
+
+        let launch = Task { await store.start() }
+        #expect(await spinUntil { store.hasLoaded && store.gamesRevision == 1 })
+        #expect(Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "39' 0–2 live")
+        #expect(await spinUntil { await loader.startedCount(matching: Baseline.soccerDiscovery) == 1 })
+        let identityAtSnapshot = Baseline.snapshotIdentity(at: file)
+        #expect(identityAtSnapshot != .missing)
+
+        store.setLiveContentVisible(true, owner: owner)
+        store.setHeroTargets([Baseline.bradfordID], owner: owner)
+        #expect(await spinUntil { await loader.startedCount(matching: Baseline.soccerSiteLeague) == 1 })
+        await clock.advance(by: 31)  // Discovery still held: no burst, deadline yields no new starts.
+        #expect(await spinUntil { Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "68' 0–3 live" })
+        #expect(Baseline.scoreLine(store.game(id: Baseline.secondID)) == "39' 1–1 live")
+        #expect(store.gamesRevision == 2)
+        #expect(store.isRefreshing)  // Discovery drives isRefreshing, not the hero fetch.
+        #expect(abs(store.lastFullFetch!.timeIntervalSince(fetchedAt)) < 1.0)  // Hero acceptance never moves the full-fetch stamp.
+        #expect(store.consecutiveLiveMisses(for: Baseline.bradfordID) == 0)
+        #expect(await loader.startedCount(matching: Baseline.soccerDiscovery) == 1)
+        #expect(await loader.startedCount(matching: Baseline.soccerSiteLeague) == 1)
+        let urls = await loader.startedURLs
+        let discoveryIndex = try #require(urls.firstIndex { $0.contains(Baseline.soccerDiscovery) })
+        let siteIndex = try #require(urls.firstIndex { $0.contains(Baseline.soccerSiteLeague) })
+        #expect(discoveryIndex < siteIndex)
+        // Diagnostics before release: exactly one soccer site-scoreboard summary row, matched 1.
+        let siteRows = store.diagnosticLogEntries.compactMap { entry -> ScheduleQueryDiagnostic? in
+            if case .queryFinished(let diagnostic) = entry.event,
+               diagnostic.query.endpoint == .siteScoreboard, diagnostic.query.sport == .soccer { return diagnostic }
+            return nil
+        }
+        #expect(siteRows.count == 1)
+        #expect(siteRows.first?.matchedTargetCount == 1)
+        #expect(siteRows.first?.query.leagueSlug == "eng.1")
+        // One persistence at hero-poll completion, still under the old fetchedAt.
+        #expect(Baseline.snapshotIdentity(at: file) != identityAtSnapshot)
+        let persisted = try #require(try await JSONFileStore<ScheduleSnapshot>(fileURL: file).load())
+        #expect(abs(persisted.fetchedAt.timeIntervalSince(fetchedAt)) < 1.0)
+        #expect(Baseline.scoreLine(persisted.games.first { $0.id == Baseline.bradfordID }) == "68' 0–3 live")
+
+        await loader.stopHolding()
+        await loader.releaseHeld()
+        await launch.value
+        #expect(Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "68' 0–3 live")
+        #expect(Baseline.scoreLine(store.game(id: Baseline.secondID)) == "41' 1–2 live")
+        #expect(store.gamesRevision == 3)
+        #expect(store.lastFullFetch != nil && store.lastFullFetch! > fetchedAt)
+        #expect(try await savedGames(file) == store.games)
+        store.setLiveContentVisible(false, owner: owner)
+    }
+
+    /// Empty cache, no heroes: discovery only -- zero targeted fan-out of any route shape.
+    @Test func emptyCacheLaunchStartsNoTargetedFanOut() async throws {
+        let loader = GatedScheduleLoader(payload: Baseline.emptyHeader)
+        let (cache, file) = Baseline.emptyCache()
+        let clock = ManualPlaybackClock()
+        let store = Baseline.makeStore(loader: loader, cache: cache, clock: clock)
+        let owner = UUID()
+        store.setLiveContentVisible(true, owner: owner)
+        defer { store.setLiveContentVisible(false, owner: owner); removeCache(file) }
+        await store.start()
+        #expect(store.games.isEmpty)
+        #expect(store.heroTargetIDs.isEmpty)
+        let urls = await loader.startedURLs
+        #expect(urls.contains { $0.contains(Baseline.soccerDiscovery) })
+        #expect(await loader.startedCount(matching: Baseline.soccerSiteLeague) == 0)
+        #expect(await loader.startedCount(matching: "league=eng.1") == 0)
+        #expect(!urls.contains { $0.contains("/sports/soccer") })
+    }
+
+    /// Manual refresh: hero requests start alongside the held discovery, and a second pull
+    /// during the in-flight refresh coalesces (no duplicate discovery or targeted starts).
+    @Test func manualRefreshStartsHeroBesideDiscoveryAndCoalescesSecondPull() async throws {
+        let kickoff = Baseline.soccerKickoff()
+        let loader = GatedScheduleLoader(payload: Baseline.emptyHeader)
+        let clock = ManualPlaybackClock()
+        let (store, file) = try await startedHeroStore(kickoff: kickoff, loader: loader, clock: clock)
+        defer { removeCache(file) }
+        defer { Task { await loader.stopHolding(); await loader.releaseHeld() } }
+        let owner = UUID()
+        try await establishLeaseAndHeroes(kickoff: kickoff, loader: loader, clock: clock, store: store, owner: owner)
+        let discoveryBaseline = await loader.startedCount(matching: Baseline.soccerDiscovery)
+        let siteBaseline = await loader.startedCount(matching: Baseline.soccerSiteLeague)
+        await loader.setRoute(matching: Baseline.soccerSiteLeague, steps: [.ok(Baseline.soccerSitePayload(
+            kickoff: kickoff, events: [Baseline.bradford(minute: "69'", awayScore: "3")]))])
+        await loader.setRoute(matching: Baseline.soccerDiscovery, steps: [.ok(Baseline.soccerPayload(
+            kickoff: kickoff, bradford: Baseline.bradford(minute: "66'"), second: Baseline.secondSoccer()))])
+        await loader.hold(matching: Baseline.soccerDiscovery)
+
+        let pull = Task { await store.refresh() }
+        #expect(await spinUntil { await loader.startedCount(matching: Baseline.soccerDiscovery) == discoveryBaseline + 1 })
+        #expect(await spinUntil { Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "69' 0–3 live" })
+        #expect(store.isRefreshing)
+
+        let secondPull = Task { await store.refresh() }
+        await settle()
+        #expect(await loader.startedCount(matching: Baseline.soccerDiscovery) == discoveryBaseline + 1)
+        #expect(await loader.startedCount(matching: Baseline.soccerSiteLeague) == siteBaseline + 1)
+
+        await loader.stopHolding()
+        await loader.releaseHeld()
+        await pull.value
+        await secondPull.value
+        #expect(Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "69' 0–3 live")
+        #expect(store.gamesRevision == 2)
+        #expect(try await savedGames(file) == store.games)
+        store.setLiveContentVisible(false, owner: owner)
+    }
+
+    /// Foreground 299 s after the last full fetch: poll-only path, but hero demand is due at
+    /// this trigger -- serviced promptly with no discovery and no clock advance.
+    @Test func foreground299ServicesHeroDemandWithoutDiscovery() async throws {
+        let kickoff = Baseline.soccerKickoff()
+        let loader = GatedScheduleLoader(payload: Baseline.emptyHeader)
+        let clock = ManualPlaybackClock()
+        let (store, file) = try await startedHeroStore(kickoff: kickoff, loader: loader, clock: clock)
+        defer { removeCache(file) }
+        let owner = UUID()
+        try await establishLeaseAndHeroes(kickoff: kickoff, loader: loader, clock: clock, store: store, owner: owner)
+        let discoveryBaseline = await loader.startedCount(matching: Baseline.soccerDiscovery)
+        let siteBaseline = await loader.startedCount(matching: Baseline.soccerSiteLeague)
+        await loader.setRoute(matching: Baseline.soccerSiteLeague, steps: [.ok(Baseline.soccerSitePayload(
+            kickoff: kickoff, events: [Baseline.bradford(minute: "70'", awayScore: "4")]))])
+        let seam = Date().addingTimeInterval(-299)
+        store.setLastFullFetchForTesting(seam)
+
+        await store.handleScenePhase(.active)
+
+        #expect(await spinUntil { Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "70' 0–4 live" })
+        #expect(await loader.startedCount(matching: Baseline.soccerDiscovery) == discoveryBaseline)
+        #expect(await loader.startedCount(matching: Baseline.soccerSiteLeague) == siteBaseline + 1)
+        #expect(store.lastFullFetch == seam)  // A poll never moves the full-fetch stamp.
+        #expect(store.gamesRevision == 2)
+        store.setLiveContentVisible(false, owner: owner)
+    }
+
+    /// Foreground at the 300 s boundary: full discovery starts AND the hero poll starts
+    /// alongside it; the hero update is feed-visible while discovery is still held.
+    @Test func foreground300StartsHeroAlongsideDiscovery() async throws {
+        let kickoff = Baseline.soccerKickoff()
+        let loader = GatedScheduleLoader(payload: Baseline.emptyHeader)
+        let clock = ManualPlaybackClock()
+        let (store, file) = try await startedHeroStore(kickoff: kickoff, loader: loader, clock: clock)
+        defer { removeCache(file) }
+        defer { Task { await loader.stopHolding(); await loader.releaseHeld() } }
+        let owner = UUID()
+        try await establishLeaseAndHeroes(kickoff: kickoff, loader: loader, clock: clock, store: store, owner: owner)
+        let discoveryBaseline = await loader.startedCount(matching: Baseline.soccerDiscovery)
+        let siteBaseline = await loader.startedCount(matching: Baseline.soccerSiteLeague)
+        await loader.setRoute(matching: Baseline.soccerSiteLeague, steps: [.ok(Baseline.soccerSitePayload(
+            kickoff: kickoff, events: [Baseline.bradford(minute: "68'", awayScore: "3")]))])
+        await loader.setRoute(matching: Baseline.soccerDiscovery, steps: [.ok(Baseline.soccerPayload(
+            kickoff: kickoff, bradford: Baseline.bradford(minute: "66'"), second: Baseline.secondSoccer()))])
+        let seam = Date().addingTimeInterval(-300)
+        store.setLastFullFetchForTesting(seam)
+        await loader.hold(matching: Baseline.soccerDiscovery)
+
+        let foreground = Task { await store.handleScenePhase(.active) }
+        #expect(await spinUntil { await loader.startedCount(matching: Baseline.soccerDiscovery) == discoveryBaseline + 1 })
+        #expect(await spinUntil { Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "68' 0–3 live" })
+        #expect(await loader.startedCount(matching: Baseline.soccerSiteLeague) == siteBaseline + 1)
+        #expect(store.isRefreshing)
+        #expect(store.lastFullFetch == seam)  // Not yet: discovery has not completed.
+
+        await loader.stopHolding()
+        await loader.releaseHeld()
+        await foreground.value
+        #expect(Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "68' 0–3 live")
+        #expect(store.lastFullFetch != nil && store.lastFullFetch! > seam)
+        #expect(store.gamesRevision == 2)
+        store.setLiveContentVisible(false, owner: owner)
+    }
+
+    /// No hero demand (none published, then published-and-removed): zero targeted starts
+    /// beside discovery; the ordinary 30 s deadline poll still services the game afterwards.
+    @Test func noHeroDemandStartsZeroTargetedRequestsBesideDiscovery() async throws {
+        let kickoff = Baseline.soccerKickoff()
+        let loader = GatedScheduleLoader(payload: Baseline.emptyHeader)
+        let clock = ManualPlaybackClock()
+        let (store, file) = try await startedHeroStore(kickoff: kickoff, loader: loader, clock: clock)
+        defer { removeCache(file) }
+        defer { Task { await loader.stopHolding(); await loader.releaseHeld() } }
+        let owner = UUID()
+        // Establish the lease with NO heroes: the immediate first poll is the baseline one.
+        await loader.setRoute(matching: Baseline.soccerSiteLeague, steps: [.ok(Baseline.soccerSitePayload(
+            kickoff: kickoff, events: [Baseline.bradford(), Baseline.secondSoccer()]))])
+        store.setLiveContentVisible(true, owner: owner)
+        #expect(await spinUntil { clock.pendingSleeps == 1 })
+        let siteBaseline = await loader.startedCount(matching: Baseline.soccerSiteLeague)
+        let discoveryBaseline = await loader.startedCount(matching: Baseline.soccerDiscovery)
+        await loader.setRoute(matching: Baseline.soccerDiscovery, steps: [.ok(Baseline.soccerPayload(
+            kickoff: kickoff, bradford: Baseline.bradford(minute: "66'"), second: Baseline.secondSoccer()))])
+        await loader.hold(matching: Baseline.soccerDiscovery)
+
+        let pull = Task { await store.refresh() }
+        #expect(await spinUntil { await loader.startedCount(matching: Baseline.soccerDiscovery) == discoveryBaseline + 1 })
+        await settle()
+        #expect(await loader.startedCount(matching: Baseline.soccerSiteLeague) == siteBaseline)
+        #expect(await loader.startedCount(matching: "league=eng.1") == 0)
+        await loader.stopHolding()
+        await loader.releaseHeld()
+        await pull.value
+        #expect(Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "66' 0–2 live")
+
+        // Heroes published-then-removed while unleased: cache presence alone starts nothing;
+        // re-leasing parks on the deadline instead of polling immediately.
+        let siteNow = await loader.startedCount(matching: Baseline.soccerSiteLeague)
+        store.setLiveContentVisible(false, owner: owner)
+        store.setHeroTargets([Baseline.bradfordID], owner: owner)
+        store.removeHeroTargets(owner: owner)
+        #expect(store.heroTargetIDs.isEmpty)
+        store.setLiveContentVisible(true, owner: owner)
+        await settle()
+        #expect(await loader.startedCount(matching: Baseline.soccerSiteLeague) == siteNow)
+        await clock.advance(by: 30)
+        #expect(await spinUntil { await loader.startedCount(matching: Baseline.soccerSiteLeague) == siteNow + 1 })
+        store.setLiveContentVisible(false, owner: owner)
+    }
+
+    /// Cancellation: last-owner loss fences the in-flight hero poll out entirely -- its late
+    /// callback publishes nothing, counts no miss, churns no revision and writes no snapshot.
+    @Test func heroPollDiscardedAfterLastOwnerLeaves() async throws {
+        let kickoff = Baseline.soccerKickoff()
+        let loader = GatedScheduleLoader(payload: Baseline.emptyHeader)
+        let clock = ManualPlaybackClock()
+        let (store, file) = try await startedHeroStore(kickoff: kickoff, loader: loader, clock: clock)
+        defer { removeCache(file) }
+        defer { Task { await loader.stopHolding(); await loader.releaseHeld() } }
+        let owner = UUID()
+        try await establishLeaseAndHeroes(kickoff: kickoff, loader: loader, clock: clock, store: store, owner: owner)
+        await loader.setRoute(matching: Baseline.soccerSiteLeague, steps: [.ok(Baseline.soccerSitePayload(
+            kickoff: kickoff, events: [Baseline.bradford(minute: "68'", awayScore: "3")]))])
+        await loader.hold(matching: Baseline.soccerSiteLeague)
+        let siteBaseline = await loader.startedCount(matching: Baseline.soccerSiteLeague)
+        store.setLastFullFetchForTesting(Date().addingTimeInterval(-299))
+        await store.handleScenePhase(.active)  // Foreground trigger: hero demand due now, poll in flight (held).
+        #expect(await spinUntil { await loader.startedCount(matching: Baseline.soccerSiteLeague) == siteBaseline + 1 })
+        let revisionBefore = store.gamesRevision
+        let identityBefore = Baseline.snapshotIdentity(at: file)
+
+        store.setLiveContentVisible(false, owner: owner)  // Last owner leaves mid-fetch.
+        await loader.stopHolding()
+        await loader.releaseHeld()
+        #expect(await spinUntil { store.lastDiscardedPollReason == .cancelled })
+        await settle()
+        #expect(Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "39' 0–2 live")
+        #expect(store.gamesRevision == revisionBefore)
+        #expect(store.consecutiveLiveMisses(for: Baseline.bradfordID) == 0)
+        #expect(Baseline.snapshotIdentity(at: file) == identityBefore)
+        await clock.advance(by: 60)
+        await settle()
+        #expect(await loader.startedCount(matching: Baseline.soccerSiteLeague) == siteBaseline + 1)
+    }
+
+    /// Stale-after-final, hero-first order: the hero poll accepts the final beside a held
+    /// discovery; the late stale live discovery copy cannot revive it.
+    @Test func heroFinalSurvivesLateStaleDiscovery() async throws {
+        let kickoff = Baseline.soccerKickoff()
+        let loader = GatedScheduleLoader(payload: Baseline.emptyHeader)
+        let clock = ManualPlaybackClock()
+        let (store, file) = try await startedHeroStore(kickoff: kickoff, loader: loader, clock: clock)
+        defer { removeCache(file) }
+        defer { Task { await loader.stopHolding(); await loader.releaseHeld() } }
+        let owner = UUID()
+        try await establishLeaseAndHeroes(kickoff: kickoff, loader: loader, clock: clock, store: store, owner: owner)
+        await loader.setRoute(matching: Baseline.soccerSiteLeague, steps: [.ok(Baseline.soccerSitePayload(
+            kickoff: kickoff, events: [Baseline.bradford(state: "post", minute: "FT", awayScore: "5")]))])
+        await loader.setRoute(matching: Baseline.soccerDiscovery, steps: [.ok(Baseline.soccerPayload(
+            kickoff: kickoff, bradford: Baseline.bradford(minute: "66'"), second: Baseline.secondSoccer()))])
+        await loader.hold(matching: Baseline.soccerDiscovery)
+
+        let pull = Task { await store.refresh() }
+        #expect(await spinUntil { Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "FT 0–5 final" })
+        #expect(store.gamesRevision == 2)
+        await loader.stopHolding()
+        await loader.releaseHeld()
+        await pull.value
+        #expect(Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "FT 0–5 final")
+        #expect(store.gamesRevision == 2)
+        #expect(try await savedGames(file) == store.games)
+        store.setLiveContentVisible(false, owner: owner)
+    }
+
+    /// Stale-after-final, discovery-first order: discovery publishes the final while the hero
+    /// poll is held; the held hero response (live) is then uncovered -- final retained, one
+    /// miss counted for the hero poll, no revision churn from the rejected copy.
+    @Test func discoveryFinalFirstThenHeldHeroLiveCopyIsRejected() async throws {
+        let kickoff = Baseline.soccerKickoff()
+        let loader = GatedScheduleLoader(payload: Baseline.emptyHeader)
+        let clock = ManualPlaybackClock()
+        let (store, file) = try await startedHeroStore(kickoff: kickoff, loader: loader, clock: clock)
+        defer { removeCache(file) }
+        defer { Task { await loader.stopHolding(); await loader.releaseHeld() } }
+        let owner = UUID()
+        try await establishLeaseAndHeroes(kickoff: kickoff, loader: loader, clock: clock, store: store, owner: owner)
+        await loader.setRoute(matching: Baseline.soccerSiteLeague, steps: [.ok(Baseline.soccerSitePayload(
+            kickoff: kickoff, events: [Baseline.bradford(minute: "68'", awayScore: "3")]))])
+        await loader.setRoute(matching: Baseline.soccerDiscovery, steps: [.ok(Baseline.soccerPayload(
+            kickoff: kickoff, bradford: Baseline.bradford(state: "post", minute: "FT", awayScore: "5"), second: Baseline.secondSoccer()))])
+        await loader.hold(matching: Baseline.soccerSiteLeague)
+
+        await store.refresh()  // Discovery completes; hero poll still held at the site gate.
+        #expect(Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "FT 0–5 final")
+        #expect(store.gamesRevision == 2)
+        #expect(!store.isRefreshing)
+
+        await loader.stopHolding()
+        await loader.releaseHeld()
+        #expect(await spinUntil { store.consecutiveLiveMisses(for: Baseline.bradfordID) == 1 })
+        await settle()
+        #expect(Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "FT 0–5 final")
+        #expect(store.gamesRevision == 2)
+        store.setLiveContentVisible(false, owner: owner)
+    }
+
+    /// Late arrival: heroes published mid-refresh (after the refresh started with none) are
+    /// serviced promptly, before the held discovery is released.
+    @Test func lateHeroArrivalDuringHeldRefreshIsServedBeforeRelease() async throws {
+        let kickoff = Baseline.soccerKickoff()
+        let loader = GatedScheduleLoader(payload: Baseline.emptyHeader)
+        let clock = ManualPlaybackClock()
+        let (store, file) = try await startedHeroStore(kickoff: kickoff, loader: loader, clock: clock)
+        defer { removeCache(file) }
+        defer { Task { await loader.stopHolding(); await loader.releaseHeld() } }
+        let owner = UUID()
+        await loader.setRoute(matching: Baseline.soccerSiteLeague, steps: [.ok(Baseline.soccerSitePayload(
+            kickoff: kickoff, events: [Baseline.bradford(), Baseline.secondSoccer()]))])
+        store.setLiveContentVisible(true, owner: owner)  // Lease only; no heroes yet.
+        #expect(await spinUntil { clock.pendingSleeps == 1 })
+        let siteBaseline = await loader.startedCount(matching: Baseline.soccerSiteLeague)
+        let discoveryBaseline = await loader.startedCount(matching: Baseline.soccerDiscovery)
+        await loader.setRoute(matching: Baseline.soccerSiteLeague, steps: [.ok(Baseline.soccerSitePayload(
+            kickoff: kickoff, events: [Baseline.bradford(minute: "68'", awayScore: "3")]))])
+        await loader.setRoute(matching: Baseline.soccerDiscovery, steps: [.ok(Baseline.soccerPayload(
+            kickoff: kickoff, bradford: Baseline.bradford(minute: "66'"), second: Baseline.secondSoccer()))])
+        await loader.hold(matching: Baseline.soccerDiscovery)
+
+        let pull = Task { await store.refresh() }
+        #expect(await spinUntil { await loader.startedCount(matching: Baseline.soccerDiscovery) == discoveryBaseline + 1 })
+        await settle()
+        #expect(await loader.startedCount(matching: Baseline.soccerSiteLeague) == siteBaseline)
+
+        store.setHeroTargets([Baseline.bradfordID], owner: owner)  // Arrives mid-refresh.
+        #expect(await spinUntil { Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "68' 0–3 live" })
+        #expect(store.isRefreshing)
+        await loader.stopHolding()
+        await loader.releaseHeld()
+        await pull.value
+        #expect(Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "68' 0–3 live")
+        #expect(await loader.startedCount(matching: Baseline.soccerSiteLeague) == siteBaseline + 1)
+        store.setLiveContentVisible(false, owner: owner)
+    }
+
+    /// Late arrival during an in-flight hero poll: the newly arrived hero is chained at that
+    /// poll's end -- one extra targeted request, no burst, still ahead of nothing held.
+    @Test func heroArrivingDuringInFlightHeroPollIsChainedAtPollEnd() async throws {
+        let kickoff = Baseline.soccerKickoff()
+        let loader = GatedScheduleLoader(payload: Baseline.emptyHeader)
+        let clock = ManualPlaybackClock()
+        let (store, file) = try await startedHeroStore(kickoff: kickoff, loader: loader, clock: clock)
+        defer { removeCache(file) }
+        defer { Task { await loader.stopHolding(); await loader.releaseHeld() } }
+        let owner = UUID()
+        try await establishLeaseAndHeroes(kickoff: kickoff, loader: loader, clock: clock, store: store, owner: owner)
+        let siteBaseline = await loader.startedCount(matching: Baseline.soccerSiteLeague)
+        await loader.setRoute(matching: Baseline.soccerSiteLeague, steps: [
+            .ok(Baseline.soccerSitePayload(kickoff: kickoff, events: [Baseline.bradford(minute: "68'", awayScore: "3")])),
+            .ok(Baseline.soccerSitePayload(kickoff: kickoff, events: [Baseline.secondSoccer(minute: "55'", awayScore: "2")])),
+        ])
+        await loader.setRoute(matching: Baseline.soccerDiscovery, steps: [.ok(Baseline.soccerPayload(
+            kickoff: kickoff, bradford: Baseline.bradford(minute: "66'"), second: Baseline.secondSoccer()))])
+        await loader.hold(matching: Baseline.soccerSiteLeague)
+
+        let pull = Task { await store.refresh() }  // Discovery instant; hero poll A held at site.
+        #expect(await spinUntil { await loader.startedCount(matching: Baseline.soccerSiteLeague) == siteBaseline + 1 })
+        #expect(await spinUntil { Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "66' 0–2 live" })
+        store.setHeroTargets([Baseline.bradfordID, Baseline.secondID], owner: owner)  // Second hero arrives mid-poll.
+        await loader.stopHolding()
+        await loader.releaseHeld()
+        #expect(await spinUntil { Baseline.scoreLine(store.game(id: Baseline.secondID)) == "55' 1–2 live" })
+        await pull.value
+        await settle()
+        #expect(Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "68' 0–3 live")
+        #expect(await loader.startedCount(matching: Baseline.soccerSiteLeague) == siteBaseline + 2)
+        #expect(store.gamesRevision == 4)  // Seed, discovery 66', hero A 68', chained hero B 55'.
+        store.setLiveContentVisible(false, owner: owner)
+    }
+
+    /// The target itself is stale from the server: faster scheduling validates coverage
+    /// (misses reset) but the data is unchanged -- no revision churn, no snapshot write,
+    /// no freshness claim beyond what the payload carries.
+    @Test func unchangedHeroResponseCoversWithoutChurnOrSnapshotWrite() async throws {
+        let kickoff = Baseline.soccerKickoff()
+        let loader = GatedScheduleLoader(payload: Baseline.emptyHeader)
+        let clock = ManualPlaybackClock()
+        let (store, file) = try await startedHeroStore(kickoff: kickoff, loader: loader, clock: clock)
+        defer { removeCache(file) }
+        let owner = UUID()
+        await loader.setRoute(matching: Baseline.soccerSiteLeague, steps: [.ok(Baseline.soccerSitePayload(
+            kickoff: kickoff, events: [Baseline.bradford(), Baseline.secondSoccer()]))])
+        store.setLiveContentVisible(true, owner: owner)
+        #expect(await spinUntil { clock.pendingSleeps == 1 })  // Baseline first poll done, parked.
+        let identityBefore = Baseline.snapshotIdentity(at: file)
+        let revisionBefore = store.gamesRevision
+
+        store.setHeroTargets([Baseline.bradfordID], owner: owner)  // Hero poll, unchanged payload.
+        #expect(await spinUntil { store.liveCoverageByGameID[Baseline.bradfordID]?.verified == true })
+        await settle()
+        #expect(store.gamesRevision == revisionBefore)
+        #expect(Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "39' 0–2 live")
+        #expect(store.consecutiveLiveMisses(for: Baseline.bradfordID) == 0)
+        #expect(Baseline.snapshotIdentity(at: file) == identityBefore)
+        store.setLiveContentVisible(false, owner: owner)
+    }
+
+    /// Unsupported-sport heroes (unverified soccer slug + MMA): the hero poll runs through
+    /// the existing pollQuery plumbing -- header league requests, never a generic site URL --
+    /// and publishes beside the held discovery.
+    @Test func unsupportedSlugAndMMAHeroesUsePollQueriesNeverSite() async throws {
+        let kickoff = Baseline.soccerKickoff()
+        let uclLeague = League(id: "soccer/uefa.champions_league", sport: .soccer, slug: "uefa.champions_league", name: "Champions League", abbreviation: "UCL")
+        let mmaLeague = League(id: "mma/ufc", sport: .mma, slug: "ufc", name: "UFC", abbreviation: "UFC")
+        func cached(_ id: String, league: League, awayID: String, awayName: String, homeID: String, homeName: String) -> Game {
+            Game(
+                id: id, league: league, startDate: kickoff, name: "\(awayName) at \(homeName)", shortName: "G",
+                status: GameStatus(state: .live, shortDetail: "39'", detail: "39'"),
+                away: cachedCompetitor(leagueID: league.id, teamID: awayID, name: awayName, score: "0", isHome: false),
+                home: cachedCompetitor(leagueID: league.id, teamID: homeID, name: homeName, score: "1", isHome: true),
+                broadcasts: [])
+        }
+        let ucl = cached("7042", league: uclLeague, awayID: "11", awayName: "Away Club", homeID: "22", homeName: "Home Club")
+        let mma = cached("mma1", league: mmaLeague, awayID: "501", awayName: "Fighter A", homeID: "502", homeName: "Fighter B")
+        let uclSpec = Baseline.EventSpec(id: "7042", awayName: "Away Club", awayTeamID: "11", awayAbbreviation: "AWY", homeName: "Home Club", homeTeamID: "22", homeAbbreviation: "HOM", state: "in", shortDetail: "40'", awayScore: "0", homeScore: "1")
+        let mmaSpec = Baseline.EventSpec(id: "mma1", awayName: "Fighter A", awayTeamID: "501", awayAbbreviation: "FA", homeName: "Fighter B", homeTeamID: "502", homeAbbreviation: "FB", state: "in", shortDetail: "41'", awayScore: "0", homeScore: "1")
+        let loader = GatedScheduleLoader(payload: Baseline.emptyHeader)
+        await loader.setRoute(matching: "league=uefa.champions_league", steps: [.ok(Baseline.header(
+            sport: "soccer", slug: "uefa.champions_league", leagueName: "Champions League", abbreviation: "UCL", kickoff: kickoff, events: [uclSpec]))])
+        await loader.setRoute(matching: "league=ufc", steps: [.ok(Baseline.header(
+            sport: "mma", slug: "ufc", leagueName: "UFC", abbreviation: "UFC", kickoff: kickoff, events: [mmaSpec]))])
+        let clock = ManualPlaybackClock()
+        let store = ScheduleStore(
+            previewGames: [ucl, mma],
+            client: ESPNScheduleClient(loader: loader, sleep: { _ in }),
+            sleep: { try await clock.sleep($0) }, elapsed: { clock.now })
+        let owner = UUID()
+        store.setHeroTargets(["7042", "mma1"], owner: owner)  // No lease yet: no start from cache alone.
+        await loader.hold(matching: Baseline.soccerDiscovery)
+        defer { Task { await loader.stopHolding(); await loader.releaseHeld() } }
+
+        let pull = Task { await store.refresh() }
+        #expect(await spinUntil { await loader.startedCount(matching: Baseline.soccerDiscovery) == 1 })
+        store.setLiveContentVisible(true, owner: owner)  // Lease seam launches the hero poll beside discovery.
+        #expect(await spinUntil { store.game(id: "7042")?.status.detail == "40'" })
+        #expect(await spinUntil { store.game(id: "mma1")?.status.detail == "41'" })
+        #expect(store.isRefreshing)
+        let urls = await loader.startedURLs
+        #expect(urls.filter { $0.contains("league=uefa.champions_league") }.count == 1)
+        #expect(urls.filter { $0.contains("league=ufc") }.count == 1)
+        #expect(!urls.contains { $0.contains("/sports/soccer") || $0.contains("/sports/mma") })
+        #expect(urls.allSatisfy { !$0.contains("/scoreboard?dates=") || $0.contains("college-football") })
+        await loader.stopHolding()
+        await loader.releaseHeld()
+        await pull.value
+        store.setLiveContentVisible(false, owner: owner)
+    }
+
+    /// Same-feed unheld launch: with nothing held, hero poll and discovery race freely but
+    /// converge on the hero play either way (held runs pin the order; this pins convergence).
+    @Test func unheldCachedLaunchConvergesToHeroPlay() async throws {
+        let kickoff = Baseline.soccerKickoff()
+        let fetchedAt = Date().addingTimeInterval(-600)
+        let loader = GatedScheduleLoader(payload: Baseline.emptyHeader)
+        await loader.setRoute(matching: Baseline.soccerDiscovery, steps: [.ok(Baseline.soccerPayload(
+            kickoff: kickoff, bradford: Baseline.bradford(minute: "66'"),
+            second: Baseline.secondSoccer(minute: "41'", awayScore: "2")))])
+        await loader.setRoute(matching: Baseline.soccerSiteLeague, steps: [.ok(Baseline.soccerSitePayload(
+            kickoff: kickoff, events: [Baseline.bradford(minute: "68'", awayScore: "3")]))])
+        let clock = ManualPlaybackClock()
+        let (store, file) = try await heroStore(loader: loader, games: try seededSoccerGames(kickoff: kickoff), fetchedAt: fetchedAt, clock: clock)
+        defer { removeCache(file) }
+        let owner = UUID()
+        store.setLiveContentVisible(true, owner: owner)
+        store.setHeroTargets([Baseline.bradfordID], owner: owner)
+        await store.start()
+        #expect(Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "68' 0–3 live")
+        #expect(Baseline.scoreLine(store.game(id: Baseline.secondID)) == "41' 1–2 live")
+        #expect(store.gamesRevision == 2 || store.gamesRevision == 3)  // Either completion order.
+        #expect(await loader.startedCount(matching: Baseline.soccerSiteLeague) == 1)
+        #expect(try await savedGames(file) == store.games)
+        store.setLiveContentVisible(false, owner: owner)
+    }
+
+    /// Rollback: with hero prioritization disabled, a cached launch is exactly the pre-#12
+    /// baseline -- discovery publishes atomically (hero invisible until release) and only
+    /// the ordinary poll deadline services the hero afterwards.
+    @Test func disabledHeroPrioritizationLaunchIsBaselineAtomic() async throws {
+        let kickoff = Baseline.soccerKickoff()
+        let fetchedAt = Date().addingTimeInterval(-600)
+        let loader = GatedScheduleLoader(payload: Baseline.emptyHeader)
+        await loader.setRoute(matching: Baseline.soccerDiscovery, steps: [.ok(Baseline.soccerPayload(
+            kickoff: kickoff, bradford: Baseline.bradford(minute: "66'"), second: Baseline.secondSoccer()))])
+        await loader.setRoute(matching: Baseline.soccerSiteLeague, steps: [.ok(Baseline.soccerSitePayload(
+            kickoff: kickoff, events: [Baseline.bradford(minute: "68'", awayScore: "3")]))])
+        let clock = ManualPlaybackClock()
+        let (cache, file) = try await Baseline.seededCache(games: try seededSoccerGames(kickoff: kickoff), fetchedAt: fetchedAt)
+        let store = Baseline.makeStore(loader: loader, cache: cache, clock: clock, heroPrioritizationEnabled: false)
+        defer { removeCache(file) }
+        defer { Task { await loader.stopHolding(); await loader.releaseHeld() } }
+        let owner = UUID()
+        await loader.hold(matching: Baseline.soccerDiscovery)
+
+        let launch = Task { await store.start() }
+        #expect(await spinUntil { store.hasLoaded && store.gamesRevision == 1 })
+        store.setLiveContentVisible(true, owner: owner)
+        store.setHeroTargets([Baseline.bradfordID], owner: owner)
+        await settle()
+        #expect(await loader.startedCount(matching: Baseline.soccerSiteLeague) == 0)  // No hero priority.
+        #expect(Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "39' 0–2 live")
+        await loader.stopHolding()
+        await loader.releaseHeld()
+        await launch.value
+        #expect(Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "66' 0–2 live")  // Atomic discovery only.
+        await clock.advance(by: 30)  // Baseline poll deadline services it.
+        #expect(await spinUntil { Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "68' 0–3 live" })
+        store.setLiveContentVisible(false, owner: owner)
+    }
+
+    /// Rollback foreground: disabled, a <300 s foreground return does not poll hero demand
+    /// early; the 30 s deadline still governs.
+    @Test func disabledForeground299DoesNotPollEarly() async throws {
+        let kickoff = Baseline.soccerKickoff()
+        let loader = GatedScheduleLoader(payload: Baseline.emptyHeader)
+        await loader.setRoute(matching: Baseline.soccerDiscovery, steps: [.ok(Baseline.soccerPayload(
+            kickoff: kickoff, bradford: Baseline.bradford(), second: Baseline.secondSoccer()))])
+        await loader.setRoute(matching: Baseline.soccerSiteLeague, steps: [.ok(Baseline.soccerSitePayload(
+            kickoff: kickoff, events: [Baseline.bradford(minute: "68'", awayScore: "3")]))])
+        let clock = ManualPlaybackClock()
+        let (cache, file) = try await Baseline.seededCache(games: try seededSoccerGames(kickoff: kickoff), fetchedAt: Date())
+        let store = Baseline.makeStore(loader: loader, cache: cache, clock: clock, heroPrioritizationEnabled: false)
+        defer { removeCache(file) }
+        await store.start()
+        #expect(store.gamesRevision == 1)
+        let owner = UUID()
+        store.setLiveContentVisible(true, owner: owner)
+        store.setHeroTargets([Baseline.bradfordID], owner: owner)  // Cached, but inert when disabled.
+        #expect(await spinUntil { clock.pendingSleeps == 1 })  // Parked on the covering attempt's deadline.
+        let siteBaseline = await loader.startedCount(matching: Baseline.soccerSiteLeague)
+        store.setLastFullFetchForTesting(Date().addingTimeInterval(-299))
+        await store.handleScenePhase(.active)
+        await settle()
+        #expect(await loader.startedCount(matching: Baseline.soccerSiteLeague) == siteBaseline)
+        await clock.advance(by: 30)
+        #expect(await spinUntil { Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "68' 0–3 live" })
+        await settle()
+        #expect(await loader.startedCount(matching: Baseline.soccerSiteLeague) == siteBaseline + 1)
+        store.setLiveContentVisible(false, owner: owner)
+    }
+
+    /// Same-URL sharing through the real store: a tennis hero poll and discovery need the
+    /// identical per-day tennis URLs concurrently -- exactly one request per date serves
+    /// both, the hero publishes while the soccer discovery leg is still held, and no game
+    /// is published twice.
+    @Test func tennisHeroAndDiscoveryShareIdenticalURLs() async throws {
+        let kickoff = Baseline.soccerKickoff()
+        func tennisSpec(detail: String, homeScore: String) -> Baseline.EventSpec {
+            Baseline.EventSpec(
+                id: "700000099", awayName: "Tennis Away", awayTeamID: "771", awayAbbreviation: "TAW",
+                homeName: "Tennis Home", homeTeamID: "772", homeAbbreviation: "THO",
+                state: "in", shortDetail: detail, awayScore: "1", homeScore: homeScore)
+        }
+        func tennisPayload(detail: String, homeScore: String) -> Data {
+            Baseline.header(
+                sport: "tennis", slug: "tennis", leagueName: "Tennis", abbreviation: "TEN",
+                kickoff: kickoff, events: [tennisSpec(detail: detail, homeScore: homeScore)])
+        }
+        let seedSoccer = Baseline.soccerPayload(
+            kickoff: kickoff, bradford: Baseline.bradford(), second: Baseline.secondSoccer())
+        let loader = TwoGateLoader(discovery: seedSoccer, league: seedSoccer, tennis: tennisPayload(detail: "6-4 2-1", homeScore: "2"))
+        let (cache, file) = Baseline.emptyCache()
+        let clock = ManualPlaybackClock()
+        let store = ScheduleStore(
+            client: ESPNScheduleClient(loader: loader, sleep: { _ in }),
+            cache: cache, sleep: { try await clock.sleep($0) }, elapsed: { clock.now })
+        defer { removeCache(file) }
+        defer { Task { await loader.openTennis(); await loader.openDiscovery() } }
+        await store.start()
+        #expect(store.game(id: "700000099") != nil)
+        #expect(store.gamesRevision == 1)
+        let tennisBaseline = await loader.startedURLs.filter { $0.contains("sport=tennis") }.count
+        #expect(tennisBaseline == 2)  // Per-day discovery legs.
+        let owner = UUID()
+        await loader.setTennis(tennisPayload(detail: "6-4 6-3", homeScore: "2"))
+        await loader.setDiscovery(Baseline.soccerPayload(
+            kickoff: kickoff, bradford: Baseline.bradford(minute: "66'"), second: Baseline.secondSoccer()))
+        await loader.holdDiscovery()
+        await loader.holdTennis()
+        store.setHeroTargets(["700000099"], owner: owner)  // No lease yet: cache only.
+
+        let pull = Task { await store.refresh() }
+        #expect(await spinUntil { await loader.startedURLs.filter { $0.contains("sport=tennis") }.count == tennisBaseline + 2 })
+        store.setLiveContentVisible(true, owner: owner)  // Hero poll joins the in-flight tennis requests.
+        await settle()
+        #expect(await loader.startedURLs.filter { $0.contains("sport=tennis") }.count == tennisBaseline + 2)
+        await loader.openTennis()
+        #expect(await spinUntil { Baseline.scoreLine(store.game(id: "700000099")) == "6-4 6-3 2–1 live" })
+        #expect(Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "39' 0–2 live")  // Soccer discovery still held.
+        #expect(store.gamesRevision == 2)
+        await loader.openDiscovery()
+        await pull.value
+        #expect(Baseline.scoreLine(store.game(id: "700000099")) == "6-4 6-3 2–1 live")
+        #expect(Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "66' 0–2 live")
+        #expect(store.gamesRevision == 3)
+        #expect(await loader.startedURLs.filter { $0.contains("sport=tennis") }.count == tennisBaseline + 2)
+        #expect(store.consecutiveLiveMisses(for: "700000099") == 0)
+        store.setLiveContentVisible(false, owner: owner)
+    }
+
+    // MARK: #12 correction (verifier blocker): finish-time attempted bookkeeping
+
+    /// Blocker regression 1: a manual refresh DURING a slow hero poll clears the cycle
+    /// set, but the poll's actual targets count as attempted when it finishes
+    /// (superseded by that discovery) -- exactly one hero request until the 30 s deadline.
+    @Test func heroPollInFlightDuringManualRefreshDoesNotRefetchAtFinish() async throws {
+        let kickoff = Baseline.soccerKickoff()
+        let loader = GatedScheduleLoader(payload: Baseline.emptyHeader)
+        let clock = ManualPlaybackClock()
+        let (store, file) = try await startedHeroStore(kickoff: kickoff, loader: loader, clock: clock)
+        defer { removeCache(file) }
+        defer { Task { await loader.stopHolding(); await loader.releaseHeld() } }
+        let owner = UUID()
+        try await establishLeaseAndHeroes(kickoff: kickoff, loader: loader, clock: clock, store: store, owner: owner)
+        let siteBaseline = await loader.startedCount(matching: Baseline.soccerSiteLeague)
+        await loader.setRoute(matching: Baseline.soccerSiteLeague, steps: [.ok(Baseline.soccerSitePayload(
+            kickoff: kickoff, events: [Baseline.bradford(minute: "68'", awayScore: "3")]))])
+        await loader.setRoute(matching: Baseline.soccerDiscovery, steps: [.ok(Baseline.soccerPayload(
+            kickoff: kickoff, bradford: Baseline.bradford(minute: "66'"), second: Baseline.secondSoccer()))])
+        await loader.hold(matching: Baseline.soccerSiteLeague)
+        store.setLastFullFetchForTesting(Date().addingTimeInterval(-299))
+        await store.handleScenePhase(.active)  // Slow hero poll now in flight, held at the site gate.
+        #expect(await spinUntil { await loader.startedCount(matching: Baseline.soccerSiteLeague) == siteBaseline + 1 })
+
+        await store.refresh()  // Manual refresh during flight: clears attempted set, discovery (instant) supersedes the poll.
+        #expect(Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "66' 0–2 live")
+        await loader.stopHolding()
+        await loader.releaseHeld()
+        #expect(await spinUntil { clock.pendingSleeps == 1 })  // Discarded poll finished; loop parked.
+        await settle()
+        #expect(store.lastDiscardedPollReason == .supersededByFullRefresh)
+        #expect(await loader.startedCount(matching: Baseline.soccerSiteLeague) == siteBaseline + 1)
+        #expect(Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "66' 0–2 live")
+        #expect(store.gamesRevision == 2)
+        await clock.advance(by: 30)  // Deadline intact: the regular poll services it then, not sooner.
+        #expect(await spinUntil { await loader.startedCount(matching: Baseline.soccerSiteLeague) == siteBaseline + 2 })
+        store.setLiveContentVisible(false, owner: owner)
+    }
+
+    /// Blocker regression 2: scene background->foreground DURING a slow hero poll resets
+    /// the cycle set mid-flight; at finish the poll's targets count as attempted anyway.
+    @Test func heroPollInFlightDuringForegroundReturnDoesNotRefetchAtFinish() async throws {
+        let kickoff = Baseline.soccerKickoff()
+        let loader = GatedScheduleLoader(payload: Baseline.emptyHeader)
+        let clock = ManualPlaybackClock()
+        let (store, file) = try await startedHeroStore(kickoff: kickoff, loader: loader, clock: clock)
+        defer { removeCache(file) }
+        defer { Task { await loader.stopHolding(); await loader.releaseHeld() } }
+        let owner = UUID()
+        try await establishLeaseAndHeroes(kickoff: kickoff, loader: loader, clock: clock, store: store, owner: owner)
+        let siteBaseline = await loader.startedCount(matching: Baseline.soccerSiteLeague)
+        await loader.setRoute(matching: Baseline.soccerSiteLeague, steps: [.ok(Baseline.soccerSitePayload(
+            kickoff: kickoff, events: [Baseline.bradford(minute: "68'", awayScore: "3")]))])
+        await loader.hold(matching: Baseline.soccerSiteLeague)
+        store.setLastFullFetchForTesting(Date().addingTimeInterval(-299))
+        await store.handleScenePhase(.active)  // Slow hero poll in flight, held.
+        #expect(await spinUntil { await loader.startedCount(matching: Baseline.soccerSiteLeague) == siteBaseline + 1 })
+
+        await store.handleScenePhase(.background)
+        store.setLastFullFetchForTesting(Date().addingTimeInterval(-299))
+        await store.handleScenePhase(.active)  // Foreground reset mid-flight: must not resurrect demand.
+        await loader.stopHolding()
+        await loader.releaseHeld()
+        #expect(await spinUntil { Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "68' 0–3 live" })
+        #expect(await spinUntil { clock.pendingSleeps == 1 })
+        await settle()
+        #expect(await loader.startedCount(matching: Baseline.soccerSiteLeague) == siteBaseline + 1)
+        #expect(store.gamesRevision == 2)
+        await clock.advance(by: 30)
+        #expect(await spinUntil { await loader.startedCount(matching: Baseline.soccerSiteLeague) == siteBaseline + 2 })
+        store.setLiveContentVisible(false, owner: owner)
+    }
+
+    /// Blocker regression 3: a regular leased poll already targets game X when X becomes
+    /// a hero mid-flight; X counts as attempted at that poll's finish -- no immediate
+    /// hero refetch, only the ordinary deadline.
+    @Test func gameBecomingHeroMidRegularPollIsNotRefetchedAtFinish() async throws {
+        let kickoff = Baseline.soccerKickoff()
+        let loader = GatedScheduleLoader(payload: Baseline.emptyHeader)
+        let clock = ManualPlaybackClock()
+        let (store, file) = try await startedHeroStore(kickoff: kickoff, loader: loader, clock: clock)
+        defer { removeCache(file) }
+        defer { Task { await loader.stopHolding(); await loader.releaseHeld() } }
+        let owner = UUID()
+        await loader.setRoute(matching: Baseline.soccerSiteLeague, steps: [.ok(Baseline.soccerSitePayload(
+            kickoff: kickoff, events: [Baseline.bradford(minute: "68'", awayScore: "3"), Baseline.secondSoccer()]))])
+        await loader.hold(matching: Baseline.soccerSiteLeague)
+        store.setLiveContentVisible(true, owner: owner)  // Parks on the covering attempt's deadline.
+        await clock.advance(by: 30)  // Regular poll starts, held at the site gate.
+        #expect(await spinUntil { await loader.startedCount(matching: Baseline.soccerSiteLeague) == 1 })
+        store.setHeroTargets([Baseline.bradfordID], owner: owner)  // Bradford becomes a hero mid-flight.
+        #expect(store.heroTargetIDs == [Baseline.bradfordID])
+        await loader.stopHolding()
+        await loader.releaseHeld()
+        #expect(await spinUntil { Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "68' 0–3 live" })
+        #expect(await spinUntil { clock.pendingSleeps == 1 })
+        await settle()
+        #expect(await loader.startedCount(matching: Baseline.soccerSiteLeague) == 1)  // No hero refetch.
+        await clock.advance(by: 30)
+        #expect(await spinUntil { await loader.startedCount(matching: Baseline.soccerSiteLeague) == 2 })
+        store.setLiveContentVisible(false, owner: owner)
+    }
+
+    /// Advisory fix: a hero poll discarded by cancellation (last-owner loss) does not stay
+    /// attempted-suppressed -- when the owner returns, hero demand re-services promptly
+    /// at the lease seam without waiting out the 30 s deadline.
+    @Test func cancelledHeroPollDemandReservicesPromptlyOnOwnerReturn() async throws {
+        let kickoff = Baseline.soccerKickoff()
+        let loader = GatedScheduleLoader(payload: Baseline.emptyHeader)
+        let clock = ManualPlaybackClock()
+        let (store, file) = try await startedHeroStore(kickoff: kickoff, loader: loader, clock: clock)
+        defer { removeCache(file) }
+        defer { Task { await loader.stopHolding(); await loader.releaseHeld() } }
+        let owner = UUID()
+        try await establishLeaseAndHeroes(kickoff: kickoff, loader: loader, clock: clock, store: store, owner: owner)
+        let siteBaseline = await loader.startedCount(matching: Baseline.soccerSiteLeague)
+        await loader.setRoute(matching: Baseline.soccerSiteLeague, steps: [.ok(Baseline.soccerSitePayload(
+            kickoff: kickoff, events: [Baseline.bradford(minute: "68'", awayScore: "3")]))])
+        await loader.hold(matching: Baseline.soccerSiteLeague)
+        store.setLastFullFetchForTesting(Date().addingTimeInterval(-299))
+        await store.handleScenePhase(.active)  // Hero poll in flight, held.
+        #expect(await spinUntil { await loader.startedCount(matching: Baseline.soccerSiteLeague) == siteBaseline + 1 })
+        store.setLiveContentVisible(false, owner: owner)  // Last owner leaves: poll cancelled.
+        await loader.stopHolding()
+        await loader.releaseHeld()
+        #expect(await spinUntil { store.lastDiscardedPollReason == .cancelled })
+        await settle()
+        #expect(Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "39' 0–2 live")
+        #expect(await loader.startedCount(matching: Baseline.soccerSiteLeague) == siteBaseline + 1)
+
+        let returningOwner = UUID()
+        store.setLiveContentVisible(true, owner: returningOwner)  // No clock advance: prompt servicing.
+        #expect(await spinUntil { await loader.startedCount(matching: Baseline.soccerSiteLeague) == siteBaseline + 2 })
+        #expect(await spinUntil { Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "68' 0–3 live" })
+        store.setLiveContentVisible(false, owner: returningOwner)
     }
 }

@@ -89,6 +89,13 @@ final class ScheduleStore {
     private(set) var heroTargetIDs: Set<String> = []
     /// Per-owner hero target contributions behind `heroTargetIDs`; mirrors `liveOwners` ownership.
     @ObservationIgnored private var heroTargetsByOwner: [UUID: Set<String>] = [:]
+    /// Rollback seam (#12): when disabled, the hero coordinator never launches and every
+    /// trigger behaves exactly as before hero prioritization (atomic discovery, polls only).
+    @ObservationIgnored private let heroPrioritizationEnabled: Bool
+    /// Hero ids already attempted by a poll since the last coordinator trigger reset
+    /// (refresh start / foreground return). Prevents duplicate hero fetches within one
+    /// cycle while letting genuinely new arrivals launch promptly.
+    @ObservationIgnored private var heroAttemptedIDs: Set<String> = []
     @ObservationIgnored private let sleep: @MainActor (Duration) async throws -> Void
     /// Monotonic clock for poll start deadlines (injected in tests; never wall time).
     @ObservationIgnored private let elapsed: @MainActor () -> Duration
@@ -126,10 +133,12 @@ final class ScheduleStore {
         cache: JSONFileStore<ScheduleSnapshot> = JSONFileStore(fileURL: StorageLocation.scheduleCacheFile),
         sleep: @escaping @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         elapsed: @escaping @MainActor () -> Duration = { .seconds(ProcessInfo.processInfo.systemUptime) },
-        siteScoreboardEligibleLeagues: Set<ScoreboardLeagueKey> = LeagueCatalog.siteScoreboardEligibleLeagues
+        siteScoreboardEligibleLeagues: Set<ScoreboardLeagueKey> = LeagueCatalog.siteScoreboardEligibleLeagues,
+        heroPrioritizationEnabled: Bool = true
     ) {
         self.client = client
         self.siteScoreboardEligibleLeagues = siteScoreboardEligibleLeagues
+        self.heroPrioritizationEnabled = heroPrioritizationEnabled
         self.cache = cache
         self.sleep = sleep
         self.elapsed = elapsed
@@ -150,13 +159,15 @@ final class ScheduleStore {
         client: ESPNScheduleClient = ESPNScheduleClient(loader: OfflineScheduleLoader()),
         sleep: @escaping @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         elapsed: @escaping @MainActor () -> Duration = { .seconds(ProcessInfo.processInfo.systemUptime) },
-        siteScoreboardEligibleLeagues: Set<ScoreboardLeagueKey> = LeagueCatalog.siteScoreboardEligibleLeagues
+        siteScoreboardEligibleLeagues: Set<ScoreboardLeagueKey> = LeagueCatalog.siteScoreboardEligibleLeagues,
+        heroPrioritizationEnabled: Bool = true
     ) {
         self.init(
             client: client,
             cache: JSONFileStore(fileURL: URL.temporaryDirectory.appending(path: "spotter-preview-schedule-\(UUID().uuidString).json")),
             sleep: sleep, elapsed: elapsed,
-            siteScoreboardEligibleLeagues: siteScoreboardEligibleLeagues)
+            siteScoreboardEligibleLeagues: siteScoreboardEligibleLeagues,
+            heroPrioritizationEnabled: heroPrioritizationEnabled)
         publishGames(previewGames)
         pinnedFeedNow = feedNow
         lastFullFetch = .now
@@ -189,6 +200,9 @@ final class ScheduleStore {
         lastCoveringAttemptStartedAt = elapsed()
         defer {
             isRefreshing = false
+            // #12 point 6: heroes that arrived during this refresh (and were not yet
+            // attempted) are serviced promptly; poll deadlines govern from there.
+            startHeroPollIfNeeded()
             scheduleNextPoll()
         }
 
@@ -197,6 +211,12 @@ final class ScheduleStore {
         let generation = requestGeneration
         diagnosticsGeneration += 1
         let diagnostics = diagnosticsGeneration
+        // #12: hero demand is serviced concurrently with discovery, never after it.
+        // Resetting the cycle's attempted set makes this refresh a fresh hero trigger;
+        // heroes arriving later are caught by the re-evaluation seams. Discovery stays
+        // atomic and owns `lastFullFetch`/`refreshProblem` exactly as before.
+        heroAttemptedIDs = []
+        startHeroPollIfNeeded()
         let result = await client.fetch(
             LeagueCatalog.defaultQueries, now: now, calendar: .current,
             onDiagnostic: diagnosticSink(generation: diagnostics), kind: .full)
@@ -227,8 +247,18 @@ final class ScheduleStore {
 
     /// One targeted live poll. The lease scheduler enforces the deadline before calling.
     func refreshLive() async {
-        guard let context = beginLivePoll() else { return }
-        defer { finishPoll(context) }
+        await refreshLive(targetGames: nil)
+    }
+
+    /// The shared poll core: `targetGames == nil` polls every poll-worthy game (the lease
+    /// loop); a scoped set polls exactly those games (the #12 hero coordinator).
+    private func refreshLive(targetGames: [Game]?) async {
+        guard let context = beginLivePoll(targetGames: targetGames) else { return }
+        // Attempted-bookkeeping outcome (#12 correction): only a cancellation discard
+        // un-marks this poll's targets; completion and supersession-by-discovery count
+        // the targets as attempted at finish time (see `finishPoll`).
+        var discardedByCancellation = false
+        defer { finishPoll(context, discardedByCancellation: discardedByCancellation) }
 
         let result: ScheduleFetchResult
         if context.usedTargeted {
@@ -249,6 +279,7 @@ final class ScheduleStore {
         guard pollFenceIsCurrent(context) else {
             lastDiscardedPollReason =
                 (Task.isCancelled || context.epoch != pollEpoch) ? .cancelled : .supersededByFullRefresh
+            discardedByCancellation = lastDiscardedPollReason == .cancelled
             return
         }
         // Batch merge kept for exactness (a fallback leg completing after its poll query); identical
@@ -276,10 +307,10 @@ final class ScheduleStore {
     /// attempt start. Returns nil when a poll is already running or no game needs polling. A poll may
     /// overlap an in-flight full refresh at this seam (the lease scheduler still coalesces its own
     /// ticks with full refreshes); per-event generation reconciliation decides what may publish.
-    private func beginLivePoll() -> PollContext? {
+    private func beginLivePoll(targetGames: [Game]? = nil) -> PollContext? {
         guard !isLivePolling, !Task.isCancelled else { return nil }
         let now = Date()
-        let pollGames = Self.pollTargetGames(in: games, now: now)
+        let pollGames = targetGames ?? Self.pollTargetGames(in: games, now: now)
         guard !pollGames.isEmpty else { return nil }
 
         var targetsByQuery: [LeagueQuery: [String]] = [:]
@@ -302,6 +333,9 @@ final class ScheduleStore {
             for id in request.eventIDs where !ids.contains(id) { ids.append(id) }
             siteTargetsByQuery[query] = ids
         }
+        if heroPrioritizationEnabled {
+            heroAttemptedIDs.formUnion(Set(targetsByQuery.values.flatMap { $0 }).intersection(heroTargetIDs))
+        }
         isLivePolling = true
         lastCoveringAttemptStartedAt = elapsed()
         requestGeneration += 1
@@ -317,13 +351,33 @@ final class ScheduleStore {
         return context
     }
 
-    private func finishPoll(_ context: PollContext) {
+    private func finishPoll(_ context: PollContext, discardedByCancellation: Bool = false) {
         if activePoll?.id == context.id {
             activePoll = nil
             activePollCoveredIDs = []
             activePollPublishedAt = [:]
         }
         isLivePolling = false
+        // #12 attempted bookkeeping, authoritative at finish time (#12 correction): a
+        // refresh/foreground reset during this poll's flight may have cleared the cycle
+        // set, and a game may have become a hero mid-flight -- both are reconciled here
+        // against the CURRENT hero set, so a finished poll's actual targets count as
+        // attempted and never re-fetch immediately. A poll discarded by cancellation
+        // (last-owner loss / cancelled task) produced nothing, so its targets are
+        // un-marked instead: renewed demand (owner/foreground return) re-services them
+        // promptly rather than waiting out the deadline. Supersession by a later
+        // discovery counts as serviced (the newer discovery already covered the heroes).
+        if heroPrioritizationEnabled {
+            let finishedTargetIDs = Set(context.targetsByQuery.values.flatMap { $0 })
+                .union(context.siteTargetsByQuery.values.flatMap { $0 })
+            if discardedByCancellation {
+                heroAttemptedIDs.subtract(finishedTargetIDs)
+            } else {
+                heroAttemptedIDs.formUnion(finishedTargetIDs.intersection(heroTargetIDs))
+            }
+        }
+        // #12 point 6: heroes that arrived while this poll was in flight chain promptly.
+        startHeroPollIfNeeded()
         scheduleNextPoll()
     }
 
@@ -490,6 +544,12 @@ final class ScheduleStore {
     }
 
     #if DEBUG
+    /// Test seam (#12): pins the full-fetch stamp so foreground-threshold tests are
+    /// deterministic without waiting out the 300 s policy in wall-clock time.
+    func setLastFullFetchForTesting(_ date: Date?) {
+        lastFullFetch = date
+    }
+
     func seedDiagnosticsForPreview(report: ScheduleFetchReport?, events: [ScheduleFetchEvent], verbose: Bool = true) {
         lastFetchReport = report
         verboseRequestLogging = verbose
@@ -548,9 +608,16 @@ final class ScheduleStore {
 
     func handleScenePhase(_ phase: ScenePhase) async {
         guard phase == .active else { return }
+        // #12 point 2: a foreground return is a hero trigger. Below the 300 s discovery
+        // threshold, hero demand is due at this trigger even inside the 30 s poll deadline;
+        // the hero poll's own start re-anchors the next deadline (no burst, no skipped-tick
+        // catch-up). At/above the threshold, `refresh()` launches the hero poll alongside
+        // discovery. Disabled, the reset is inert and this is the pre-#12 path exactly.
+        heroAttemptedIDs = []
         if RefreshPolicy.shouldRefreshOnForeground(lastFetch: lastFullFetch, now: Date()) {
             await refresh()
         } else {
+            startHeroPollIfNeeded()
             scheduleNextPoll()
         }
     }
@@ -563,6 +630,7 @@ final class ScheduleStore {
         let wasEmpty = liveOwners.isEmpty
         if visible { liveOwners.insert(owner) } else { liveOwners.remove(owner) }
         if wasEmpty, !liveOwners.isEmpty {
+            startHeroPollIfNeeded()
             scheduleNextPoll()
         } else if !wasEmpty, liveOwners.isEmpty {
             pollTask?.cancel()
@@ -582,7 +650,11 @@ final class ScheduleStore {
         } else {
             heroTargetsByOwner[owner] = ids
         }
+        let previousHeroTargetIDs = heroTargetIDs
         refreshHeroTargetIDs()
+        // #12 point 6: newly arrived heroes are serviced promptly when an owner is live,
+        // including mid-refresh; repeats coalesce through the attempted set.
+        if heroTargetIDs != previousHeroTargetIDs { startHeroPollIfNeeded() }
     }
 
     /// Removes one owner's hero demand when its screen disappears. Only that owner's
@@ -596,6 +668,42 @@ final class ScheduleStore {
         let union = Set(heroTargetsByOwner.values.flatMap { $0 })
         guard union != heroTargetIDs else { return }
         heroTargetIDs = union
+    }
+
+    /// Hero games worth a targeted fetch right now: stored poll-target games currently
+    /// published as heroes and not yet attempted this coordinator cycle. Requires a live
+    /// owner -- cached hero presence alone never starts work while suspended/backgrounded
+    /// (the lease drops with the scene; #11 advisory).
+    private func uncoveredHeroGames() -> [Game] {
+        guard heroPrioritizationEnabled, !heroTargetIDs.isEmpty, !liveOwners.isEmpty else { return [] }
+        let activeTargets = activePoll.map { Set($0.targetsByQuery.values.flatMap { $0 }) } ?? []
+        return Self.pollTargetGames(in: games, now: Date()).filter {
+            heroTargetIDs.contains($0.id)
+                && !heroAttemptedIDs.contains($0.id)
+                && !activeTargets.contains($0.id)
+        }
+    }
+
+    /// The #12 coordinator entry: launches ONE hero-scoped poll through the existing poll
+    /// machinery (same `pollTask`, epoch fences and generation reconciliation) when
+    /// uncovered hero demand exists -- inside the existing poll loop/store, no second
+    /// timer. Safe from every seam (refresh start/end, foreground, lease arrival, hero
+    /// publish, poll end): `isLivePolling` plus the attempted set coalesce repeats, and
+    /// `Task.immediate` makes the poll's synchronous begin (which sets `isLivePolling`)
+    /// complete before any competing seam can launch a duplicate.
+    private func startHeroPollIfNeeded() {
+        guard heroPrioritizationEnabled, !isLivePolling, !Task.isCancelled else { return }
+        guard !uncoveredHeroGames().isEmpty else { return }
+        pollTask?.cancel()  // Supersede the sleeping deadline timer; the hero start re-anchors it.
+        pollTask = Task.immediate { [weak self] in await self?.refreshLiveHeroPoll() }
+    }
+
+    /// A hero poll: the ordinary poll core scoped to the currently uncovered hero targets,
+    /// so unsupported sports ride the same planner/pollQuery plumbing as any poll.
+    private func refreshLiveHeroPoll() async {
+        let heroes = uncoveredHeroGames()
+        guard !heroes.isEmpty else { return }
+        await refreshLive(targetGames: heroes)
     }
 
     /// Only one timer or poll. If a full refresh crosses the deadline, let its completion
