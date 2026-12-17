@@ -170,7 +170,7 @@ Follow the repo-level Swift/SwiftUI guide (Senior iOS Engineer rules: `@Observab
 
 **AetherEngine**
 - It's a `@MainActor ObservableObject`: wrap it in an `@Observable` controller. One engine per tile, one `.primary`, others `.secondary`; set `logTag` before `load()`; always `stop()` every engine before releasing. A panel at its connection cap surfaces as 509.
-- Pins: AetherEngine 7.70.0, FFmpegBuild 3.15.0, LibDovi 2.2.0 (SMBClient 0.3.1 resolved, not linked). Both `Package.resolved` files must match.
+- Pins: AetherEngine 7.83.1, FFmpegBuild 4.1.4, LibDovi 2.2.0 (SMBClient 0.3.1 resolved, not linked). Both `Package.resolved` files must match.
 
 **tvOS focus**
 - A focusable container around focusable children kills directional movement. A full-screen cover starts with no focus: claim it with `FocusState`. Corner controls need a full-width `.focusSection()`.

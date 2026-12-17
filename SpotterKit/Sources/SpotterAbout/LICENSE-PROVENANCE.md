@@ -6,10 +6,10 @@ Texts are copied byte-for-byte from the locked SwiftPM checkouts (never fetched)
 |---|---|---|
 | Spotter-LICENSE.txt | Spotter root `LICENSE` | this repository |
 | GPL-3.0.txt | Spotter root `LICENSE`, from line 46 (the "GNU GENERAL PUBLIC LICENSE" heading) onward | this repository; byte-preserved |
-| AetherEngine-LICENSE.txt | `AetherEngine/LICENSE` | 7.70.0 / 3cfe848106482150209281c176ed72df5ac2674c |
-| LGPL-2.1.txt, dav1d.BSD-2-Clause.txt, zimg.WTFPL.txt, libzvbi-ure.MIT.txt | `FFmpegBuild/LICENSES/<same name>` | 3.15.0 / d445e6daa180db73f12d47606a00c914f682e278 |
+| AetherEngine-LICENSE.txt | `AetherEngine/LICENSE` | 7.83.1 / 83ca75107dd41c6925bcefb479accccac3ded7d7 |
+| LGPL-2.1.txt, dav1d.BSD-2-Clause.txt, zimg.WTFPL.txt, libzvbi-ure.MIT.txt | `FFmpegBuild/LICENSES/<same name>` | 4.1.4 / 1a76a7b839aaf3c1ae226e081c789767b8008084 |
 | LibDovi-LICENSE.txt | `LibDovi/LICENSE` | 2.2.0 / caff700968700467c089a3f38c8b4180620518b5 |
-| Anime4K.MIT.txt | `AetherEngine/Sources/AetherEngine/Video/Metal/LineArtShaderSource.swift` lines 8-29 (notice only; no shader code) | 7.70.0 / 3cfe848106482150209281c176ed72df5ac2674c; Anime4K source 7684e9586f8dcc738af08a1cdceb024cc184f426 |
+| Anime4K.MIT.txt | `AetherEngine/Sources/AetherEngine/Video/Metal/LineArtShaderSource.swift` lines 8-29 (notice only; no shader code) | 7.83.1 / 83ca75107dd41c6925bcefb479accccac3ded7d7; Anime4K source 7684e9586f8dcc738af08a1cdceb024cc184f426 |
 
 ## Transformations
 

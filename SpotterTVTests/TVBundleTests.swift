@@ -17,7 +17,7 @@ import Testing
     }
 
     @Test func linkedEngineIsThePinnedDisclosure() {
-        #expect(EngineInfo.aetherEngineVersion == "7.70.0")
+        #expect(EngineInfo.aetherEngineVersion == "7.83.1")
         #expect(EngineInfo.aetherEngineVersion == AboutCatalog.aetherEngineVersion)
     }
 

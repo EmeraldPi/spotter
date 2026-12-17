@@ -185,14 +185,14 @@ import XCTest
 
     func testAuditAbout() throws {
         let app = TVUI.launch(["-SpotterPhase5Demo", "about", "-SpotterInitialTab", "settings"])
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '7.70.0'")).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '7.83.1'")).firstMatch.waitForExistence(timeout: 10))
         TVAudit.check(self, app, screen: "about", controls: ["AetherEngine, LGPL"], reach: ["AetherEngine, LGPL"], sweepMinimum: 3)
     }
 
     /// Also audits the disclosure screen on the way (a pushed, pure-text screen), then the license reading screen itself.
     func testAuditLicense() throws {
         var app = TVUI.launch(["-SpotterPhase5Demo", "about", "-SpotterInitialTab", "settings"])
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '7.70.0'")).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '7.83.1'")).firstMatch.waitForExistence(timeout: 10))
         XCTAssertNotNil(TVUI.focus(in: app, groups: [(.down, 30)]) { $0.label.hasPrefix("AetherEngine, LGPL") }, "the AetherEngine disclosure row never took focus")
         TVUI.press(.select)
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'LGPL-3.0'")).firstMatch.waitForExistence(timeout: 5), "the disclosure did not open")

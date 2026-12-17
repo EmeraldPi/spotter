@@ -1178,7 +1178,7 @@
 			repositoryURL = "https://github.com/superuser404notfound/AetherEngine";
 			requirement = {
 				kind = exactVersion;
-				version = 7.70.0;
+				version = 7.83.1;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

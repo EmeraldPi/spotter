@@ -23,17 +23,20 @@ import Testing
     }
 
     @Test func versionsAndURLs() throws {
-        #expect(try disclosure("aetherengine").version == "7.70.0")
-        #expect(AboutCatalog.aetherEngineVersion == "7.70.0")
-        #expect(try disclosure("ffmpeg").version == "FFmpegBuild 3.15.0")
+        #expect(try disclosure("aetherengine").version == "7.83.1")
+        #expect(AboutCatalog.aetherEngineVersion == "7.83.1")
+        #expect(try disclosure("ffmpeg").version == "FFmpegBuild 4.1.4")
         #expect(try disclosure("libdovi").version == "LibDovi 2.2.0 (libdovi 3.4.0)")
         for id in ["dav1d", "zimg", "libzvbi", "anime4k"] { #expect(try disclosure(id).version == nil) }
 
         #expect(AboutCatalog.sourceURL.absoluteString == "https://github.com/EmeraldPi/spotter")
-        #expect(try disclosure("aetherengine").sourceURL.absoluteString == "https://github.com/superuser404notfound/AetherEngine/tree/7.70.0")
+        #expect(try disclosure("aetherengine").sourceURL.absoluteString == "https://github.com/superuser404notfound/AetherEngine/tree/7.83.1")
         let ff = try disclosure("ffmpeg")
-        #expect(ff.sourceURL.absoluteString == "https://github.com/superuser404notfound/FFmpegBuild/tree/3.15.0")
-        #expect(ff.additionalSourceURLs.map(\.absoluteString) == ["https://github.com/superuser404notfound/FFmpegBuild/releases/tag/3.15.0"])
+        #expect(ff.sourceURL.absoluteString == "https://github.com/superuser404notfound/FFmpegBuild/tree/4.1.4")
+        for id in ["dav1d", "zimg", "libzvbi"] {
+            #expect(try disclosure(id).sourceURL == ff.sourceURL)
+        }
+        #expect(ff.additionalSourceURLs.map(\.absoluteString) == ["https://github.com/superuser404notfound/FFmpegBuild/releases/tag/4.1.4"])
         let dovi = try disclosure("libdovi")
         #expect(dovi.sourceURL.absoluteString == "https://github.com/superuser404notfound/LibDovi/tree/2.2.0")
         #expect(dovi.additionalSourceURLs.map(\.absoluteString) == ["https://github.com/quietvoid/dovi_tool/tree/libdovi-3.4.0"])

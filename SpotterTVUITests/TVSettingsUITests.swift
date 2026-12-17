@@ -137,7 +137,7 @@ import XCTest
     /// disclosure row still navigates (and sweeps clean) before Menu returns.
     func testAboutListsTheEngineVersion() throws {
         let app = TVUI.launch(["-SpotterPhase5Demo", "about", "-SpotterInitialTab", "settings"])
-        let version = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '7.70.0'")).firstMatch
+        let version = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '7.83.1'")).firstMatch
         XCTAssertTrue(version.waitForExistence(timeout: 10), "the engine version is not shown")
         XCTAssertEqual(app.links.count, 0, "external URLs must be text, not links")
         TVUI.assertEveryControlIsLabeled(app, minimum: 3)

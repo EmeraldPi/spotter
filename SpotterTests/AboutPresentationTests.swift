@@ -27,7 +27,7 @@ import Testing
 
     @Test func linkedEngineVersionMatchesDisclosure() throws {
         let engine = try #require(AboutCatalog.disclosures.first { $0.id == "aetherengine" })
-        #expect(engine.version == "7.70.0")
+        #expect(engine.version == "7.83.1")
         #expect(engine.version == EngineInfo.aetherEngineVersion)
         #expect(AboutCatalog.aetherEngineVersion == EngineInfo.aetherEngineVersion)
     }

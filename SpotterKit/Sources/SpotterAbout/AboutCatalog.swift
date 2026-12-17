@@ -3,7 +3,9 @@ import Foundation
 /// Static About content: license/source disclosures and credits. No engine import; the
 /// AetherEngine version is pinned here and compared with the runtime value by the app.
 public enum AboutCatalog {
-    public static let aetherEngineVersion = "7.70.0"
+    public static let aetherEngineVersion = "7.83.1"
+    private static let ffmpegVersion = "4.1.4"
+    private static let ffmpegSource = URL(string: "https://github.com/superuser404notfound/FFmpegBuild/tree/\(ffmpegVersion)")!
 
     public static let sourceURL = URL(string: "https://github.com/EmeraldPi/spotter")!
     public static let privacyPolicyURL = URL(string: "https://github.com/EmeraldPi/spotter/blob/main/PRIVACY.md")!
@@ -16,32 +18,32 @@ public enum AboutCatalog {
             id: "aetherengine", title: "AetherEngine",
             license: "LGPL-3.0 with exception",
             version: aetherEngineVersion,
-            sourceURL: URL(string: "https://github.com/superuser404notfound/AetherEngine/tree/7.70.0")!,
+            sourceURL: URL(string: "https://github.com/superuser404notfound/AetherEngine/tree/\(aetherEngineVersion)")!,
             notices: ["Playback engine, used unmodified."],
             licenses: [.aetherEngine, .gpl3]),
         OpenSourceDisclosure(
             id: "ffmpeg", title: "FFmpeg",
             license: "LGPL-2.1-or-later",
-            version: "FFmpegBuild 3.15.0",
-            sourceURL: URL(string: "https://github.com/superuser404notfound/FFmpegBuild/tree/3.15.0")!,
-            additionalSourceURLs: [URL(string: "https://github.com/superuser404notfound/FFmpegBuild/releases/tag/3.15.0")!],
+            version: "FFmpegBuild \(ffmpegVersion)",
+            sourceURL: ffmpegSource,
+            additionalSourceURLs: [URL(string: "https://github.com/superuser404notfound/FFmpegBuild/releases/tag/\(ffmpegVersion)")!],
             notices: ["Dynamically linked FFmpeg libraries; exact-build source and patches are in the linked FFmpegBuild release."],
             licenses: [.lgpl21]),
         OpenSourceDisclosure(
             id: "dav1d", title: "dav1d",
             license: "BSD-2-Clause", version: nil,
-            sourceURL: URL(string: "https://github.com/superuser404notfound/FFmpegBuild/tree/3.15.0")!,
+            sourceURL: ffmpegSource,
             licenses: [.dav1d]),
         OpenSourceDisclosure(
             id: "zimg", title: "zimg",
             license: "WTFPL", version: nil,
-            sourceURL: URL(string: "https://github.com/superuser404notfound/FFmpegBuild/tree/3.15.0")!,
+            sourceURL: ffmpegSource,
             licenses: [.zimg]),
         OpenSourceDisclosure(
             id: "libzvbi", title: "libzvbi",
             license: "LGPL-2.0-or-later, conveyed under LGPL-2.1; ure.c/ure.h under MIT",
             version: nil,
-            sourceURL: URL(string: "https://github.com/superuser404notfound/FFmpegBuild/tree/3.15.0")!,
+            sourceURL: ffmpegSource,
             licenses: [.lgpl21, .libzvbiMIT]),
         OpenSourceDisclosure(
             id: "libdovi", title: "libdovi",

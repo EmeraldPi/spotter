@@ -1,0 +1,124 @@
+name: Weekly playback dependencies
+
+on:
+  schedule:
+    - cron: '23 10 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weekly-playback-dependencies
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main' && github.repository == 'EmeraldPi/spotter'
+    runs-on: xcode-27
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      pull-requests: read
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    outputs:
+      locks: ${{ steps.verify.outputs.locks }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check for an existing update and find the latest stable release
+        id: discover
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          open=$(gh pr list --base main --state open --limit 1000 --json headRefName,isCrossRepository \
+            --jq '[.[] | select(.isCrossRepository == false) | select(.headRefName | startswith("automation/playback-"))] | length')
+          if [[ "$open" != 0 ]]; then
+            echo 'A dependency PR is already open.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          tag=$(gh release view --repo superuser404notfound/AetherEngine --json tagName --jq .tagName)
+          [[ "$tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Resolve both graphs and verify the proposed update
+        if: steps.discover.outputs.tag != ''
+        id: verify
+        env:
+          TAG: ${{ steps.discover.outputs.tag }}
+        run: |
+          set -euo pipefail
+          python3 -I scripts/test-dependency-update.py
+          work=$(mktemp -d)
+          git archive HEAD | tar -x -C "$work"
+          (
+            cd "$work"
+            python3 -I scripts/dependency-update.py prepare "$TAG"
+            swift package --package-path SpotterKit update
+            cp SpotterKit/Package.resolved Spotter.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+            xcodebuild -resolvePackageDependencies -project Spotter.xcodeproj -scheme Spotter \
+              -derivedDataPath "$RUNNER_TEMP/resolution"
+            jq -cs . Spotter.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved \
+              SpotterKit/Package.resolved > "$RUNNER_TEMP/locks.json"
+          )
+          locks=$(cat "$RUNNER_TEMP/locks.json")
+          result=$(python3 -I scripts/dependency-update.py apply <<< "$locks")
+          if [[ "$result" == unchanged ]]; then
+            echo 'Dependencies are current.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          scripts/rules-check.sh
+          swift test --package-path SpotterKit --force-resolved-versions
+          sources=SpotterKit/.build/checkouts
+          licenses=SpotterKit/Sources/SpotterAbout/Resources/Licenses
+          cmp "$sources/AetherEngine/LICENSE" "$licenses/AetherEngine-LICENSE.txt"
+          sed -n '8,29p' "$sources/AetherEngine/Sources/AetherEngine/Video/Metal/LineArtShaderSource.swift" \
+            | sed -E 's|^[[:space:]]*/// ?||' | cmp - "$licenses/Anime4K.MIT.txt"
+          for file in LGPL-2.1.txt dav1d.BSD-2-Clause.txt zimg.WTFPL.txt libzvbi-ure.MIT.txt; do
+            cmp "$sources/FFmpegBuild/LICENSES/$file" "$licenses/$file"
+          done
+          for platform in iOS tvOS; do
+            scheme=Spotter
+            if [[ "$platform" == tvOS ]]; then scheme=SpotterTV; fi
+            xcodebuild -quiet -project Spotter.xcodeproj -scheme "$scheme" -configuration Release \
+              -destination "generic/platform=$platform" -disableAutomaticPackageResolution \
+              -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGNING_ALLOWED=NO build
+          done
+          echo "locks=$locks" >> "$GITHUB_OUTPUT"
+
+  propose:
+    needs: check
+    if: needs.check.outputs.locks != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Reconstruct the update without executing dependency code
+        env:
+          LOCKS: ${{ needs.check.outputs.locks }}
+        run: |
+          set -euo pipefail
+          result=$(python3 -I scripts/dependency-update.py apply <<< "$LOCKS")
+          [[ "$result" == updated ]]
+          git diff --check
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -am 'chore: update playback dependencies'
+      - name: Open a review branch and pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$(gh api 'repos/{owner}/{repo}/commits/main' --jq .sha)" == "$GITHUB_SHA" ]]
+          branch="automation/playback-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          gh auth setup-git
+          git push origin "HEAD:refs/heads/$branch"
+          gh pr create --base main --head "$branch" --title 'chore: update playback dependencies' \
+            --body "Package tests and unsigned iOS/tvOS Release builds passed. Review licenses and upstream changes, then run the local simulator and release checks and smoke-test live playback and Multiview. Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
