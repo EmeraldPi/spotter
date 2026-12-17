@@ -89,14 +89,15 @@ import Testing
 
     // MARK: - Eligibility and fallback
 
-    @Test func ineligibleLeagueKeepsOriginalPollFallbackOnly() {
-        // Soccer is not site-eligible under the default set (#10 owns it) — production poll
-        // behavior is the fallback.
+    @Test func unverifiedSoccerSlugKeepsOriginalPollFallbackOnly() {
+        // #10: a soccer slug outside the eligible set (here `uefa.champions_league`, which
+        // has no in-repo provenance) never plans site requests under the default set —
+        // production poll behavior (the header poll query) is the fallback only. No wildcard.
         let plan = ScheduleRequestPlanner.plan(
-            targets: [target("7041", .soccer, "eng.1", "2026-11-17T20:00:00Z")], calendar: Self.newYork)
+            targets: [target("7041", .soccer, "uefa.champions_league", "2026-11-17T20:00:00Z")], calendar: Self.newYork)
         #expect(plan.requests.isEmpty)
         let fallback = plan.fallbackQueriesByEventID["7041"]
-        #expect(fallback == LeagueCatalog.pollQuery(for: League(id: "soccer/eng.1", sport: .soccer, slug: "eng.1", name: "EPL", abbreviation: "EPL")))
+        #expect(fallback == LeagueCatalog.pollQuery(for: League(id: "soccer/uefa.champions_league", sport: .soccer, slug: "uefa.champions_league", name: "UCL", abbreviation: "UCL")))
         #expect(fallback?.endpoint == .header)
         #expect(fallback?.dates == .range)
     }
@@ -334,6 +335,10 @@ import Testing
             ScoreboardLeagueKey(sport: .hockey, slug: "mens-college-hockey"),
             ScoreboardLeagueKey(sport: .hockey, slug: "womens-college-hockey"),
             ScoreboardLeagueKey(sport: .baseball, slug: "mlb"),
+            ScoreboardLeagueKey(sport: .soccer, slug: "eng.1"),
+            ScoreboardLeagueKey(sport: .soccer, slug: "eng.league_cup"),
+            ScoreboardLeagueKey(sport: .soccer, slug: "esp.copa_del_rey"),
+            ScoreboardLeagueKey(sport: .soccer, slug: "col.copa"),
         ])
     }
 
@@ -466,6 +471,143 @@ import Testing
             targets: [target("188-2026", .tennis, "atp", "2026-11-17T15:00:00Z")],
             calendar: Self.newYork)
         #expect(defaultPlan.requests.isEmpty)
+    }
+
+    // MARK: - #10 soccer rollout
+
+    /// #10: `eng.1` (Premier League; slug provenance: the baseline/header fixtures) is
+    /// default-eligible. A midday-UTC start plans exactly one single-date site request on
+    /// the UTC date (soccer=.utc per #06) with no `groups` param; two games in the same
+    /// competition/date deduplicate onto that one request (#03 Bradford pair shape), and
+    /// the fallback stays the original header poll query.
+    @Test func eng1IsDefaultEligibleOnUTCSlateWithOneDedupedRequest() {
+        let plan = ScheduleRequestPlanner.plan(
+            targets: [
+                target("401932185", .soccer, "eng.1", "2026-12-15T19:00:00Z"),
+                target("401932186", .soccer, "eng.1", "2026-12-15T19:00:00Z"),
+            ],
+            calendar: Self.newYork)
+        #expect(plan.requests.count == 1)
+        #expect(plan.requests[0].eventIDs == ["401932185", "401932186"])
+        #expect(plan.requests[0].date == "20261215")
+        #expect(
+            plan.requests[0].url.absoluteString
+                == "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates=20261215&limit=500")
+        #expect(!plan.requests[0].url.absoluteString.contains("groups="))
+        let fallback = plan.fallbackQueriesByEventID["401932185"]
+        #expect(fallback == LeagueCatalog.pollQuery(sport: .soccer, leagueSlug: "eng.1"))
+        #expect(fallback?.endpoint == .header && fallback?.dates == .range)
+    }
+
+    /// #10 date policy pin: a 00:30Z start belongs to the NEW UTC date for `eng.1` (with the
+    /// bounded adjacent previous date inside the 2h window), never the preceding US slate.
+    /// The injected New York calendar must not move it (device timezone irrelevant).
+    @Test func eng1EarlyUTCStartUsesUTCDateNotEasternSlate() {
+        let plan = ScheduleRequestPlanner.plan(
+            targets: [target("401932185", .soccer, "eng.1", "2026-12-15T00:30:00Z")],
+            calendar: Self.tokyo)
+        #expect(plan.requests.map(\.date) == ["20261214", "20261215"])
+        #expect(plan.requests.last { $0.date == "20261215" }?.eventIDs == ["401932185"])
+    }
+
+    /// #10 route table: under DEFAULT eligibility every enabled soccer slug plans exactly
+    /// one single-date site request on its UTC date with the exact URL (never `groups=`),
+    /// and every target's fallback stays its original header `pollQuery` for that slug.
+    /// Provenance: ticket-verified slugs (`esp.copa_del_rey` live-observed in #02; the
+    /// four-competition sample in the 157-game compatibility verification) — eligibility
+    /// keys match decoder-emitted slugs dynamically, so a slug with no live game is inert.
+    @Test func everyEnabledSoccerLeaguePlansExactSiteURLByDefault() {
+        for slug in ["eng.1", "eng.league_cup", "esp.copa_del_rey", "col.copa"] {
+            let plan = ScheduleRequestPlanner.plan(
+                targets: [target("7041", .soccer, slug, "2026-12-15T19:00:00Z")],
+                calendar: Self.newYork)
+            #expect(plan.requests.count == 1, "\(slug) plans site")
+            #expect(plan.requests.first?.date == "20261215", "\(slug) UTC date")
+            #expect(
+                plan.requests.first?.url.absoluteString
+                    == "https://site.api.espn.com/apis/site/v2/sports/soccer/\(slug)/scoreboard?dates=20261215&limit=500",
+                "\(slug) URL")
+            #expect(
+                plan.fallbackQueriesByEventID["7041"]
+                    == LeagueCatalog.pollQuery(sport: .soccer, leagueSlug: slug),
+                "\(slug) fallback")
+            #expect(LeagueCatalog.scoreboardDatePolicy(sport: .soccer, slug: slug) == .utc, "\(slug) .utc")
+        }
+    }
+
+    /// #10 same-slug dedup for a newly enabled league: the two ticket shootout events share
+    /// one `esp.copa_del_rey` site request for their competition/date.
+    @Test func copaDelReyPairSharesOneDedupedSiteRequestByDefault() {
+        let plan = ScheduleRequestPlanner.plan(
+            targets: [
+                target("401938072", .soccer, "esp.copa_del_rey", "2026-12-16T19:00:00Z"),
+                target("401938087", .soccer, "esp.copa_del_rey", "2026-12-16T19:00:00Z"),
+            ],
+            calendar: Self.newYork)
+        #expect(plan.requests.count == 1)
+        #expect(plan.requests[0].eventIDs == ["401938072", "401938087"])
+        #expect(
+            plan.requests[0].url.absoluteString
+                == "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.copa_del_rey/scoreboard?dates=20261216&limit=500")
+    }
+
+    /// #10 unverified-slug control: a soccer slug outside the eligible set (here
+    /// `uefa.champions_league`) never plans site under default eligibility and stays on its
+    /// coherent original header poll query — no wildcard. In a mixed poll the eligible
+    /// `eng.1` and `esp.copa_del_rey` targets both plan site (two requests) while the
+    /// unverified target keeps only its header fallback mapping.
+    @Test func unverifiedSoccerSlugsStayOffSiteByDefault() {
+        for slug in ["uefa.champions_league"] {
+            let plan = ScheduleRequestPlanner.plan(
+                targets: [target("7041", .soccer, slug, "2026-12-15T19:00:00Z")],
+                calendar: Self.newYork)
+            #expect(plan.requests.isEmpty, "\(slug) must not plan site by default")
+            let fallback = plan.fallbackQueriesByEventID["7041"]
+            #expect(fallback == LeagueCatalog.pollQuery(sport: .soccer, leagueSlug: slug), "\(slug) fallback")
+            #expect(fallback?.endpoint == .header && fallback?.dates == .range, "\(slug) header fallback")
+            #expect(!LeagueCatalog.siteScoreboardEligibleLeagues.contains(ScoreboardLeagueKey(sport: .soccer, slug: slug)))
+        }
+        let mixed = ScheduleRequestPlanner.plan(
+            targets: [
+                target("401932185", .soccer, "eng.1", "2026-12-15T19:00:00Z"),
+                target("401938072", .soccer, "esp.copa_del_rey", "2026-12-15T19:00:00Z"),
+                target("7041", .soccer, "uefa.champions_league", "2026-12-15T19:00:00Z"),
+            ],
+            calendar: Self.newYork)
+        #expect(mixed.requests.count == 2)
+        #expect(Set(mixed.requests.map(\.leagueSlug)) == ["eng.1", "esp.copa_del_rey"])
+        // Site-planned targets still carry their original poll query as the fallback mapping.
+        #expect(mixed.fallbackQueriesByEventID["401938072"] == LeagueCatalog.pollQuery(sport: .soccer, leagueSlug: "esp.copa_del_rey"))
+        #expect(mixed.fallbackQueriesByEventID["7041"] == LeagueCatalog.pollQuery(sport: .soccer, leagueSlug: "uefa.champions_league"))
+    }
+
+    /// #10 rollback at the planner seam: removing the `eng.1` key reverts only that league
+    /// to its original header poll query; a peer league (NBA) keeps planning onto site.
+    @Test func removingEng1FromEligibilityRevertsOnlyEng1() {
+        let eligible = LeagueCatalog.siteScoreboardEligibleLeagues
+            .subtracting([ScoreboardLeagueKey(sport: .soccer, slug: "eng.1")])
+        let plan = ScheduleRequestPlanner.plan(
+            targets: [
+                target("401932185", .soccer, "eng.1", "2026-12-15T19:00:00Z"),
+                target("4011", .basketball, "nba", "2026-12-15T19:00:00Z"),
+            ],
+            calendar: Self.newYork, eligibleLeagues: eligible)
+        #expect(plan.requests.count == 1)
+        #expect(plan.requests.first?.leagueSlug == "nba")
+        #expect(plan.fallbackQueriesByEventID["401932185"] == LeagueCatalog.pollQuery(sport: .soccer, leagueSlug: "eng.1"))
+        // Same one-key rollback for a newly enabled soccer league: `esp.copa_del_rey` off,
+        // `eng.1` (peer) stays on site.
+        let copaRolledBack = LeagueCatalog.siteScoreboardEligibleLeagues
+            .subtracting([ScoreboardLeagueKey(sport: .soccer, slug: "esp.copa_del_rey")])
+        let copaPlan = ScheduleRequestPlanner.plan(
+            targets: [
+                target("401938072", .soccer, "esp.copa_del_rey", "2026-12-16T19:00:00Z"),
+                target("401932185", .soccer, "eng.1", "2026-12-16T19:00:00Z"),
+            ],
+            calendar: Self.newYork, eligibleLeagues: copaRolledBack)
+        #expect(copaPlan.requests.count == 1)
+        #expect(copaPlan.requests.first?.leagueSlug == "eng.1")
+        #expect(copaPlan.fallbackQueriesByEventID["401938072"] == LeagueCatalog.pollQuery(sport: .soccer, leagueSlug: "esp.copa_del_rey"))
     }
 
     /// #08 rollback at the planner seam: without the men's-college-basketball key the plan emits

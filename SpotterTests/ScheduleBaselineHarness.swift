@@ -29,6 +29,21 @@ enum ScheduleBaseline {
     /// bounded fallback keep the header query above. Poll routes/holds/waits in baseline
     /// tests use this substring; seeding (full discovery) keeps `nbaLeague`.
     static let nbaSiteLeague = "/sports/basketball/nba/scoreboard"
+    /// #10: live `eng.1` soccer polls plan onto the single-date site scoreboard (UTC
+    /// slate); discovery stays the sport-wide header query and the bounded fallback keeps
+    /// the `eng.1` header poll query above (`soccerLeague`). Poll routes/holds/waits in
+    /// the #10 site tests use this substring; seeding keeps header discovery.
+    static let soccerSiteLeague = "/sports/soccer/eng.1/scoreboard"
+
+    /// Eligibility for the pre-#10 header-path suites (baseline characterization and #05
+    /// reconciliation): the production default with ALL enabled soccer slugs removed, so
+    /// soccer polls keep the exact header path those tests pin while every other league
+    /// (e.g. NBA, site-routed since #09) keeps its production routing. Site routing for
+    /// the soccer slugs themselves is pinned by the #10 tests, mirroring the #09 `[]` seam.
+    /// (Parent correction: production keys minus every soccer key, derived by sport
+    /// so future soccer catalog additions cannot silently leak into header-path tests.)
+    static let soccerHeaderEligibility: Set<ScoreboardLeagueKey> =
+        LeagueCatalog.siteScoreboardEligibleLeagues.filter { $0.sport != .soccer }
 
     /// Calendar-aligned kickoff: today (local) and at most 1 h ago, so feed day-membership
     /// assertions are meaningful at any local time (incl. shortly after midnight, where a plain
@@ -67,6 +82,47 @@ enum ScheduleBaseline {
             return dayStart.addingTimeInterval(-safe)
         }
         return nextDayStart.addingTimeInterval(-2.5 * 3600)
+    }
+
+    /// Deterministic soccer poll instant (#10): an instant in the past, strictly inside
+    /// soccer's 4h live ceiling, at least 2h from both UTC midnights (soccer plans on the
+    /// UTC slate, so the planner emits exactly one date) — at any wall-clock time,
+    /// including near UTC midnight. UTC has no DST, so the derivation is pure interval
+    /// arithmetic on the UTC day containing `now`:
+    /// - `now` in [00:00, 02:00) UTC: kickoff = UTC midnight \u{2212} 2h (age 2\u{2013}4h, exactly 2h
+    ///   before the boundary);
+    /// - `now` in [02:00, 03:00) UTC: kickoff = midnight + 2h (age 0\u{2013}1h, exactly 2h after);
+    /// - `now` in [03:00, 23:00) UTC: kickoff = now \u{2212} 1h (inside the safe band);
+    /// - `now` in [23:00, 24:00) UTC: kickoff = midnight + 22h (age 1\u{2013}2h, exactly 2h
+    ///   before the next boundary).
+    /// Exactly-2h distances do not trip the planner's strictly-inside-2h adjacent window.
+    static func utcSafeKickoff(now: Date = Date()) -> Date {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let dayStart = calendar.startOfDay(for: now)
+        let sinceMidnight = now.timeIntervalSince(dayStart)
+        let hour: TimeInterval = 3600
+        if sinceMidnight < 2 * hour { return dayStart.addingTimeInterval(-2 * hour) }
+        if sinceMidnight < 3 * hour { return dayStart.addingTimeInterval(2 * hour) }
+        if sinceMidnight < 23 * hour { return now.addingTimeInterval(-hour) }
+        return dayStart.addingTimeInterval(22 * hour)
+    }
+
+    /// Hosted soccer poll instant (#10): the calendar-aligned kickoff (today-local, at most
+    /// 1h ago) when it already sits in the UTC-safe band (at least 2h from both UTC
+    /// midnights, so exactly one site request plans), otherwise `utcSafeKickoff`. Always
+    /// in the past and strictly inside soccer's 4h live ceiling; the aligned branch keeps
+    /// feed day-membership assertions meaningful wherever the aligned instant is safe.
+    static func soccerKickoff(now: Date = Date(), calendar: Calendar = .current) -> Date {
+        let aligned = alignedKickoff(now: now, calendar: calendar)
+        var utcCalendar = Calendar(identifier: .gregorian)
+        utcCalendar.timeZone = TimeZone(identifier: "UTC")!
+        let dayStart = utcCalendar.startOfDay(for: aligned)
+        let hour: TimeInterval = 3600
+        if aligned >= dayStart.addingTimeInterval(2 * hour), aligned <= dayStart.addingTimeInterval(22 * hour) {
+            return aligned
+        }
+        return utcSafeKickoff(now: now)
     }
 
     /// Identity of the snapshot cache file for save counting: `JSONFileStore.save` writes with
@@ -226,6 +282,41 @@ enum ScheduleBaseline {
         return try! JSONSerialization.data(withJSONObject: root, options: [.sortedKeys])
     }
 
+    /// Site-scoreboard shape of synthetic `eng.1` soccer events (#10 poll path):
+    /// `{"leagues":[{slug…}],"events":[{…,"status":{"type":…},"competitions":[{competitors:[{team:{…}}]}]}]}`.
+    /// Decodes through the real `ESPNScoreboardDecoder` to the same identities/scores as the
+    /// header payloads; only the envelope differs, which is exactly the route under test.
+    static func soccerSitePayload(kickoff: Date, events: [EventSpec]) -> Data {
+        let formatter = ISO8601DateFormatter()
+        let date = formatter.string(from: kickoff)
+        func siteCompetitor(_ teamID: String, _ side: String, _ name: String, _ abbreviation: String, _ score: String) -> [String: Any] {
+            ["id": teamID, "homeAway": side, "score": score,
+             "team": ["id": teamID, "displayName": name, "abbreviation": abbreviation]]
+        }
+        let eventObjects: [[String: Any]] = events.map { event in
+            let statusType: [String: Any] = ["state": event.state, "completed": event.state == "post", "shortDetail": event.shortDetail, "detail": event.shortDetail]
+            return [
+                "id": event.id,
+                "date": date,
+                "name": "\(event.awayName) at \(event.homeName)",
+                "shortName": "\(event.awayAbbreviation) @ \(event.homeAbbreviation)",
+                "status": ["type": statusType],
+                "competitions": [[
+                    "status": ["type": statusType],
+                    "competitors": [
+                        siteCompetitor(event.awayTeamID, "away", event.awayName, event.awayAbbreviation, event.awayScore),
+                        siteCompetitor(event.homeTeamID, "home", event.homeName, event.homeAbbreviation, event.homeScore),
+                    ],
+                ]],
+            ]
+        }
+        let root: [String: Any] = [
+            "leagues": [["slug": "eng.1", "name": "Premier League", "abbreviation": "EPL"]],
+            "events": eventObjects,
+        ]
+        return try! JSONSerialization.data(withJSONObject: root, options: [.sortedKeys])
+    }
+
     /// The games a payload decodes to through the real header decoder — used to seed caches so
     /// "unchanged" comparisons exercise real decoded equality, not hand-built copies.
     static func decodedGames(_ payload: Data) throws -> [Game] {
@@ -245,12 +336,18 @@ enum ScheduleBaseline {
     }
 
     /// Real store over the gated loader, manual clock, and an explicit temp cache file.
-    static func makeStore(loader: GatedScheduleLoader, cache: JSONFileStore<ScheduleSnapshot>, clock: ManualPlaybackClock) -> ScheduleStore {
+    /// `eligibleLeagues` defaults to production eligibility; only suites whose subject is
+    /// the original header poll path pass a reduced set (see `soccerHeaderEligibility`).
+    static func makeStore(
+        loader: GatedScheduleLoader, cache: JSONFileStore<ScheduleSnapshot>, clock: ManualPlaybackClock,
+        eligibleLeagues: Set<ScoreboardLeagueKey> = LeagueCatalog.siteScoreboardEligibleLeagues
+    ) -> ScheduleStore {
         ScheduleStore(
             client: ESPNScheduleClient(loader: loader, sleep: { _ in }),
             cache: cache,
             sleep: { try await clock.sleep($0) },
-            elapsed: { clock.now })
+            elapsed: { clock.now },
+            siteScoreboardEligibleLeagues: eligibleLeagues)
     }
 
     /// A temp cache file pre-seeded with `games` as the last snapshot; caller removes the file.

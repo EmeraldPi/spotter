@@ -44,14 +44,25 @@ public enum LeagueCatalog {
     /// hockey and baseball leagues. Removing a key is the one-switch rollback to that
     /// league's original poll query, independent of hero scheduling. Every other slug stays OFF
     /// (planner falls back to the original poll query) until individually validated. Discovery
-    /// (`defaultQueries`) is unaffected either way.
+    /// (`defaultQueries`) is unaffected either way — in particular the sport-wide soccer
+    /// header discovery query stays exactly as it was.
     ///
     /// #09 scope: slugs are spelled exactly as in `defaultQueries` or in recorded fixture
     /// league entries (`header-hockey-discovery.json` for nhl/men's/women's college hockey,
     /// `personalized-baseball-offseason.json` for mlb) — no invented slugs. PWHL, college
     /// baseball, the World Baseball Classic and the Dominican winter league have no
     /// in-repo catalog slug/league entry and stay OFF as excluded-unproven (see the #09
-    /// odd doc); soccer stays OFF for #10; tennis/MMA are hard-excluded by the planner.
+    /// odd doc); tennis/MMA are hard-excluded by the planner.
+    ///
+    /// #10 scope: the four ticket-verified soccer slugs join the set — `eng.1`,
+    /// `eng.league_cup`, `esp.copa_del_rey`, `col.copa`. Provenance: `eng.1` is spelled in
+    /// the baseline/personalized fixtures; `esp.copa_del_rey` and `col.copa` were
+    /// live-sampled in the #02 research (Sevilla–Cartagena `401938072` FT-Pens ticks;
+    /// Colombia `soccer2_colcopa`); `eng.league_cup` rests on the #10 ticket's
+    /// verified-slug list (parent record, no in-repo evidence). Eligibility keys
+    /// match decoder-emitted league slugs dynamically, so a slug with no live game is inert.
+    /// Every other soccer slug (e.g. `uefa.champions_league`) keeps its original header
+    /// poll query — still no sport-wide wildcard.
     public static let siteScoreboardEligibleLeagues: Set<ScoreboardLeagueKey> = [
         ScoreboardLeagueKey(sport: .football, slug: "college-football"),
         ScoreboardLeagueKey(sport: .football, slug: "nfl"),
@@ -63,6 +74,10 @@ public enum LeagueCatalog {
         ScoreboardLeagueKey(sport: .hockey, slug: "mens-college-hockey"),
         ScoreboardLeagueKey(sport: .hockey, slug: "womens-college-hockey"),
         ScoreboardLeagueKey(sport: .baseball, slug: "mlb"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "eng.1"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "eng.league_cup"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "esp.copa_del_rey"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "col.copa"),
     ]
 
     /// Slate-date policy per league/sport for single-day site queries. Declared per league so
@@ -82,6 +97,9 @@ public enum LeagueCatalog {
              (.hockey, "nhl"), (.hockey, "mens-college-hockey"), (.hockey, "womens-college-hockey"),
              (.baseball, "mlb"):
             .eastern
+        case (.soccer, "eng.1"), (.soccer, "eng.league_cup"),
+             (.soccer, "esp.copa_del_rey"), (.soccer, "col.copa"):
+            .utc
         case (.soccer, _), (.tennis, _):
             .utc
         default:

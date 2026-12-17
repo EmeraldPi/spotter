@@ -32,12 +32,16 @@ import Testing
         #expect(atp == LeagueQuery(sport: .tennis, leagueSlug: nil, endpoint: .header, dates: .perDay))
     }
 
-    /// #09 rollout: the eligible set is exactly the ten verified slugs (college football and
-    /// NCAAM from #06/#08 plus NFL, NBA, WNBA, NCAAW, NHL, both college hockey leagues and
-    /// MLB). Every slug is spelled as it appears in `defaultQueries` or a recorded fixture
-    /// league entry — no invented slugs; soccer (#10), tennis, MMA, PWHL, college baseball,
-    /// World Baseball Classic and the Dominican winter league stay OFF (see the #09 odd doc).
-    /// Discovery is unchanged (NCAAM/NCAAW discovery queries stay header range + `groups=50`).
+    /// #09 rollout + #10 soccer: the eligible set is exactly the ten verified slugs from #09
+    /// (college football and NCAAM from #06/#08 plus NFL, NBA, WNBA, NCAAW, NHL, both college
+    /// hockey leagues and MLB) plus the four ticket-verified soccer slugs from #10
+    /// (`eng.1`, `eng.league_cup`, `esp.copa_del_rey`, `col.copa`). Provenance: `eng.1` is in
+    /// the baseline/header fixtures; `esp.copa_del_rey` was live-observed in #02
+    /// (Sevilla–Cartagena FT-Pens ticks) and the four-competition sample in the 157-game
+    /// compatibility verification behind the #10 ticket — no invented fixture claim here.
+    /// Tennis, MMA, PWHL, college baseball, World Baseball Classic, the Dominican winter
+    /// league and every unverified soccer slug (e.g. `uefa.champions_league`) stay OFF.
+    /// Discovery is unchanged (sport-wide soccer header in `defaultQueries`).
     @Test func siteScoreboardEligibilityDefaults() {
         #expect(LeagueCatalog.siteScoreboardEligibleLeagues == [
             ScoreboardLeagueKey(sport: .football, slug: "college-football"),
@@ -50,10 +54,26 @@ import Testing
             ScoreboardLeagueKey(sport: .hockey, slug: "mens-college-hockey"),
             ScoreboardLeagueKey(sport: .hockey, slug: "womens-college-hockey"),
             ScoreboardLeagueKey(sport: .baseball, slug: "mlb"),
+            ScoreboardLeagueKey(sport: .soccer, slug: "eng.1"),
+            ScoreboardLeagueKey(sport: .soccer, slug: "eng.league_cup"),
+            ScoreboardLeagueKey(sport: .soccer, slug: "esp.copa_del_rey"),
+            ScoreboardLeagueKey(sport: .soccer, slug: "col.copa"),
         ])
         let discovery = LeagueCatalog.defaultQueries.first { $0.leagueSlug == "mens-college-basketball" }
         #expect(discovery?.sport == .basketball)
         #expect(discovery?.endpoint == .header && discovery?.dates == .range && discovery?.groups == "50")
+    }
+
+    /// #10: the four enabled soccer slugs resolve to the UTC slate policy (#06 soccer=.utc,
+    /// unchanged) — a start just after UTC midnight belongs to the new UTC date, not the
+    /// preceding US evening — and the sport-wide header discovery query is untouched.
+    @Test func enabledSoccerLeaguesUseUTCSlatePolicy() {
+        for slug in ["eng.1", "eng.league_cup", "esp.copa_del_rey", "col.copa"] {
+            #expect(LeagueCatalog.scoreboardDatePolicy(sport: .soccer, slug: slug) == .utc, "\(slug) .utc")
+            #expect(LeagueCatalog.siteScoreboardEligibleLeagues.contains(ScoreboardLeagueKey(sport: .soccer, slug: slug)), "\(slug) eligible")
+        }
+        let discovery = LeagueCatalog.defaultQueries.first { $0.sport == .soccer }
+        #expect(discovery?.leagueSlug == nil && discovery?.endpoint == .header && discovery?.dates == .range)
     }
 
     /// #09: every enabled hockey/baseball slug resolves to the Eastern slate policy (the #06

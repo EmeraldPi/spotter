@@ -114,7 +114,11 @@ struct ScheduleBaselineTests {
         }
         let (cache, file) = Baseline.emptyCache()
         let clock = ManualPlaybackClock()
-        let store = Baseline.makeStore(loader: loader, cache: cache, clock: clock)
+        // #10: this suite characterizes store/poll-loop semantics on the original soccer
+        // header poll path, so `eng.1` eligibility is removed (every other league keeps
+        // production routing, e.g. NBA site legs). `eng.1` site routing is pinned by the
+        // #10 reconciliation tests.
+        let store = Baseline.makeStore(loader: loader, cache: cache, clock: clock, eligibleLeagues: Baseline.soccerHeaderEligibility)
         await store.start()
         #expect(store.gamesRevision == 1)
         #expect(Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "39' 0–2 live")
@@ -208,7 +212,7 @@ struct ScheduleBaselineTests {
         let loader = Baseline.baselineLoader()
         await loader.setRoute(matching: "espn.com", steps: [.ok(Data(), status: 404)])
         let clock = ManualPlaybackClock()
-        let store = Baseline.makeStore(loader: loader, cache: cache, clock: clock)
+        let store = Baseline.makeStore(loader: loader, cache: cache, clock: clock, eligibleLeagues: Baseline.soccerHeaderEligibility)
         await store.start()  // Cache publishes; the failed full fetch leaves `lastFullFetch` aged.
         #expect(Date().timeIntervalSince(setupStart) < 1, "299s slack guard: aged setup consumed the 1s boundary slack")
         #expect(store.hasLoaded)

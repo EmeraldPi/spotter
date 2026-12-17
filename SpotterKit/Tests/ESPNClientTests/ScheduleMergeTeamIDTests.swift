@@ -687,10 +687,10 @@ import Testing
     private func rolloutGame(
         league: League, state: GameState, detail: String,
         awayScore: String?, homeScore: String?, awayName: String = "Away", homeName: String = "Home",
-        broadcasts: [Broadcast] = [], logos: Bool = false
+        broadcasts: [Broadcast] = [], logos: Bool = false, id: String? = nil
     ) -> Game {
         Game(
-            id: Self.eventID, league: league, startDate: Self.start,
+            id: id ?? Self.eventID, league: league, startDate: Self.start,
             name: "\(awayName) at \(homeName)", shortName: "AWY @ HOM",
             status: GameStatus(state: state, shortDetail: detail, detail: detail),
             away: competitor(
@@ -805,5 +805,135 @@ import Testing
             result: ScheduleFetchResult(
                 games: [discoveryCopy(state: .final)], failedQueries: [], attemptedQueryCount: 1))
         #expect(cancelled.first { $0.id == Self.eventID }?.status.state == .final)
+    }
+
+    // MARK: #10 soccer clocks, corrections and shootouts at the merge seam
+
+    private var eplLeague: League {
+        League(id: "soccer/eng.1", sport: .soccer, slug: "eng.1", name: "Premier League", abbreviation: "EPL")
+    }
+
+    /// #10 Colombia pattern (merge seam, synthetic in-test games): a halftime discovery copy
+    /// vs a site 86' copy at the same score — the clock-only advance is accepted and
+    /// adopted by team ID, scores/team identity/broadcasts survive. Stoppage-time clocks
+    /// (`90+3'`, `45+2'`) adopt as opaque display strings: minute strings are never
+    /// compared and full time is never inferred from elapsed wall time (an `in` payload
+    /// at `90+3'` stays live, however long the match has run).
+    @Test func soccerClockOnlyAdvanceAndStoppageTimeAdoptWithoutInferringFinal() {
+        let halftime = rolloutGame(
+            league: eplLeague, state: .live, detail: "45'",
+            awayScore: "1", homeScore: "1", broadcasts: discoveryBroadcasts, logos: true)
+        let eightySix = rolloutGame(
+            league: eplLeague, state: .live, detail: "86'",
+            awayScore: "1", homeScore: "1")
+        let merged = ScheduleMerge.mergingLiveUpdate(cached: halftime, incoming: eightySix)
+        #expect(merged != nil, "same-score clock advance is valid covered play")
+        #expect(merged?.status.detail == "86'" && merged?.status.shortDetail == "86'")
+        #expect(merged?.away.score == "1" && merged?.home.score == "1")
+        #expect(merged?.away.key == halftime.away.key && merged?.home.key == halftime.home.key)
+        #expect(merged?.broadcasts == halftime.broadcasts)
+        #expect(merged?.home.logoURL == halftime.home.logoURL)
+
+        for stoppage in ["45+2'", "90+3'"] {
+            let incoming = rolloutGame(
+                league: eplLeague, state: .live, detail: stoppage, awayScore: "1", homeScore: "1")
+            let stoppageMerged = ScheduleMerge.mergingLiveUpdate(cached: halftime, incoming: incoming)
+            #expect(stoppageMerged?.status.state == .live, "\(stoppage) stays live; FT never inferred")
+            #expect(stoppageMerged?.status.detail == stoppage)
+        }
+    }
+
+    /// #10: a real break (halftime) with a stationary clock is valid unchanged data — it
+    /// merges to a no-op identical game and counts as covered (coverage resets downstream),
+    /// never as a failure. A site FT then progresses over it before any header copy.
+    @Test func soccerHalftimeStationaryClockIsValidUnchangedAndFTProgresses() {
+        let halftime = rolloutGame(
+            league: eplLeague, state: .live, detail: "45'",
+            awayScore: "0", homeScore: "0", broadcasts: discoveryBroadcasts)
+        let unchanged = rolloutGame(
+            league: eplLeague, state: .live, detail: "45'",
+            awayScore: "0", homeScore: "0")
+        #expect(ScheduleMerge.mergingLiveUpdate(cached: halftime, incoming: unchanged) == halftime)
+        let coverage = ScheduleMerge.mergingPollWithCoverage(cached: [halftime], polled: [unchanged])
+        #expect(coverage.coveredIDs == [Self.eventID] && coverage.uncoveredIDs.isEmpty)
+
+        let ft = rolloutGame(league: eplLeague, state: .final, detail: "FT", awayScore: "2", homeScore: "0")
+        let progressed = ScheduleMerge.mergingPoll(cached: [halftime], polled: [ft]).first { $0.id == Self.eventID }
+        #expect(progressed?.status.state == .final && progressed?.status.detail == "FT")
+        #expect(progressed?.away.score == "2" && progressed?.home.score == "0")
+        #expect(progressed?.broadcasts == halftime.broadcasts)
+    }
+
+    /// #10: a legitimate downward correction (2 to 1) at 86' on the same team IDs is
+    /// adopted by team ID — corrections are never rejected as regressions.
+    @Test func soccerDownwardScoreCorrectionByTeamIDIsAdopted() {
+        let cached = rolloutGame(
+            league: eplLeague, state: .live, detail: "86'", awayScore: "2", homeScore: "0",
+            broadcasts: discoveryBroadcasts)
+        let corrected = rolloutGame(
+            league: eplLeague, state: .live, detail: "86'", awayScore: "1", homeScore: "0")
+        let merged = ScheduleMerge.mergingPoll(cached: [cached], polled: [corrected]).first { $0.id == Self.eventID }
+        #expect(merged?.away.score == "1" && merged?.home.score == "0")
+        #expect(merged?.away.key == cached.away.key && merged?.home.key == cached.home.key)
+        #expect(merged?.broadcasts == cached.broadcasts)
+    }
+
+    /// #10: postponement arrives as an unmodelled state string, which the decoder maps to
+    /// `.unknown`; at the merge seam such a copy is uncovered — the cached game is left
+    /// untouched (never adopted as live play, never a coverage reset).
+    @Test func soccerPostponedUnknownCopyIsUncovered() {
+        let cached = rolloutGame(
+            league: eplLeague, state: .live, detail: "86'", awayScore: "1", homeScore: "1")
+        let postponed = rolloutGame(
+            league: eplLeague, state: .unknown, detail: "Postponed", awayScore: "1", homeScore: "1")
+        #expect(ScheduleMerge.mergingLiveUpdate(cached: cached, incoming: postponed) == nil)
+        let result = ScheduleMerge.mergingPollWithCoverage(cached: [cached], polled: [postponed])
+        #expect(result.uncoveredIDs == [Self.eventID] && result.coveredIDs.isEmpty)
+        #expect(result.games == [cached])
+    }
+
+    /// #10 shootouts (merge seam; synthetic games, IDs are the ticket's): extra-time
+    /// 1-1 live play progresses to FT-Pens final. The normalized `post`/`FT-Pens` status
+    /// and detail are preserved verbatim, regulation goals stay 1-1 — no fabricated draw
+    /// winner is synthesized and no shootout tally is summed into the scores (the model
+    /// has no shootout fields; see the #10 odd doc representation limit). Broadcasts
+    /// survive, exactly as for any site-scoreboard final.
+    @Test func soccerFTPensFinalPreservesRegulationScoreAndDetail() {
+        let copaLeague = League(id: "soccer/esp.copa_del_rey", sport: .soccer, slug: "esp.copa_del_rey", name: "Copa del Rey", abbreviation: "ESP")
+        for (eventID, awayName, homeName) in [
+            ("401938072", "Cartagena", "Sevilla"),
+            ("401938087", "Antequera", "Villarreal"),
+        ] {
+            let extraTime = rolloutGame(
+                league: copaLeague, state: .live, detail: "120'",
+                awayScore: "1", homeScore: "1", awayName: awayName, homeName: homeName,
+                broadcasts: discoveryBroadcasts, id: eventID)
+            let pens = rolloutGame(
+                league: copaLeague, state: .final, detail: "FT-Pens",
+                awayScore: "1", homeScore: "1", awayName: awayName, homeName: homeName, id: eventID)
+            let merged = ScheduleMerge.mergingPoll(cached: [extraTime], polled: [pens]).first { $0.id == eventID }
+            #expect(merged?.status.state == .final, "\(eventID) FT-Pens is final")
+            #expect(merged?.status.shortDetail == "FT-Pens" && merged?.status.detail == "FT-Pens", "\(eventID) detail preserved")
+            #expect(merged?.away.score == "1" && merged?.home.score == "1", "\(eventID) regulation goals only, never goals+tallies")
+            #expect(merged?.away.key == extraTime.away.key && merged?.home.key == extraTime.home.key, "\(eventID) team IDs")
+            #expect(merged?.broadcasts == extraTime.broadcasts, "\(eventID) broadcasts survive")
+        }
+    }
+
+    /// #10 Bradford terminal pin (merge seam): once a confirmed FT is accepted, a stale
+    /// live copy (39' 0-2) arriving afterwards cannot revive it — the final play and
+    /// detail win in `mergingPoll` (the #05 final protection), whichever feed delivered it.
+    @Test func soccerStaleLiveCopyAfterFinalCannotReviveLivePlay() {
+        let cachedFT = rolloutGame(
+            league: eplLeague, state: .final, detail: "FT", awayScore: "5", homeScore: "0",
+            awayName: "Manchester City", homeName: "Bradford", broadcasts: discoveryBroadcasts,
+            id: "401932185")
+        let staleLive = rolloutGame(
+            league: eplLeague, state: .live, detail: "39'", awayScore: "2", homeScore: "0",
+            awayName: "Manchester City", homeName: "Bradford", id: "401932185")
+        let merged = ScheduleMerge.mergingPoll(cached: [cachedFT], polled: [staleLive]).first { $0.id == "401932185" }
+        #expect(merged?.status.state == .final && merged?.status.detail == "FT")
+        #expect(merged?.away.score == "5" && merged?.home.score == "0")
+        #expect(merged?.broadcasts == cachedFT.broadcasts)
     }
 }

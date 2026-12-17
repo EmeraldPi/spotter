@@ -695,6 +695,270 @@ import Testing
         #expect(result.games.map(\.id) == ["4011"])
         #expect(result.report?.queries.first?.matchedTargetCount == 1)
     }
+
+    // MARK: - #10 soccer targeted fetch and decoding (default eligibility)
+
+    static let soccerSiteRule = "site/v2/sports/soccer/eng.1/scoreboard"
+    static let soccerHeaderRule = "league=eng.1"
+    static let soccerSiteURL =
+        "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates=20261215&limit=500"
+    static let soccerHeaderURL =
+        "https://site.web.api.espn.com/apis/v2/scoreboard/header?sport=soccer&league=eng.1&dates=20261116-20261119&limit=500"
+
+    private struct SoccerPayloadGame {
+        var id: String
+        var awayID: String
+        var homeID: String
+        var awayScore: String
+        var homeScore: String
+        var state: String = "in"
+        var detail: String = "39'"
+    }
+
+    private func soccerSitePayload(_ games: [SoccerPayloadGame]) -> Data {
+        let events = games.map { game in
+            #"{"id":"\#(game.id)","date":"2026-12-15T19:00:00Z","name":"Away at Home","shortName":"AWY @ HOM","status":{"type":{"state":"\#(game.state)","shortDetail":"\#(game.detail)","detail":"\#(game.detail)"}},"competitions":[{"competitors":[{"id":"\#(game.awayID)","homeAway":"away","score":"\#(game.awayScore)","team":{"id":"\#(game.awayID)","displayName":"Away Team"}},{"id":"\#(game.homeID)","homeAway":"home","score":"\#(game.homeScore)","team":{"id":"\#(game.homeID)","displayName":"Home Team"}}]}]}"#
+        }.joined(separator: ",")
+        return Data(#"{"leagues":[{"slug":"eng.1","name":"Premier League","abbreviation":"EPL"}],"events":[\#(events)]}"#.utf8)
+    }
+
+    private func soccerHeaderPayload(_ games: [SoccerPayloadGame]) -> Data {
+        let events = games.map { game in
+            #"{"id":"\#(game.id)","date":"2026-12-15T19:00:00Z","name":"Away at Home","shortName":"AWY @ HOM","fullStatus":{"type":{"state":"\#(game.state)","shortDetail":"\#(game.detail)","detail":"\#(game.detail)"}},"competitors":[{"id":"\#(game.awayID)","homeAway":"away","score":"\#(game.awayScore)","displayName":"Away Team"},{"id":"\#(game.homeID)","homeAway":"home","score":"\#(game.homeScore)","displayName":"Home Team"}]}"#
+        }.joined(separator: ",")
+        return Data(#"{"sports":[{"slug":"soccer","leagues":[{"slug":"eng.1","name":"Premier League","abbreviation":"EPL","events":[\#(events)]}]}]}"#.utf8)
+    }
+
+    private func cachedSoccerGame(
+        _ id: String, awayID: String, homeID: String, awayScore: String, homeScore: String,
+        detail: String = "39'", state: GameState = .live,
+        broadcasts: [Broadcast] = []
+    ) -> Game {
+        let league = League(id: "soccer/eng.1", sport: .soccer, slug: "eng.1", name: "Premier League", abbreviation: "EPL")
+        func competitor(_ teamID: String, _ score: String, isHome: Bool) -> Competitor {
+            Competitor(
+                key: TeamKey(leagueID: league.id, teamID: teamID),
+                displayName: isHome ? "Home Team" : "Away Team",
+                shortName: isHome ? "HOM" : "AWY", abbreviation: isHome ? "HOM" : "AWY",
+                location: nil, colorHex: nil, alternateColorHex: nil,
+                logoURL: isHome ? URL(string: "https://example.invalid/home.png") : nil,
+                logoDarkURL: nil, score: score, isHome: isHome)
+        }
+        return Game(
+            id: id, league: league,
+            startDate: ISO8601DateFormatter().date(from: "2026-12-15T19:00:00Z")!,
+            name: "Away at Home", shortName: "AWY @ HOM",
+            status: GameStatus(state: state, shortDetail: detail, detail: detail),
+            away: competitor(awayID, awayScore, isHome: false),
+            home: competitor(homeID, homeScore, isHome: true),
+            broadcasts: broadcasts)
+    }
+
+    /// Default eligibility (#10): no injection — `eng.1` plans onto the site endpoint.
+    private func soccerPlan(ids: [String]) -> ScheduleRequestPlan {
+        ScheduleRequestPlanner.plan(
+            targets: ids.map {
+                ScheduleRequestPlanner.Target(
+                    eventID: $0, sport: .soccer, leagueSlug: "eng.1",
+                    scheduledStart: ISO8601DateFormatter().date(from: "2026-12-15T19:00:00Z")!)
+            },
+            calendar: calendar)
+    }
+
+    private var soccerBroadcasts: [Broadcast] {
+        [Broadcast(name: "Sky Sports", shortName: "SKY", callLetters: nil, slug: "sky", medium: .tv, isNational: false, priority: 1)]
+    }
+
+    /// #10 Bradford pattern through the targeted fetch: cached live 39' 0-2 (synthetic
+    /// stand-in teams in this suite) vs a site FT 0-5 covering both games of the
+    /// competition/date in ONE deduped request — no fallback, correct team IDs, and the
+    /// cached broadcasts/logo survive the merge (broadcast/channel matches stay intact).
+    @Test func soccerSiteFTAcceptedForBradfordPairInOneDedupedRequest() async {
+        let cached = [
+            cachedSoccerGame("401932185", awayID: "902", homeID: "901", awayScore: "2", homeScore: "0", broadcasts: soccerBroadcasts),
+            cachedSoccerGame("401932186", awayID: "903", homeID: "904", awayScore: "1", homeScore: "1"),
+        ]
+        let ft = SoccerPayloadGame(id: "401932185", awayID: "902", homeID: "901", awayScore: "5", homeScore: "0", state: "post", detail: "FT")
+        let second = SoccerPayloadGame(id: "401932186", awayID: "903", homeID: "904", awayScore: "1", homeScore: "1", detail: "40'")
+        let loader = ScriptedScheduleLoader([(Self.soccerSiteRule, [.ok(soccerSitePayload([ft, second]))])])
+        let log = TargetedResultLog()
+        let result = await fetchTargeted(
+            loader: loader, clock: ScheduleTestClock(autoAdvance: true),
+            plan: soccerPlan(ids: ["401932185", "401932186"]), cached: cached,
+            onResult: { query, games in await log.append(query, games) })
+
+        #expect(await requestedURLs(loader) == [Self.soccerSiteURL])
+        #expect(await loader.attempts(matching: Self.soccerHeaderRule) == 0)
+        #expect(await log.delivers() == [["401932185", "401932186"]])
+        let merge = ScheduleMerge.mergingPollWithCoverage(cached: cached, polled: result.games)
+        #expect(merge.coveredIDs == ["401932185", "401932186"] && merge.uncoveredIDs.isEmpty)
+        let bradford = merge.games.first { $0.id == "401932185" }
+        #expect(bradford?.status.state == .final && bradford?.status.detail == "FT")
+        #expect(bradford?.home.score == "0" && bradford?.away.score == "5")
+        #expect(bradford?.home.key.teamID == "901" && bradford?.away.key.teamID == "902")
+        #expect(bradford?.broadcasts == soccerBroadcasts)
+        #expect(bradford?.home.logoURL == cached[0].home.logoURL)
+        #expect(result.report?.queries.first?.matchedTargetCount == 2)
+    }
+
+    /// #10 Colombia pattern through the targeted fetch (synthetic teams): discovery/
+    /// league halftime vs site 86' at the same score — the clock-only advance is accepted,
+    /// published (delivered) and covered with no fallback; a stoppage-time clock adopts
+    /// as opaque display and stays live; a stationary halftime clock is valid unchanged
+    /// covered data (no fallback, merge no-op); then site FT is accepted directly.
+    @Test func soccerClockOnlyStoppageHalftimeAndFTAdvanceThroughSite() async {
+        let halftimeCached = cachedSoccerGame("7041", awayID: "11", homeID: "22", awayScore: "1", homeScore: "1", detail: "45'")
+        // Stationary halftime clock: valid unchanged, covered, no fallback.
+        let htLoader = ScriptedScheduleLoader([(Self.soccerSiteRule, [.ok(soccerSitePayload([
+            SoccerPayloadGame(id: "7041", awayID: "11", homeID: "22", awayScore: "1", homeScore: "1", detail: "45'")
+        ]))])])
+        let htResult = await fetchTargeted(loader: htLoader, clock: ScheduleTestClock(autoAdvance: true), plan: soccerPlan(ids: ["7041"]), cached: [halftimeCached])
+        #expect(await requestedURLs(htLoader) == [Self.soccerSiteURL])
+        #expect(ScheduleMerge.mergingPoll(cached: [halftimeCached], polled: htResult.games) == [halftimeCached])
+        #expect(htResult.report?.queries.first?.matchedTargetCount == 1)
+        // Clock-only advance to 86' at the same score.
+        let advLoader = ScriptedScheduleLoader([(Self.soccerSiteRule, [.ok(soccerSitePayload([
+            SoccerPayloadGame(id: "7041", awayID: "11", homeID: "22", awayScore: "1", homeScore: "1", detail: "86'")
+        ]))])])
+        let advResult = await fetchTargeted(loader: advLoader, clock: ScheduleTestClock(autoAdvance: true), plan: soccerPlan(ids: ["7041"]), cached: [halftimeCached])
+        #expect(await advLoader.attempts(matching: Self.soccerHeaderRule) == 0)
+        let advanced = ScheduleMerge.mergingPoll(cached: [halftimeCached], polled: advResult.games).first { $0.id == "7041" }
+        #expect(advanced?.status.state == .live && advanced?.status.detail == "86'")
+        #expect(advanced?.away.score == "1" && advanced?.home.score == "1")
+        // Stoppage time stays live; FT is never inferred from the clock or wall time.
+        let stopLoader = ScriptedScheduleLoader([(Self.soccerSiteRule, [.ok(soccerSitePayload([
+            SoccerPayloadGame(id: "7041", awayID: "11", homeID: "22", awayScore: "1", homeScore: "1", detail: "90+3'")
+        ]))])])
+        let stopResult = await fetchTargeted(loader: stopLoader, clock: ScheduleTestClock(autoAdvance: true), plan: soccerPlan(ids: ["7041"]), cached: [halftimeCached])
+        let stopped = ScheduleMerge.mergingPoll(cached: [halftimeCached], polled: stopResult.games).first { $0.id == "7041" }
+        #expect(stopped?.status.state == .live && stopped?.status.detail == "90+3'")
+        // Site FT accepted on its own payload, before/without any header copy.
+        let ftLoader = ScriptedScheduleLoader([(Self.soccerSiteRule, [.ok(soccerSitePayload([
+            SoccerPayloadGame(id: "7041", awayID: "11", homeID: "22", awayScore: "2", homeScore: "1", state: "post", detail: "FT")
+        ]))])])
+        let ftResult = await fetchTargeted(loader: ftLoader, clock: ScheduleTestClock(autoAdvance: true), plan: soccerPlan(ids: ["7041"]), cached: [halftimeCached])
+        #expect(await ftLoader.attempts(matching: Self.soccerHeaderRule) == 0)
+        let final = ScheduleMerge.mergingPoll(cached: [halftimeCached], polled: ftResult.games).first { $0.id == "7041" }
+        #expect(final?.status.state == .final && final?.away.score == "2" && final?.home.score == "1")
+    }
+
+    /// #10 precedence: the site leg covers Bradford with FT while the second game is
+    /// missing from the site response; the one bounded header fallback then covers only
+    /// the second game — its stale live Bradford copy (39' 0-2) is excluded from the
+    /// fallback delivery and cannot overwrite the accepted final in the final batch.
+    @Test func soccerSiteFTIsTerminalAgainstStaleFallbackCopy() async {
+        let cached = [
+            cachedSoccerGame("401932185", awayID: "902", homeID: "901", awayScore: "2", homeScore: "0"),
+            cachedSoccerGame("401932186", awayID: "903", homeID: "904", awayScore: "1", homeScore: "1"),
+        ]
+        let ft = SoccerPayloadGame(id: "401932185", awayID: "902", homeID: "901", awayScore: "5", homeScore: "0", state: "post", detail: "FT")
+        let staleBradford = SoccerPayloadGame(id: "401932185", awayID: "902", homeID: "901", awayScore: "2", homeScore: "0", detail: "39'")
+        let secondAdvance = SoccerPayloadGame(id: "401932186", awayID: "903", homeID: "904", awayScore: "1", homeScore: "1", detail: "40'")
+        let loader = ScriptedScheduleLoader([
+            (Self.soccerSiteRule, [.ok(soccerSitePayload([ft]))]),
+            (Self.soccerHeaderRule, [.ok(soccerHeaderPayload([staleBradford, secondAdvance]))]),
+        ])
+        let log = TargetedResultLog()
+        let result = await fetchTargeted(
+            loader: loader, clock: ScheduleTestClock(autoAdvance: true),
+            plan: soccerPlan(ids: ["401932185", "401932186"]), cached: cached,
+            onResult: { query, games in await log.append(query, games) })
+
+        #expect(await requestedURLs(loader) == [Self.soccerSiteURL, Self.soccerHeaderURL])
+        #expect(await log.delivers() == [["401932185"], ["401932186"]])
+        #expect(result.games.first { $0.id == "401932185" }?.status.state == .final)
+        #expect(result.games.first { $0.id == "401932185" }?.away.score == "5")
+        let merge = ScheduleMerge.mergingPollWithCoverage(cached: cached, polled: result.games)
+        #expect(merge.games.first { $0.id == "401932185" }?.status.state == .final)
+        #expect(merge.games.first { $0.id == "401932185" }?.status.detail == "FT")
+        #expect(merge.games.first { $0.id == "401932185" }?.away.score == "5")
+        #expect(merge.coveredIDs == ["401932185", "401932186"])
+    }
+
+    /// #10 missing-target recovery: an empty decodable site 200 covers nothing, so exactly
+    /// one bounded original header poll query runs and recovers the target by team ID.
+    @Test func soccerMissingIDInEmptySite200RecoversViaBoundedFallback() async {
+        let cached = cachedSoccerGame("401932185", awayID: "902", homeID: "901", awayScore: "2", homeScore: "0")
+        let recovered = SoccerPayloadGame(id: "401932185", awayID: "902", homeID: "901", awayScore: "3", homeScore: "0", detail: "68'")
+        let loader = ScriptedScheduleLoader([
+            (Self.soccerSiteRule, [.ok(soccerSitePayload([]))]),
+            (Self.soccerHeaderRule, [.ok(soccerHeaderPayload([recovered]))]),
+        ])
+        let result = await fetchTargeted(loader: loader, clock: ScheduleTestClock(autoAdvance: true), plan: soccerPlan(ids: ["401932185"]), cached: [cached])
+        #expect(await requestedURLs(loader) == [Self.soccerSiteURL, Self.soccerHeaderURL])
+        let merge = ScheduleMerge.mergingPollWithCoverage(cached: [cached], polled: result.games)
+        #expect(merge.coveredIDs == ["401932185"])
+        #expect(merge.games.first { $0.id == "401932185" }?.away.score == "3")
+        #expect(merge.games.first { $0.id == "401932185" }?.status.detail == "68'")
+    }
+
+    /// #10 postponement: an unmodelled `postponed` state string decodes to `.unknown` and
+    /// is uncovered at the targeted seam (site row matched 0 / missing 1), so the bounded
+    /// fallback runs and its valid copy is accepted instead.
+    @Test func soccerPostponedSiteStateIsUncoveredAndFallsBack() async {
+        let cached = cachedSoccerGame("7041", awayID: "11", homeID: "22", awayScore: "1", homeScore: "1", detail: "86'")
+        let postponed = SoccerPayloadGame(id: "7041", awayID: "11", homeID: "22", awayScore: "1", homeScore: "1", state: "postponed", detail: "Postponed")
+        let valid = SoccerPayloadGame(id: "7041", awayID: "11", homeID: "22", awayScore: "1", homeScore: "1", detail: "87'")
+        let loader = ScriptedScheduleLoader([
+            (Self.soccerSiteRule, [.ok(soccerSitePayload([postponed]))]),
+            (Self.soccerHeaderRule, [.ok(soccerHeaderPayload([valid]))]),
+        ])
+        let result = await fetchTargeted(loader: loader, clock: ScheduleTestClock(autoAdvance: true), plan: soccerPlan(ids: ["7041"]), cached: [cached])
+        #expect(await loader.totalAttempts == 2)
+        #expect(result.report?.queries.first?.matchedTargetCount == 0)
+        #expect(result.report?.queries.first?.missingTargetCount == 1)
+        #expect(result.games.first { $0.id == "7041" }?.status.detail == "87'")
+    }
+
+    /// #10 unverified slug at the execution seam: under default eligibility a
+    /// `uefa.champions_league` target plans no site request, so the targeted fetch runs
+    /// exactly its original header poll query (coherent fallback path, no `/sports/` URL).
+    @Test func soccerUnverifiedSlugTargetedFetchUsesHeaderPollOnly() async {
+        let plan = ScheduleRequestPlanner.plan(
+            targets: [ScheduleRequestPlanner.Target(eventID: "7042", sport: .soccer, leagueSlug: "uefa.champions_league", scheduledStart: ISO8601DateFormatter().date(from: "2026-12-15T19:00:00Z")!)],
+            calendar: calendar)
+        #expect(plan.requests.isEmpty)
+        let loader = ScriptedScheduleLoader([("league=uefa.champions_league", [.ok(soccerHeaderPayload([
+            SoccerPayloadGame(id: "7042", awayID: "11", homeID: "22", awayScore: "1", homeScore: "0", detail: "41'")
+        ]))])])
+        let result = await fetchTargeted(loader: loader, clock: ScheduleTestClock(autoAdvance: true), plan: plan, cached: [cachedSoccerGame("7042", awayID: "11", homeID: "22", awayScore: "1", homeScore: "0")])
+        let urls = await requestedURLs(loader)
+        #expect(urls.count == 1)
+        #expect(urls.first?.contains("/sports/") == false)
+        #expect(urls.first?.contains("league=uefa.champions_league") == true)
+        #expect(result.games.map(\.id) == ["7042"])
+    }
+
+    /// #10 decoder pins from the synthetic site fixtures (labeled synthetic in the #10 odd
+    /// doc \u{2014} team IDs/event shapes are stand-ins, states/details are the ticket\u{2019}s):
+    /// `eng.1` FT + live pair decode with exact league/team identity and preserved detail;
+    /// both shootout events decode `post`/`FT-Pens` verbatim with regulation scores 1-1 \u{2014}
+    /// the synthetic shootout tally fields in the payload are never summed into the scores
+    /// and no winner is fabricated (the model carries no shootout fields).
+    @Test func soccerSiteFixturesDecodeIdentityStatesAndShootoutDetail() throws {
+        let eng1 = try ESPNScoreboardDecoder.decode(loadFixture("scoreboard-soccer-eng1"), sport: .soccer)
+        #expect(eng1.count == 2)
+        let bradford = eng1.first { $0.id == "401932185" }
+        #expect(bradford?.league.id == "soccer/eng.1" && bradford?.league.slug == "eng.1")
+        #expect(bradford?.home.key.teamID == "901" && bradford?.away.key.teamID == "902")
+        #expect(bradford?.home.displayName == "Bradford" && bradford?.away.displayName == "Manchester City")
+        #expect(bradford?.status.state == .final && bradford?.status.shortDetail == "FT")
+        #expect(bradford?.status.detail == "Full Time")
+        #expect(bradford?.home.score == "0" && bradford?.away.score == "5")
+        let second = eng1.first { $0.id == "401932186" }
+        #expect(second?.status.state == .live && second?.status.detail == "40'")
+        #expect(second?.home.score == "1" && second?.away.score == "1")
+
+        let shootout = try ESPNScoreboardDecoder.decode(loadFixture("scoreboard-soccer-shootout"), sport: .soccer)
+        #expect(shootout.count == 2)
+        for eventID in ["401938072", "401938087"] {
+            let game = shootout.first { $0.id == eventID }
+            #expect(game?.status.state == .final, "\(eventID) final")
+            #expect(game?.status.shortDetail == "FT-Pens", "\(eventID) shortDetail preserved")
+            #expect(game?.status.detail == "Full Time - Penalties", "\(eventID) detail preserved")
+            #expect(game?.home.score == "1" && game?.away.score == "1", "\(eventID) regulation goals only; tallies never summed")
+        }
+    }
 }
 
 private extension Array {

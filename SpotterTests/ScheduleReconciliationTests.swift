@@ -116,9 +116,13 @@ struct ScheduleReconciliationTests {
         let loader = TwoGateLoader(discovery: seed, league: seed)
         let (cache, file) = Baseline.emptyCache()
         let clock = ManualPlaybackClock()
+        // #10: the #05 gate tests pin reconciliation semantics on the original soccer
+        // header poll path, so `eng.1` eligibility is removed here (other leagues keep
+        // production routing). `eng.1` site routing is pinned by the #10 tests below.
         let store = ScheduleStore(
             client: ESPNScheduleClient(loader: loader, sleep: { _ in }),
-            cache: cache, sleep: { try await clock.sleep($0) }, elapsed: { clock.now })
+            cache: cache, sleep: { try await clock.sleep($0) }, elapsed: { clock.now },
+            siteScoreboardEligibleLeagues: Baseline.soccerHeaderEligibility)
         await store.start()
         #expect(store.gamesRevision == 1)
         #expect(Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == seedScoreLine)
@@ -131,7 +135,8 @@ struct ScheduleReconciliationTests {
         await loader.setRoute(matching: Baseline.soccerDiscovery, steps: [.ok(Baseline.soccerPayload(kickoff: kickoff, bradford: Baseline.bradford(), second: Baseline.secondSoccer()))])
         let (cache, file) = Baseline.emptyCache()
         let clock = ManualPlaybackClock()
-        let store = Baseline.makeStore(loader: loader, cache: cache, clock: clock)
+        // Same #10 seam as `gateStore`: header-path subject, `eng.1` eligibility removed.
+        let store = Baseline.makeStore(loader: loader, cache: cache, clock: clock, eligibleLeagues: Baseline.soccerHeaderEligibility)
         await store.start()
         #expect(store.gamesRevision == 1)
         #expect(Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "39' 0–2 live")
@@ -651,29 +656,50 @@ struct ScheduleReconciliationTests {
         }
     }
 
-    /// Preservation (#07): with no site-eligible target the planner yields no site requests and
-    /// the store stays on the original poll path — exactly the eng.1 header poll request.
-    @Test func soccerPollWithNoSiteRequestsPreservesOriginalPath() async throws {
-        let kickoff = Baseline.alignedKickoff()
-        let (store, loader, file) = try await gateStore(kickoff: kickoff)
-        defer { removeCache(file) }
-        defer { releaseGates(loader) }
-        await loader.setLeague(Baseline.soccerPayload(
-            kickoff: kickoff,
-            events: [Baseline.bradford(minute: "68'", awayScore: "3"), Baseline.secondSoccer()]))
-        let before = await loader.startedURLs.count
+    /// Preservation (#07/#10): with no site-eligible target the planner yields no site
+    /// requests and the store stays on the original poll path. Since #10 `eng.1` IS
+    /// eligible, the subject is now an unverified soccer slug (`uefa.champions_league`,
+    /// no in-repo provenance): exactly its header poll request(s), no `/sports/` URL.
+    @Test func unverifiedSoccerSlugPollPreservesOriginalHeaderPath() async throws {
+        let kickoff = Baseline.utcSafeKickoff()
+        let league = League(id: "soccer/uefa.champions_league", sport: .soccer, slug: "uefa.champions_league", name: "Champions League", abbreviation: "UCL")
+        func competitor(_ teamID: String, name: String, score: String, isHome: Bool) -> Competitor {
+            Competitor(
+                key: TeamKey(leagueID: league.id, teamID: teamID),
+                displayName: name, shortName: name, abbreviation: name,
+                location: nil, colorHex: nil, alternateColorHex: nil,
+                logoURL: nil, logoDarkURL: nil, score: score, isHome: isHome)
+        }
+        let cached = Game(
+            id: "7042", league: league, startDate: kickoff,
+            name: "Away Club at Home Club", shortName: "AWY @ HOM",
+            status: GameStatus(state: .live, shortDetail: "39'", detail: "39'"),
+            away: competitor("11", name: "Away Club", score: "0", isHome: false),
+            home: competitor("22", name: "Home Club", score: "1", isHome: true),
+            broadcasts: [])
+        let headerPayload = Baseline.header(
+            sport: "soccer", slug: "uefa.champions_league", leagueName: "Champions League", abbreviation: "UCL",
+            kickoff: kickoff, events: [
+                Baseline.EventSpec(id: "7042", awayName: "Away Club", awayTeamID: "11", awayAbbreviation: "AWY", homeName: "Home Club", homeTeamID: "22", homeAbbreviation: "HOM", state: "in", shortDetail: "40'", awayScore: "0", homeScore: "1")
+            ])
+        let loader = GatedScheduleLoader(payload: Baseline.emptyHeader)
+        await loader.setRoute(matching: "league=uefa.champions_league", steps: [.ok(headerPayload)])
+        let clock = ManualPlaybackClock()
+        let store = ScheduleStore(
+            previewGames: [cached],
+            client: ESPNScheduleClient(loader: loader, sleep: { _ in }),
+            sleep: { try await clock.sleep($0) }, elapsed: { clock.now })
 
         await store.refreshLive()
 
-        let all = await loader.startedURLs
-        let pollURLs = Array(all.dropFirst(before))
         let expected = ScheduleRequestBuilder.urls(
-            for: LeagueCatalog.pollQuery(sport: .soccer, leagueSlug: "eng.1"),
+            for: LeagueCatalog.pollQuery(sport: .soccer, leagueSlug: "uefa.champions_league"),
             now: Date(), calendar: .current).map(\.absoluteString)
-        #expect(pollURLs == expected)
-        #expect(!pollURLs.contains { $0.contains("/sports/") })
-        #expect(Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "68' 0–3 live")
-        #expect(store.lastFetchReport?.queries.map(\.query) == [LeagueQuery(sport: .soccer, leagueSlug: "eng.1")])
+        #expect(await loader.startedURLs == expected)
+        #expect(!(await loader.startedURLs).contains { $0.contains("/sports/") })
+        #expect(store.game(id: "7042")?.status.detail == "40'")
+        #expect(store.consecutiveLiveMisses(for: "7042") == 0)
+        #expect(store.lastFetchReport?.queries.map(\.query) == [LeagueQuery(sport: .soccer, leagueSlug: "uefa.champions_league")])
     }
 
     // MARK: #08 NCAAM pilot through the real store
@@ -1160,5 +1186,229 @@ struct ScheduleReconciliationTests {
         #expect(urls.filter { $0.contains("/sports/hockey/nhl/scoreboard") }.count == 2)  // 503 + one retry.
         #expect(urls.filter { $0.contains("league=nhl") }.count == 1)  // Bounded fallback, exactly once.
         #expect(urls.count == 4)
+    }
+
+    // MARK: #10 soccer site-scoreboard rollout through the real store
+
+    private var eng1League: League {
+        League(id: "soccer/eng.1", sport: .soccer, slug: "eng.1", name: "Premier League", abbreviation: "EPL")
+    }
+
+    private func eng1Competitor(_ teamID: String, name: String, score: String, isHome: Bool) -> Competitor {
+        Competitor(
+            key: TeamKey(leagueID: eng1League.id, teamID: teamID),
+            displayName: name, shortName: name, abbreviation: name,
+            location: nil, colorHex: nil, alternateColorHex: nil,
+            logoURL: nil, logoDarkURL: nil, score: score, isHome: isHome)
+    }
+
+    private func eng1Game(
+        id: String, startDate: Date, state: GameState, detail: String,
+        awayTeamID: String, awayName: String, awayScore: String,
+        homeTeamID: String, homeName: String, homeScore: String,
+        broadcasts: [Broadcast] = []
+    ) -> Game {
+        Game(
+            id: id, league: eng1League, startDate: startDate,
+            name: "\(awayName) at \(homeName)", shortName: "AWY @ HOM",
+            status: GameStatus(state: state, shortDetail: detail, detail: detail),
+            away: eng1Competitor(awayTeamID, name: awayName, score: awayScore, isHome: false),
+            home: eng1Competitor(homeTeamID, name: homeName, score: homeScore, isHome: true),
+            broadcasts: broadcasts)
+    }
+
+    /// Determinism pin (#10): at every probed instant the derived soccer kickoff is in the
+    /// past, strictly inside soccer's 4h live ceiling, at least 2h from both UTC midnights,
+    /// and plans exactly one `eng.1` site request — so the request-count pins below hold
+    /// at any wall-clock time, including around UTC midnight.
+    @Test func soccerKickoffStaysSingleRequestInsideSoccerCeilingAtUTCBoundaries() {
+        var utcCalendar = Calendar(identifier: .gregorian)
+        utcCalendar.timeZone = TimeZone(identifier: "UTC")!
+        let base = utcCalendar.date(from: DateComponents(year: 2026, month: 11, day: 17))!
+        for step in stride(from: 600.0, through: 26 * 3600, by: 1800) {
+            let now = base.addingTimeInterval(step)
+            let kickoff = Baseline.soccerKickoff(now: now)
+            #expect(kickoff <= now, "kickoff in past at +\(step)s")
+            #expect(now.timeIntervalSince(kickoff) < 4 * 3600, "strict soccer ceiling at +\(step)s")
+            let dayStart = utcCalendar.startOfDay(for: kickoff)
+            let nextDayStart = dayStart.addingTimeInterval(24 * 3600)
+            #expect(kickoff.timeIntervalSince(dayStart) >= 2 * 3600, "at least 2h after UTC midnight at +\(step)s")
+            #expect(nextDayStart.timeIntervalSince(kickoff) >= 2 * 3600, "at least 2h before next UTC midnight at +\(step)s")
+            let plan = ScheduleRequestPlanner.plan(
+                targets: [
+                    ScheduleRequestPlanner.Target(eventID: "401932185", sport: .soccer, leagueSlug: "eng.1", scheduledStart: kickoff)
+                ],
+                calendar: .current)
+            #expect(plan.requests.count == 1, "single site request at +\(step)s")
+        }
+    }
+
+    /// #10 core (Bradford pattern): cached live 39' 0-2; a targeted site FT 0-5 publishes
+    /// while a broad full discovery is still held (hockey leg), with both games of the
+    /// competition/date covered by ONE deduped site request and cached broadcasts intact.
+    /// The held discovery then completes carrying the stale 39' copy, and a later poll
+    /// delivers another stale live site copy — the accepted final is terminal both times:
+    /// no revived live badge, no Featured (live) priority.
+    @Test func bradfordSiteFTPublishesWhileDiscoveryHeldThenStaleLiveCopiesCannotRevive() async throws {
+        let kickoff = Baseline.soccerKickoff()
+        let broadcasts = [Broadcast(name: "Sky Sports", shortName: "SKY", callLetters: nil, slug: "sky", medium: .tv, isNational: false, priority: 1)]
+        let bradford = eng1Game(
+            id: Baseline.bradfordID, startDate: kickoff, state: .live, detail: "39'",
+            awayTeamID: "902", awayName: "Manchester City", awayScore: "2",
+            homeTeamID: "901", homeName: "Bradford", homeScore: "0", broadcasts: broadcasts)
+        let second = eng1Game(
+            id: Baseline.secondID, startDate: kickoff, state: .live, detail: "39'",
+            awayTeamID: "903", awayName: "Eastvale", awayScore: "1",
+            homeTeamID: "904", homeName: "Westport", homeScore: "1")
+        let siteFT = Baseline.soccerSitePayload(kickoff: kickoff, events: [
+            Baseline.bradford(state: "post", minute: "FT", awayScore: "5"),
+            Baseline.secondSoccer(minute: "40'"),
+        ])
+        let siteStaleLive = Baseline.soccerSitePayload(kickoff: kickoff, events: [
+            Baseline.bradford(minute: "39'"),
+            Baseline.secondSoccer(),
+        ])
+        let loader = GatedScheduleLoader(payload: Baseline.emptyHeader)
+        await Baseline.installCollegeFootballRoute(on: loader)
+        await loader.setRoute(matching: Baseline.soccerSiteLeague, steps: [.ok(siteFT), .ok(siteStaleLive)])
+        await loader.setRoute(matching: Baseline.soccerDiscovery, steps: [.ok(Baseline.soccerPayload(
+            kickoff: kickoff, bradford: Baseline.bradford(), second: Baseline.secondSoccer()))])
+        let clock = ManualPlaybackClock()
+        let store = ScheduleStore(
+            previewGames: [bradford, second],
+            client: ESPNScheduleClient(loader: loader, sleep: { _ in }),
+            sleep: { try await clock.sleep($0) }, elapsed: { clock.now })
+        #expect(store.gamesRevision == 1)
+        await loader.hold(matching: Baseline.hockeyDiscovery)
+        defer { Task { await loader.stopHolding(); await loader.releaseHeld() } }
+
+        // Broad discovery starts and is held on its hockey leg; the poll runs underneath it.
+        let full = Task { await store.refresh() }
+        try await loader.waitForStarted(matching: Baseline.hockeyDiscovery, count: 1)
+        await store.refreshLive()
+
+        let published = store.game(id: Baseline.bradfordID)
+        #expect(Baseline.scoreLine(published) == "FT 0–5 final")
+        #expect(published?.home.key.teamID == "901" && published?.away.key.teamID == "902")
+        #expect(published?.home.displayName == "Bradford" && published?.away.displayName == "Manchester City")
+        #expect(published?.broadcasts == broadcasts)
+        #expect(Baseline.scoreLine(store.game(id: Baseline.secondID)) == "40' 1–1 live")
+        #expect(!Baseline.feed(store: store, now: Date()).featured.map(\.id).contains(Baseline.bradfordID))
+        #expect(store.consecutiveLiveMisses(for: Baseline.bradfordID) == 0)
+        #expect(store.gamesRevision == 2)
+        let plan = ScheduleRequestPlanner.plan(
+            targets: [
+                ScheduleRequestPlanner.Target(eventID: Baseline.bradfordID, sport: .soccer, leagueSlug: "eng.1", scheduledStart: kickoff),
+                ScheduleRequestPlanner.Target(eventID: Baseline.secondID, sport: .soccer, leagueSlug: "eng.1", scheduledStart: kickoff),
+            ],
+            calendar: .current)
+        #expect(plan.requests.count == 1)
+        let siteURLsSoFar = (await loader.startedURLs).filter { $0.contains(Baseline.soccerSiteLeague) }
+        #expect(siteURLsSoFar == [plan.requests[0].url.absoluteString])
+        #expect(!(await loader.startedURLs).contains { $0.contains("league=eng.1") })  // Covered: no fallback.
+
+        // The held broad discovery completes with the stale live copy: final stays terminal.
+        await loader.stopHolding()
+        await loader.releaseHeld()
+        await full.value
+        #expect(Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "FT 0–5 final")
+        #expect(!Baseline.feed(store: store, now: Date()).featured.map(\.id).contains(Baseline.bradfordID))
+
+        // A later poll delivers a stale live site copy: still terminal, teams unchanged.
+        await store.refreshLive()
+        let revived = store.game(id: Baseline.bradfordID)
+        #expect(revived?.status.state == .final && revived?.status.detail == "FT")
+        #expect(revived?.home.score == "0" && revived?.away.score == "5")
+        #expect(revived?.broadcasts == broadcasts)
+    }
+
+    /// #10 Colombia pattern at the store seam (synthetic teams): discovery/league halftime
+    /// vs site 86' at the same score — clock-only advance publishes through the site
+    /// scoreboard with no fallback request; a stoppage-time clock then adopts as opaque
+    /// display and the game stays live (FT never inferred).
+    @Test func soccerClockOnlyAndStoppageAdvancePublishThroughSiteWithoutFallback() async throws {
+        let kickoff = Baseline.soccerKickoff()
+        let cached = eng1Game(
+            id: "7041", startDate: kickoff, state: .live, detail: "45'",
+            awayTeamID: "11", awayName: "Away Club", awayScore: "1",
+            homeTeamID: "22", homeName: "Home Club", homeScore: "1")
+        func spec(_ detail: String) -> Baseline.EventSpec {
+            Baseline.EventSpec(
+                id: "7041", awayName: "Away Club", awayTeamID: "11", awayAbbreviation: "AWY",
+                homeName: "Home Club", homeTeamID: "22", homeAbbreviation: "HOM",
+                state: "in", shortDetail: detail, awayScore: "1", homeScore: "1")
+        }
+        let loader = GatedScheduleLoader(payload: Baseline.emptyHeader)
+        await loader.setRoute(matching: Baseline.soccerSiteLeague, steps: [
+            .ok(Baseline.soccerSitePayload(kickoff: kickoff, events: [spec("86'")])),
+            .ok(Baseline.soccerSitePayload(kickoff: kickoff, events: [spec("90+3'")])),
+        ])
+        await loader.setRoute(matching: "league=eng.1", steps: [.ok(Baseline.emptyHeader)])
+        let clock = ManualPlaybackClock()
+        let store = ScheduleStore(
+            previewGames: [cached],
+            client: ESPNScheduleClient(loader: loader, sleep: { _ in }),
+            sleep: { try await clock.sleep($0) }, elapsed: { clock.now })
+
+        await store.refreshLive()
+        #expect(store.game(id: "7041")?.status.detail == "86'")
+        #expect(store.game(id: "7041")?.away.score == "1" && store.game(id: "7041")?.home.score == "1")
+        #expect(store.gamesRevision == 2)
+        #expect(store.consecutiveLiveMisses(for: "7041") == 0)
+
+        await store.refreshLive()
+        #expect(store.game(id: "7041")?.status.state == .live)
+        #expect(store.game(id: "7041")?.status.detail == "90+3'")
+        #expect(store.gamesRevision == 3)
+
+        let urls = await loader.startedURLs
+        #expect(urls.filter { $0.contains(Baseline.soccerSiteLeague) }.count == 2)
+        #expect(!urls.contains { $0.contains("league=eng.1") })  // Covered both polls: no fallback.
+    }
+
+    /// #10 multiple competitions in one poll: the `eng.1` site leg publishes its FT update
+    /// while the NBA site peer is still held; releasing the peer then publishes its own
+    /// clock-only update. One slow league cannot hold the other (mirrors the #09 pin).
+    @Test func eng1PublishesWhileNBAPeerIsHeldInSamePoll() async throws {
+        let soccerKickoff = Baseline.soccerKickoff()
+        let nbaKickoff = Baseline.easternSafeKickoff()
+        let bradford = eng1Game(
+            id: Baseline.bradfordID, startDate: soccerKickoff, state: .live, detail: "39'",
+            awayTeamID: "902", awayName: "Manchester City", awayScore: "2",
+            homeTeamID: "901", homeName: "Bradford", homeScore: "0")
+        let nba = Game(
+            id: Baseline.nbaID, league: nbaLeague, startDate: nbaKickoff,
+            name: "Harbor City at Capital", shortName: "HAR @ CAP",
+            status: GameStatus(state: .live, shortDetail: "Q2", detail: "Q2 5:00"),
+            away: cachedCompetitor(leagueID: nbaLeague.id, teamID: "905", name: "Harbor City", score: "40", isHome: false),
+            home: cachedCompetitor(leagueID: nbaLeague.id, teamID: "906", name: "Capital", score: "38", isHome: true),
+            broadcasts: [])
+        let loader = GatedScheduleLoader(payload: Baseline.emptyHeader)
+        await loader.setRoute(matching: Baseline.soccerSiteLeague, steps: [.ok(Baseline.soccerSitePayload(
+            kickoff: soccerKickoff,
+            events: [Baseline.bradford(state: "post", minute: "FT", awayScore: "5")]))])
+        await loader.setRoute(matching: Baseline.nbaSiteLeague, steps: [.ok(Baseline.nbaSitePayload(
+            kickoff: nbaKickoff, game: Baseline.nba(detail: "Q2 4:59")))])
+        let store = ncaamStore(games: [bradford, nba], loader: loader)
+        #expect(store.gamesRevision == 1)
+        await loader.hold(matching: Baseline.nbaSiteLeague)
+        defer { Task { await loader.releaseHeld() } }
+
+        let poll = Task { await store.refreshLive() }
+        #expect(await waitForFirstDiagnosticEntry(store: store), "first diagnostic entry arrived; log: \(store.diagnosticLogEntries)")
+        #expect(Baseline.scoreLine(store.game(id: Baseline.bradfordID)) == "FT 0–5 final")
+        #expect(store.game(id: Baseline.nbaID)?.status.detail == "Q2 5:00")  // Held peer untouched.
+        #expect(store.gamesRevision == 2)
+
+        await loader.stopHolding()
+        await loader.releaseHeld()
+        await poll.value
+        #expect(store.game(id: Baseline.nbaID)?.status.detail == "Q2 4:59")
+        #expect(store.game(id: Baseline.nbaID)?.away.score == "40" && store.game(id: Baseline.nbaID)?.home.score == "38")
+        #expect(store.gamesRevision == 3)
+        let urls = await loader.startedURLs
+        #expect(urls.filter { $0.contains(Baseline.soccerSiteLeague) }.count == 1)
+        #expect(urls.filter { $0.contains(Baseline.nbaSiteLeague) }.count == 1)
+        #expect(!urls.contains { $0.contains("league=eng.1") || $0.contains("league=nba") })
     }
 }
