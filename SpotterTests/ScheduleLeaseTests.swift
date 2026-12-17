@@ -61,14 +61,18 @@ struct ScheduleLeaseTests {
         h.store.setLiveContentVisible(false, owner: b)
     }
 
-    @Test func removingOneOwnerLeavesTheOtherOwnersNextTick() async {
-        let h = ScheduleLeaseHarness()
+    @Test func removingOneOwnerLeavesTheOtherOwnersNextTick() async throws {
+        // Poll payload carries the seeded live game as a valid live update (90–84), so the tick's
+        // fetch is observable in the store, not just in the loader count.
+        let h = ScheduleLeaseHarness(payload: try ScheduleLeaseHarness.liveUpdatePayload())
         h.store.setLiveContentVisible(true, owner: a)
         h.store.setLiveContentVisible(true, owner: b)
         h.store.setLiveContentVisible(false, owner: a)
         await tick(h)
         #expect(await h.loader.entered > 0)
-        #expect(h.liveState != .live)  // the tick really fetched and merged
+        #expect(h.liveState == .live)  // the tick really fetched and merged
+        #expect(h.store.game(id: h.liveGame.id)?.away.score == "90")
+        #expect(h.store.game(id: h.liveGame.id)?.home.score == "84")
         h.store.setLiveContentVisible(false, owner: b)
     }
 
@@ -149,12 +153,17 @@ struct ScheduleLeaseTests {
     }
 
     /// T3: a 12 s fetch means the next poll still starts at the 30 s start deadline, not 42 s and not sooner.
+    /// Poll-deadline intent only: eligibility is emptied (#09 seam) so the single header-shaped
+    /// SlowOnce payload serves one sequential poll leg — under default eligibility the NBA leg
+    /// would be a site request (header shape rejected) plus a bounded fallback, i.e. two
+    /// sequential 12 s advances (24 s), which is routing, not deadline behavior.
     @Test func twelveSecondFetchNextPollStartsAtThirtySeconds() async {
         let clock = ManualPlaybackClock()
         let loader = SlowOnceLoader(clock: clock, payload: ScheduleLeaseHarness.fixture("header-nba"))
         let store = ScheduleStore(
             previewGames: PreviewData.games, client: ESPNScheduleClient(loader: loader),
-            sleep: { try await clock.sleep($0) }, elapsed: { clock.now })
+            sleep: { try await clock.sleep($0) }, elapsed: { clock.now },
+            siteScoreboardEligibleLeagues: [])
         store.setLiveContentVisible(true, owner: a)
         await clock.waitForSleep()
         let firstPollRequests = await loader.entered
@@ -224,10 +233,15 @@ struct ScheduleLeaseTests {
         let loader = GatedScheduleLoader(payload: try liveNowPayload())
         let nba = League(id: "basketball/nba", sport: .basketball, slug: "nba", name: "NBA", abbreviation: "NBA")
         let epl = League(id: "soccer/eng.1", sport: .soccer, slug: "eng.1", name: "EPL", abbreviation: "EPL")
+        // Deadline intent only: eligibility emptied (#09 seam) so each poll is exactly the
+        // two header legs (NBA + EPL) and the ×2 entered pin stays exact. Under default
+        // eligibility the NBA leg would be site-shaped-routing (1 site + possible fallback
+        // on decode failure of this header-shaped payload) — pinned in planning/reconciliation.
         let store = ScheduleStore(
             previewGames: [seededLiveGame(id: "401910007", league: nba), seededLiveGame(id: "long-b", league: epl)],
             client: ESPNScheduleClient(loader: loader),
-            sleep: { try await clock.sleep($0) }, elapsed: { clock.now })
+            sleep: { try await clock.sleep($0) }, elapsed: { clock.now },
+            siteScoreboardEligibleLeagues: [])
         await loader.hold()
         store.setLiveContentVisible(true, owner: a)
         while await loader.entered < 2 { await Task.yield() }
@@ -239,6 +253,11 @@ struct ScheduleLeaseTests {
         await loader.releaseHeld()
         await clock.waitForSleep()
         #expect(await loader.entered == firstPollRequests * 2)  // one follow-up poll at completion, no burst
+        // Exact URLs for the injected header path: two league header legs, never a site URL.
+        let started = await loader.startedURLs
+        #expect(started.allSatisfy { !$0.contains("/sports/") })
+        #expect(started.filter { $0.contains("league=nba") }.count == firstPollRequests)
+        #expect(started.filter { $0.contains("league=eng.1") }.count == firstPollRequests)
         await clock.advance(by: 29)
         #expect(await loader.entered == firstPollRequests * 2)
         await clock.advance(by: 1)

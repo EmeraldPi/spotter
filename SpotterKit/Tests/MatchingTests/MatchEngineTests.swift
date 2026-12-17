@@ -1,3 +1,4 @@
+import ESPNClient
 import Foundation
 import SpotterModels
 import Testing
@@ -198,6 +199,70 @@ import Testing
         #expect(MatchSignature.of([g]) == MatchSignature.of([scoreOnly]))
         let more = lakers(broadcasts: [broadcast("ESPN"), broadcast("TNT")])
         #expect(MatchSignature.of([g]) != MatchSignature.of([more]))
+    }
+
+    /// #04 downstream proof: a sparse, side-swapped live update merged by team ID leaves the
+    /// matched channels/order (national alias + local affiliate + pinned override) and the
+    /// favorite team identity identical to the discovery game.
+    @Test func sparseSwappedLiveUpdateKeepsMatchesOverrideAndFavoriteIdentity() {
+        func richCompetitor(
+            _ name: String, _ abbr: String, id: String, score: String, isHome: Bool, logo: Bool = true
+        ) -> Competitor {
+            Competitor(
+                key: TeamKey(leagueID: Fixture.nba.id, teamID: id), displayName: name,
+                shortName: abbr, abbreviation: abbr, location: nil, colorHex: nil,
+                alternateColorHex: nil, logoURL: logo ? URL(string: "https://example.invalid/\(id).png") : nil,
+                logoDarkURL: logo ? URL(string: "https://example.invalid/\(id)-dark.png") : nil, score: score,
+                isHome: isHome)
+        }
+        let broadcasts = [
+            broadcast("ESPN"),
+            Broadcast(
+                name: "ABC", shortName: "ABC", callLetters: "WABC-TV", slug: nil, medium: .tv,
+                isNational: false, priority: 2),
+        ]
+        let discovery = Game(
+            id: "g1", league: Fixture.nba, startDate: Self.start, name: "Los Angeles Lakers at Boston Celtics",
+            shortName: "LAL @ BOS", status: GameStatus(state: .live, shortDetail: "Q2", detail: "Q2 2:00"),
+            away: richCompetitor("Los Angeles Lakers", "LAL", id: "lal", score: "99", isHome: false),
+            home: richCompetitor("Boston Celtics", "BOS", id: "bos", score: "101", isHome: true),
+            broadcasts: broadcasts)
+        // Sparse scoreboard payload: sides reversed, no logos/broadcasts, scores travel with teams.
+        let sparse = Game(
+            id: "g1", league: Fixture.nba, startDate: Self.start, name: "Boston Celtics at Los Angeles Lakers",
+            shortName: "BOS @ LAL", status: GameStatus(state: .live, shortDetail: "Q2", detail: "Q2 1:00"),
+            away: richCompetitor("Boston", "BOS", id: "bos", score: "101", isHome: false, logo: false),
+            home: richCompetitor("Los Angeles", "LAL", id: "lal", score: "102", isHome: true, logo: false),
+            broadcasts: [])
+        let merged = ScheduleMerge.mergingPoll(cached: [discovery], polled: [sparse]).first { $0.id == "g1" }!
+        #expect(merged.home.key == discovery.home.key && merged.home.score == "101")
+        #expect(merged.away.key == discovery.away.key && merged.away.score == "102")
+        #expect(merged.broadcasts == discovery.broadcasts)
+        #expect(merged.home.logoDarkURL == discovery.home.logoDarkURL)
+        // Favorite identity is the discovery team key, untouched by the swap.
+        let favorite = FavoriteTeam(
+            key: discovery.home.key, displayName: discovery.home.displayName,
+            abbreviation: discovery.home.abbreviation)
+        #expect(merged.home.key == favorite.key)
+        #expect(merged.involves(favorite.key))
+        let espnA = channel("ESPN", key: "espnA")
+        let sports1 = channel("Sports 1", key: "s1")
+        let abc7 = channel("ABC 7 New York", key: "abc7")
+        let espnB = channel("ESPN", key: "espnB", source: Self.otherSource)
+        let sources = [
+            source(channels: [espnA, sports1, abc7]),
+            source(order: 1, id: Self.otherSource, channels: [espnB]),
+        ]
+        let networkKey = NetworkResolver().network(for: discovery.broadcasts[0])!.key
+        var overrides = MatchOverrides()
+        overrides.pin(sports1.id, sourceID: Fixture.sourceID, networkKey: networkKey)
+        let before = run([discovery], sources, overrides: overrides)["g1"]!
+        let after = run([merged], sources, overrides: overrides)["g1"]!
+        #expect(before.national.map(\.id) == [sports1.id, espnA.id, espnB.id])
+        #expect(before.local.map(\.id) == [abc7.id])
+        #expect(after == before)
+        #expect(after.national.first?.isPinned == true)
+        #expect(after.best?.id == before.best?.id)
     }
 
     @Test func offMainMatchesSync() async {

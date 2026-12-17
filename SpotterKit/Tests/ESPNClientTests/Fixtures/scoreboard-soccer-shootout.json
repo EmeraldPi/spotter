@@ -1,0 +1,37 @@
+{
+  "leagues": [
+    {"id": "99", "slug": "esp.copa_del_rey", "name": "Copa del Rey", "abbreviation": "ESP"}
+  ],
+  "events": [
+    {
+      "id": "401938072",
+      "date": "2026-12-16T19:00:00Z",
+      "name": "Cartagena at Sevilla",
+      "shortName": "CAR @ SEV",
+      "status": {"type": {"state": "post", "completed": true, "shortDetail": "FT-Pens", "detail": "Full Time - Penalties"}},
+      "competitions": [{
+        "status": {"type": {"state": "post", "completed": true, "shortDetail": "FT-Pens", "detail": "Full Time - Penalties"}},
+        "competitors": [
+          {"id": "1501", "homeAway": "away", "score": "1", "team": {"id": "1501", "displayName": "Cartagena", "abbreviation": "CAR"}},
+          {"id": "1502", "homeAway": "home", "score": "1", "team": {"id": "1502", "displayName": "Sevilla", "abbreviation": "SEV"}}
+        ],
+        "shootout": {"homeScore": 4, "awayScore": 2}
+      }]
+    },
+    {
+      "id": "401938087",
+      "date": "2026-12-16T19:00:00Z",
+      "name": "Antequera at Villarreal",
+      "shortName": "ANT @ VIL",
+      "status": {"type": {"state": "post", "completed": true, "shortDetail": "FT-Pens", "detail": "Full Time - Penalties"}},
+      "competitions": [{
+        "status": {"type": {"state": "post", "completed": true, "shortDetail": "FT-Pens", "detail": "Full Time - Penalties"}},
+        "competitors": [
+          {"id": "1503", "homeAway": "away", "score": "1", "team": {"id": "1503", "displayName": "Antequera", "abbreviation": "ANT"}},
+          {"id": "1504", "homeAway": "home", "score": "1", "team": {"id": "1504", "displayName": "Villarreal", "abbreviation": "VIL"}}
+        ],
+        "shootout": {"homeScore": 3, "awayScore": 4}
+      }]
+    }
+  ]
+}

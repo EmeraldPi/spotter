@@ -300,4 +300,152 @@ struct HomeFeedBuilderTests {
         #expect(feed.availableSports == [.basketball, .hockey])
         #expect(feed.isEmpty)
     }
+
+    // MARK: Hero refresh targets (#11) — smallest Featured subset needing a score refresh at feedNow
+
+    @Test func heroTargetsIncludeEligibleLiveAndDelayedFavorite() {
+        let lg = makeLeague("nba")
+        let prefs = Preferences(favoriteTeams: [favorite(lg, "fav")])
+        let live = liveScored(id: "live", league: lg, start: now.addingTimeInterval(-3600))
+        let delayed = liveScored(id: "delayed", league: lg, start: now.addingTimeInterval(-3600), home: "fav")
+        let feed = buildStale([live, delayed], stale: ["delayed"], prefs: prefs)
+        #expect(feed.featured.map(\.id) == ["live", "delayed"])
+        #expect(feed.heroTargetIDs == ["live", "delayed"])
+    }
+
+    @Test func delayedNonFavoriteInRowsIsNotAHeroTarget() {
+        let lg = makeLeague("nba")
+        let staleRow = liveScored(id: "staleRow", league: lg, start: now.addingTimeInterval(-3600))
+        let feed = buildStale([staleRow], stale: ["staleRow"])
+        #expect(feed.featured.isEmpty)
+        #expect(feed.rows.flatMap(\.games).map(\.id) == ["staleRow"])
+        #expect(feed.heroTargetIDs.isEmpty)
+    }
+
+    @Test func delayedFavoriteInHiddenLeagueIsHeroTargetWithoutRow() {
+        let lg = makeLeague("nba")
+        let prefs = Preferences(favoriteTeams: [favorite(lg, "fav")], hiddenLeagueIDs: [lg.id])
+        let delayed = liveScored(id: "delayed", league: lg, start: now.addingTimeInterval(-3600), home: "fav")
+        let feed = buildStale([delayed], stale: ["delayed"], prefs: prefs)
+        #expect(feed.featured.map(\.id) == ["delayed"])
+        #expect(feed.rows.isEmpty)
+        #expect(feed.heroTargetIDs == ["delayed"])
+    }
+
+    @Test func scheduledKickoffArrivedWithinSoonWindowIsHeroTarget() {
+        let lg = makeLeague("nba")
+        let arrived = makeGame(id: "arrived", league: lg, start: now.addingTimeInterval(-10 * 60))
+        #expect(build([arrived]).featured.map(\.id) == ["arrived"])
+        #expect(build([arrived]).heroTargetIDs == ["arrived"])
+        let boundary = makeGame(id: "boundary", league: lg, start: now.addingTimeInterval(-30 * 60))
+        #expect(build([boundary]).heroTargetIDs == ["boundary"])
+        let prefs = Preferences(favoriteTeams: [favorite(lg, "fav")])
+        let out = makeGame(id: "out", league: lg, start: now.addingTimeInterval(-30 * 60 - 1), home: "fav")
+        let feed = build([out], prefs: prefs)
+        #expect(feed.featured.map(\.id) == ["out"])
+        #expect(feed.heroTargetIDs.isEmpty)
+    }
+
+    @Test func futureSoonScheduledIsFeaturedButNotHeroTargetUntilKickoff() {
+        let lg = makeLeague("nba")
+        let g = makeGame(id: "g", league: lg, start: now.addingTimeInterval(10 * 60))
+        #expect(build([g]).featured.map(\.id) == ["g"])
+        #expect(build([g]).heroTargetIDs.isEmpty)
+        #expect(build([g], at: g.startDate.addingTimeInterval(-1)).heroTargetIDs.isEmpty)
+        #expect(build([g], at: g.startDate).heroTargetIDs == ["g"])
+    }
+
+    @Test func finalHeroIsNotAHeroTarget() {
+        let lg = makeLeague("nba")
+        let prefs = Preferences(favoriteTeams: [favorite(lg, "fav")])
+        let live = makeGame(id: "g", league: lg, start: now.addingTimeInterval(-3600), state: .live)
+        #expect(build([live], prefs: prefs).heroTargetIDs == ["g"])
+        let final = makeGame(id: "g", league: lg, start: now.addingTimeInterval(-3600), state: .final, home: "fav")
+        let feed = build([final], prefs: prefs)
+        #expect(feed.featured.isEmpty)
+        #expect(feed.heroTargetIDs.isEmpty)
+    }
+
+    @Test func expiredLiveHeroIsNotAHeroTarget() {
+        let soccer = makeLeague("eng.1", sport: .soccer)
+        let prefs = Preferences(favoriteTeams: [favorite(soccer, "fav")])
+        let expired = liveScored(id: "expired", league: soccer, start: now.addingTimeInterval(-4 * 3600), home: "fav")
+        let feed = buildStale([expired], stale: ["expired"], prefs: prefs)
+        #expect(feed.featured.isEmpty)
+        #expect(feed.heroTargetIDs.isEmpty)
+    }
+
+    @Test func distantFutureFavoriteIsFeaturedButNotHeroTarget() {
+        let lg = makeLeague("nba")
+        let prefs = Preferences(favoriteTeams: [favorite(lg, "fav")])
+        let g = makeGame(id: "later", league: lg, start: now.addingTimeInterval(2 * 3600), home: "fav")
+        let feed = build([g], prefs: prefs)
+        #expect(feed.featured.map(\.id) == ["later"])
+        #expect(feed.heroTargetIDs.isEmpty)
+    }
+
+    @Test func hiddenLeagueLiveWithoutFavoriteIsNotHeroTarget() {
+        let lg = makeLeague("nba")
+        let g = makeGame(id: "hidden", league: lg, start: now.addingTimeInterval(-3600), state: .live)
+        let feed = build([g], prefs: Preferences(hiddenLeagueIDs: [lg.id]))
+        #expect(feed.featured.isEmpty)
+        #expect(feed.heroTargetIDs.isEmpty)
+    }
+
+    @Test func liveOnlyHidesDelayedHeroTargetButKeepsRecoveryPollingGames() {
+        let lg = makeLeague("nba")
+        let prefs = Preferences(favoriteTeams: [favorite(lg, "fav")])
+        let delayed = liveScored(id: "delayed", league: lg, start: now.addingTimeInterval(-3600), home: "fav")
+        let feed = buildStale([delayed], stale: ["delayed"], filter: FeedFilter(liveOnly: true), prefs: prefs)
+        #expect(feed.isEmpty)
+        #expect(feed.heroTargetIDs.isEmpty)
+        #expect(feed.pollingGames.map(\.id) == ["delayed"])
+    }
+
+    @Test func sportFilterRemovesHeroTarget() {
+        let lg = makeLeague("nba")
+        let live = makeGame(id: "live", league: lg, start: now.addingTimeInterval(-3600), state: .live)
+        #expect(build([live]).heroTargetIDs == ["live"])
+        let feed = build([live], filter: FeedFilter(sport: .hockey))
+        #expect(feed.featured.isEmpty)
+        #expect(feed.heroTargetIDs.isEmpty)
+    }
+
+    @Test func twoHeroesInSameLeagueAreBothHeroTargets() {
+        let lg = makeLeague("nba")
+        let games = [
+            makeGame(id: "h1", league: lg, start: now.addingTimeInterval(-3600), state: .live),
+            makeGame(id: "h2", league: lg, start: now.addingTimeInterval(-3540), state: .live),
+        ]
+        let feed = build(games)
+        #expect(feed.featured.map(\.id) == ["h1", "h2"])
+        #expect(feed.heroTargetIDs == ["h1", "h2"])
+    }
+
+    @Test func tennisAndMMAHeroesAreHeroTargets() {
+        let tennis = makeLeague("wta", sport: .tennis)
+        let mma = makeLeague("ufc", sport: .mma)
+        let games = [
+            makeGame(id: "t1", league: tennis, start: now.addingTimeInterval(-3600), state: .live),
+            makeGame(id: "m1", league: mma, start: now.addingTimeInterval(-3600), state: .live),
+        ]
+        let feed = build(games)
+        #expect(Set(feed.featured.map(\.id)) == ["t1", "m1"])
+        #expect(feed.heroTargetIDs == ["t1", "m1"])
+    }
+
+    @Test func emptyFeedHasNoHeroTargets() {
+        #expect(build([]).heroTargetIDs.isEmpty)
+        #expect(HomeFeed.empty.heroTargetIDs.isEmpty)
+    }
+
+    @Test func heroTargetsAreCappedWithFeaturedAtTen() {
+        let lg = makeLeague("nba")
+        let games = (0..<12).map { makeGame(id: "L\($0)", league: lg, start: now.addingTimeInterval(Double($0)), state: .live) }
+        let feed = build(games)
+        #expect(feed.heroTargetIDs == Set(feed.featured.map(\.id)))
+        #expect(feed.heroTargetIDs.count == 10)
+        #expect(!feed.heroTargetIDs.contains("L10"))
+        #expect(!feed.heroTargetIDs.contains("L11"))
+    }
 }

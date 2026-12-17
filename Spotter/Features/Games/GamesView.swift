@@ -9,6 +9,7 @@ struct GamesView: View {
     @State private var day: ScheduleDay
     @State private var filter = FeedFilter()
     @State private var path: [GameRoute]
+    @State private var heroTargetOwner = UUID()
 
     init(initialDay: ScheduleDay? = nil, initialPath: [GameRoute]? = nil) {
         _day = State(initialValue: initialDay ?? InitialDayArgument.value ?? .today)
@@ -88,10 +89,20 @@ struct GamesView: View {
         .environment(\.staleLiveGameIDs, feed.staleLiveGameIDs)
         .environment(\.feedNowForLiveCards, now)
         .liveScoreLease(needsPolling: needsPolling)
+        .heroTargets(feed.heroTargetIDs, owner: heroTargetOwner)
     }
 }
 
 #if DEBUG
+/// Hosted-screen-proof test seam (#13, correction): DEBUG-only construction starting the real screen
+/// under a filter (Live-only) without synthesizing chip taps. Absent from Release entirely.
+extension GamesView {
+    init(initialDay: ScheduleDay? = nil, initialPath: [GameRoute]? = nil, initialFilter: FeedFilter) {
+        self.init(initialDay: initialDay, initialPath: initialPath)
+        _filter = State(initialValue: initialFilter)
+    }
+}
+
 #Preview("Games – today") {
     GamesView()
         .environment(PreviewData.scheduleStore())
@@ -146,3 +157,27 @@ struct GamesView: View {
         .environment(PreviewData.matchStore())
 }
 #endif
+
+/// Publishes this Games screen's hero refresh targets (#11) to the store's owner-counted cache:
+/// on appear and whenever the rendered feed's targets change (minute timeline rebuilds at
+/// kickoff included), and removed on disappear. Selection only — no fetches start here.
+private struct HeroTargetsModifier: ViewModifier {
+    let targetIDs: Set<String>
+    let owner: UUID
+    @Environment(ScheduleStore.self) private var scheduleStore
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { scheduleStore.setHeroTargets(targetIDs, owner: owner) }
+            .onChange(of: targetIDs) { _, newValue in
+                scheduleStore.setHeroTargets(newValue, owner: owner)
+            }
+            .onDisappear { scheduleStore.removeHeroTargets(owner: owner) }
+    }
+}
+
+extension View {
+    fileprivate func heroTargets(_ targetIDs: Set<String>, owner: UUID) -> some View {
+        modifier(HeroTargetsModifier(targetIDs: targetIDs, owner: owner))
+    }
+}
