@@ -26,7 +26,7 @@ struct LeagueGamesView: View {
         Group {
             if let row {
                 List(row.games) { game in
-                    CompactGameCard(game: game, surface: .wide)
+                    CompactGameCard(game: game)
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                 }

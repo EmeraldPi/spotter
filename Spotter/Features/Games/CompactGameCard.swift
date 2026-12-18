@@ -3,7 +3,6 @@ import SpotterModels
 
 struct CompactGameCard: View {
     let game: Game
-    var surface: CompactTeamName.Surface = .compact
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.staleLiveGameIDs) private var staleLiveGameIDs
@@ -18,8 +17,8 @@ struct CompactGameCard: View {
     var body: some View {
         NavigationLink(value: GameRoute.game(id: game.id)) {
             VStack(alignment: .leading, spacing: 8) {
-                CompactTeamLine(competitor: game.away, showsScore: game.showsScore, surface: surface)
-                CompactTeamLine(competitor: game.home, showsScore: game.showsScore, surface: surface)
+                CompactTeamLine(competitor: game.away, showsScore: game.showsScore)
+                CompactTeamLine(competitor: game.home, showsScore: game.showsScore)
                 HStack {
                     Text(footerText)
                         .foregroundStyle(isEffectivelyLive ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
