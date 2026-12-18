@@ -308,10 +308,10 @@ struct TVGamesScreenProofTests {
         return (store, file)
     }
 
-    private func tvGamesView(store: ScheduleStore) -> some View {
+    private func tvGamesView(store: ScheduleStore, preferences: Preferences = Preferences()) -> some View {
         TVGamesView()
             .environment(store)
-            .environment(PreviewData.preferencesStore())
+            .environment(PreviewData.preferencesStore(preferences))
             .environment(PreviewData.demoSourcesStore())
             .environment(PreviewData.matchStore())
             .environment(\.scenePhase, .active)
@@ -518,7 +518,10 @@ struct TVGamesScreenProofTests {
                               homeName: "Wrongton", homeTeamID: "998", homeAbbreviation: "WRO",
                               state: "in", shortDetail: "41'", awayScore: "9", homeScore: "9")
         await loader.setRoute(matching: soccerSiteLeague, steps: [sitePayload(kickoff: kickoff, events: [wrong])])
-        let host = Host(root: tvGamesView(store: store))
+        // Only favorites stay in Featured during a delay. Exercise the same hero as on iOS.
+        let team = try #require(games.first?.home)
+        let favorite = FavoriteTeam(key: team.key, displayName: team.displayName, abbreviation: team.abbreviation)
+        let host = Host(root: tvGamesView(store: store, preferences: Preferences(favoriteTeams: [favorite])))
         defer { host.teardown() }
         await host.settle()
         #expect(await spinUntil { store.heroTargetIDs.contains(bradfordID) })
@@ -541,6 +544,7 @@ struct TVGamesScreenProofTests {
             }
         }
         #expect(store.staleLiveGameIDs.contains(bradfordID))
+        #expect(store.heroTargetIDs.contains(bradfordID))
         // Conjunction in one OCR frame. TV hero score OCR reads only the away digit reliably in
         // the delayed frame (observed: lone "2" observation, home 0 glyph lost), so the kept-score
         // evidence on TV is that digit beside "Update delayed"; iOS asserts the full 2-0 score.

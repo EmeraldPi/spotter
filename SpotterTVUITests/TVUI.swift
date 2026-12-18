@@ -15,8 +15,8 @@ import XCTest
     static let nonBestChannel = "ABC HD"
     /// The Featured row and the first league row of the Today feed, in order (pinned by `TVRowEndFixtureTests`): the carousel-end tests
     /// must reach the LAST id of each by pressing Right.
-    static let featuredGameIDs = ["401910007", "401929763", "401910006"]
-    static let firstLeagueRowGameIDs = ["401910006", "401910005", "401910002", "401910003", "401910004", "401910007"]
+    static let featuredGameIDs = ["401910006", "401910007", "401929763"]
+    static let firstLeagueRowGameIDs = ["401910006", "401910007", "401910005", "401910002", "401910003", "401910004"]
     /// `SearchPrefill.query(for:)` of the no-match game; pinned by `TVGameStreamsTests.noMatchGameSearchPrefillIsPinned`.
     static let noMatchSearchQuery = "Jazz Clippers"
 

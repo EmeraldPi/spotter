@@ -31,6 +31,6 @@ import Testing
             $0.status.state == .scheduled && abs($0.startDate.timeIntervalSince(now)) <= HomeFeedBuilder.soonWindow
         }
         #expect(scheduledOthers.isEmpty)
-        #expect(feed.featured.map(\.id) == ["401910007", "401929763", "401910006"])
+        #expect(feed.featured.map(\.id) == ["401910006", "401910007", "401929763"])
     }
 }
