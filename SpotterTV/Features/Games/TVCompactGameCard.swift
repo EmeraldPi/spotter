@@ -17,13 +17,20 @@ struct TVCompactGameCard: View {
     private var isEffectivelyLive: Bool { game.isEffectivelyLive(at: presentationNow, staleLiveGameIDs: staleLiveGameIDs) }
 
     var body: some View {
+        let tennis = TennisCardScore(game, now: presentationNow, delayed: isUpdateDelayed)
         NavigationLink(value: GameRoute.game(id: game.id)) {
             VStack(alignment: .leading, spacing: 8) {
-                CompactTeamLine(competitor: game.away, showsScore: game.showsScore, isFavorite: preferencesStore.preferences.isFavorite(game.away.key))
-                CompactTeamLine(competitor: game.home, showsScore: game.showsScore, isFavorite: preferencesStore.preferences.isFavorite(game.home.key))
+                let preferences = preferencesStore.preferences
+                if let tennis {
+                    TennisCardRows(game: game, score: tennis, awayFavorite: preferences.isFavorite(game.away.key),
+                                   homeFavorite: preferences.isFavorite(game.home.key))
+                } else {
+                    CompactTeamLine(competitor: game.away, showsScore: game.showsScore, isFavorite: preferences.isFavorite(game.away.key))
+                    CompactTeamLine(competitor: game.home, showsScore: game.showsScore, isFavorite: preferences.isFavorite(game.home.key))
+                }
                 HStack {
-                    Text(footerText)
-                        .foregroundStyle(isEffectivelyLive ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                    Text(tennis?.footer ?? footerText)
+                        .foregroundStyle((tennis?.live ?? isEffectivelyLive) ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
                     Spacer(minLength: 4)
                     StreamCountLabel(game: game, style: .compact)
                         .foregroundStyle(.secondary)
@@ -40,7 +47,8 @@ struct TVCompactGameCard: View {
         }
         .buttonStyle(.card)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(game.accessibilitySummary(at: presentationNow, isUpdateDelayed: isUpdateDelayed) + (game.involvesFavorite(in: preferencesStore.preferences) ? ", favorite team" : "") + streamsSuffix)
+        .accessibilityLabel((tennis?.summary ?? game.accessibilitySummary(at: presentationNow, isUpdateDelayed: isUpdateDelayed))
+            + (game.involvesFavorite(in: preferencesStore.preferences) ? ", favorite team" : "") + streamsSuffix)
         .accessibilityIdentifier("card.\(game.id)")
         .gameContextMenu(for: game)
     }

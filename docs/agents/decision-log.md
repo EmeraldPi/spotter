@@ -2,6 +2,8 @@
 
 Full history moved out of `AGENTS.md` (2026-12-13) to save agent tokens. Newest entries first. `AGENTS.md` keeps a digest of what still applies; add new entries here.
 
+- 2026-12-18 — Compact tennis cards on iOS and tvOS show one column per set instead of repeating mirrored scorelines. Bold only completed set winners. Keep the active scores plain, without a fill or border, and identify the live set in the footer. Read each set once in player order. If the lines disagree or only aggregate scores are available, show the score as unavailable rather than guessing the sets.
+
 - 2026-12-17 — Weekly dependency PRs keep exact pins. Separate read-only macOS resolution and builds from Linux publication; never auto-merge a playback update. See `.github/dependency-updates.md`.
 
 - 2026-12-17 — Pin AetherEngine 7.83.1 and FFmpegBuild 4.1.4 for Xcode 27.3. The engine no longer requires MetalFX for upscaling. Keep the tvOS 26 deployment target and the existing dynamic framework and license set.

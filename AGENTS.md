@@ -21,6 +21,7 @@ Phases 1–7 are done and owner-accepted (Foundation, IPTV Sources, Matching, Pl
 | Player essentials (iOS single player) | spec `docs/superpowers/specs/2026-11-28-player-essentials-design.md`; record `docs/superpowers/verification/2026-11-28-player-essentials.md` | Merged to `main`; owner device checks pending |
 | iCloud sync (KVS metadata + CloudKit private-DB secrets) | spec `docs/superpowers/specs/2026-12-01-icloud-sync-design.md`; plan `docs/superpowers/plans/2026-12-01-icloud-sync.md`; record `docs/superpowers/verification/2026-12-01-icloud-sync.md` | Merged to `main`; pending: owner checks, device checklist, copy review, owner preflight (Developer portal KVS + CloudKit container; CloudKit schema Development → Production) |
 | Sync gate fix | plan `docs/superpowers/plans/2026-12-06-sync-gate-fix.md`; record `docs/superpowers/verification/2026-12-05-sync-diagnostics.md` | Merged to `main` |
+| Compact tennis scorecards (iOS + tvOS) | `TennisCardTests`; 2026-12-18 decision log | Simulator builds and automated tests passed; interactive VoiceOver not verified |
 
 Update this table as work lands. Add notable decisions to `docs/agents/decision-log.md` and gotchas to `docs/agents/gotchas.md` in the same commit that introduces them. Add a digest line here only if every agent needs it.
 

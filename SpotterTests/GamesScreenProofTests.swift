@@ -27,14 +27,14 @@ struct GamesScreenProofTests {
 
     @MainActor final class Host {
         let window: UIWindow
-        init<V: View>(root: V) {
+        init<V: View>(root: V, width: CGFloat = 430) {
             guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
                 Issue.record("no window scene")
                 window = UIWindow()
                 return
             }
             window = UIWindow(windowScene: scene)
-            window.frame = CGRect(x: 0, y: 0, width: 430, height: 1100)
+            window.frame = CGRect(x: 0, y: 0, width: width, height: 1100)
             window.rootViewController = UIHostingController(rootView: root)
             window.isHidden = false
             window.makeKeyAndVisible()
@@ -109,7 +109,12 @@ struct GamesScreenProofTests {
         hasExact(observations, digits)
     }
 
-    /// The FT 5-0 hero score under OCR variance: Vision reads the split hero score as a lone "5"
+    /// Finals move behind the live game. Fit both cards and enlarge the small FT caption for Vision.
+    private func finalScoreHost(store: ScheduleStore) -> Host {
+        Host(root: gamesView(store: store).dynamicTypeSize(.xxLarge), width: 640)
+    }
+
+    /// The FT 5-0 compact score under OCR variance: Vision reads the split score as a lone "5"
     /// observation (the 0 glyph does not survive as its own observation at this size), so the FT
     /// token plus that digit is the rendered evidence (paired with clock-absence assertions).
     private func hasFTFiveNil(_ observations: [String]) -> Bool {
@@ -243,7 +248,7 @@ struct GamesScreenProofTests {
 
         // Hold the site leg too, so the cached render is observable before any correction lands.
         await loader.holdAdditional(matching: Baseline.soccerSiteLeague)
-        let host = Host(root: gamesView(store: store))
+        let host = finalScoreHost(store: store)
         defer { host.teardown() }
         await host.settle()
         let cachedRender = await waitRendered(host.window) { hasClock($0, "39") && hasScore($0, away: "2", home: "0") }
@@ -294,7 +299,7 @@ struct GamesScreenProofTests {
         defer { removeCache(file) }
         await loader.setRoute(matching: Baseline.soccerSiteLeague, steps: [.ok(Baseline.soccerSitePayload(
             kickoff: kickoff, events: [Baseline.bradford(), Baseline.secondSoccer(minute: "52'")]))])
-        let host = Host(root: gamesView(store: store))
+        let host = finalScoreHost(store: store)
         defer { host.teardown() }
         await host.settle()
         #expect(await spinUntil { store.heroTargetIDs.contains(Baseline.bradfordID) })
@@ -333,7 +338,7 @@ struct GamesScreenProofTests {
         defer { Task { await loader.stopHolding(); await loader.releaseHeld() } }
         await loader.setRoute(matching: Baseline.soccerSiteLeague, steps: [.ok(Baseline.soccerSitePayload(
             kickoff: kickoff, events: [Baseline.bradford(), Baseline.secondSoccer(minute: "52'")]))])
-        let host = Host(root: gamesView(store: store))
+        let host = finalScoreHost(store: store)
         defer { host.teardown() }
         await host.settle()
         #expect(await spinUntil { store.heroTargetIDs.contains(Baseline.bradfordID) })

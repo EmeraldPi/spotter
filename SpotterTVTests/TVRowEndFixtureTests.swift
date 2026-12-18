@@ -7,6 +7,8 @@ import Testing
 /// Characterization of the Games feed the row-end UI tests walk (`TVUI.featuredGameIDs`, `TVUI.firstLeagueRowGameIDs` mirror the
 /// literals here; the UI target can't import app code). The demo feed is built by the same `HomeFeedBuilder` call `TVGamesView` makes.
 @MainActor @Suite struct TVRowEndFixtureTests {
+    // Scheduled Clippers favorite, then live NBA and soccer. Mirrored in TVUI.
+    private let featuredIDs = ["401910006", "401910007", "401929763"]
     /// Fixed calendars and days (an ordinary day, a DST change, and a DST change that SKIPS midnight: Santiago on
     /// 2026-09-06 starts at 01:00) at four times of day: the feed must not depend on the wall clock.
     private static func calendar(_ zone: String) -> Calendar {
@@ -53,14 +55,13 @@ import Testing
                 "\(calendar.timeZone.identifier)")
             // At the demo clock itself (what the pinned feed uses) the row is the base set, on every case day.
             let atDemo = feed(startOfToday: start, now: demoNow, calendar: calendar)
-            #expect(atDemo.featured.map(\.id) == ["401910007", "401929763", "401910006"], "\(calendar.timeZone.identifier) demo clock")
+            #expect(atDemo.featured.map(\.id) == featuredIDs, "\(calendar.timeZone.identifier) demo clock")
         }
         // Featured = live + starting soon (30 min either side of kickoff) + today's favorites. The demo's scheduled games
         // sit at fixed LOCAL times (14:00 … 18:40, 40-minute steps, also on 22- and 25-hour days), so none of the four
         // clocks below (03:01, 12:00, 18:00, 23:59) is within 30 minutes of a kickoff and the row is the base set.
-        let base = ["401910007", "401929763", "401910006"]
         for (label, feed) in feeds() {
-            #expect(feed.featured.map(\.id) == base, "\(label)")
+            #expect(feed.featured.map(\.id) == featuredIDs, "\(label)")
         }
     }
 
@@ -70,7 +71,7 @@ import Testing
         let feed = HomeFeedBuilder.build(
             games: store.games, day: .today, filter: FeedFilter(), preferences: PreviewData.preferences,
             now: store.feedNow(.distantFuture), calendar: .current)
-        #expect(feed.featured.map(\.id) == ["401910007", "401929763", "401910006"])
+        #expect(feed.featured.map(\.id) == featuredIDs)
     }
 
     @Test func noLogosLaunchKeepsThePinnedClockAndGames() {
@@ -86,13 +87,13 @@ import Testing
         let feed = HomeFeedBuilder.build(
             games: bare.games, day: .today, filter: FeedFilter(), preferences: PreviewData.preferences,
             now: bare.feedNow(captured), calendar: .current)
-        #expect(feed.featured.map(\.id) == ["401910007", "401929763", "401910006"])
+        #expect(feed.featured.map(\.id) == featuredIDs)
     }
 
     @Test func firstLeagueRowOrderIsStable() throws {
         for (label, feed) in feeds() {
             let row = try #require(feed.rows.first, "\(label)")
-            #expect(row.games.map(\.id) == ["401910006", "401910005", "401910002", "401910003", "401910004", "401910007"], "\(label)")
+            #expect(row.games.map(\.id) == ["401910006", "401910007", "401910005", "401910002", "401910003", "401910004"], "\(label)")
         }
     }
 }
