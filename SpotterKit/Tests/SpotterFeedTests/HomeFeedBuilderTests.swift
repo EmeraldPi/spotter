@@ -25,14 +25,14 @@ struct HomeFeedBuilderTests {
         #expect(result.map(\.id) == ["2"])
     }
 
-    @Test func featuredLiveFirstThenFavoritesCappedAtTen() {
+    @Test func featuredFavoritesFirstThenLiveCappedAtTen() {
         let lg = makeLeague("nba")
         let prefs = Preferences(favoriteTeams: [favorite(lg, "fav")])
         var games = (0..<12).map { makeGame(id: "L\($0)", league: lg, start: now.addingTimeInterval(Double($0)), state: .live) }
         games += (0..<3).map { makeGame(id: "F\($0)", league: lg, start: now.addingTimeInterval(3600 * Double($0 + 1)), home: "fav") }
         let feed = build(games, prefs: prefs)
         #expect(feed.featured.count == 10)
-        #expect(feed.featured.allSatisfy { $0.isLive(at: now) })
+        #expect(feed.featured.map(\.id) == ["F0", "F1", "F2", "L0", "L1", "L2", "L3", "L4", "L5", "L6"])
 
         let few = [
             makeGame(id: "F2", league: lg, start: now.addingTimeInterval(7200), home: "fav"),
@@ -42,7 +42,7 @@ struct HomeFeedBuilderTests {
             makeGame(id: "F3", league: lg, start: now.addingTimeInterval(9000), home: "fav"),
             makeGame(id: "X", league: lg, start: now.addingTimeInterval(10), state: .final, home: "fav"),
         ]
-        #expect(build(few, prefs: prefs).featured.map(\.id) == ["L1", "L2", "F1", "F2", "F3"])
+        #expect(build(few, prefs: prefs).featured.map(\.id) == ["F1", "F2", "F3", "L1", "L2"])
     }
 
     @Test func liveFavoriteSortsBeforeEarlierLiveNonFavorite() {
@@ -164,7 +164,7 @@ struct HomeFeedBuilderTests {
         #expect(featured(offset: 0))
     }
 
-    @Test func featuredOrdersLiveThenSoonFavoritesFirstThenOtherScheduledFavorites() {
+    @Test func featuredOrdersFavoritesFirstLiveFavoritesFirst() {
         let lg = makeLeague("nba")
         let prefs = Preferences(favoriteTeams: [favorite(lg, "fav")])
         let games = [
@@ -177,7 +177,7 @@ struct HomeFeedBuilderTests {
         ]
         #expect(
             build(games, prefs: prefs).featured.map(\.id)
-                == ["liveFav", "liveOther", "soonFav", "soonOther", "laterFav"])
+                == ["liveFav", "soonFav", "laterFav", "liveOther", "soonOther"])
     }
 
     @Test func soonGamesInHiddenLeaguesAreExcludedUnlessAFavoriteIsInvolved() {
@@ -252,13 +252,13 @@ struct HomeFeedBuilderTests {
         #expect(feed.staleLiveGameIDs == ["stale"])
     }
 
-    @Test func staleLiveFavoriteAlsoLosesLiveFeaturedPriority() {
+    @Test func delayedFavoriteStillFeaturedAheadOfLiveOthers() {
         let lg = makeLeague("nba")
         let prefs = Preferences(favoriteTeams: [favorite(lg, "fav")])
         let staleFav = liveScored(id: "stale", league: lg, start: now.addingTimeInterval(-3600), home: "fav")
         let live = liveScored(id: "live", league: lg, start: now)
         let feed = buildStale([staleFav, live], stale: ["stale"], prefs: prefs)
-        #expect(feed.featured.map(\.id) == ["live", "stale"])
+        #expect(feed.featured.map(\.id) == ["stale", "live"])
         #expect(feed.rows.flatMap(\.games).map(\.id) == ["stale", "live"])
         var hidden = prefs
         hidden.hiddenLeagueIDs = [lg.id]
@@ -309,7 +309,7 @@ struct HomeFeedBuilderTests {
         let live = liveScored(id: "live", league: lg, start: now.addingTimeInterval(-3600))
         let delayed = liveScored(id: "delayed", league: lg, start: now.addingTimeInterval(-3600), home: "fav")
         let feed = buildStale([live, delayed], stale: ["delayed"], prefs: prefs)
-        #expect(feed.featured.map(\.id) == ["live", "delayed"])
+        #expect(feed.featured.map(\.id) == ["delayed", "live"])
         #expect(feed.heroTargetIDs == ["live", "delayed"])
     }
 

@@ -59,17 +59,16 @@ public enum HomeFeedBuilder {
             }
             return !preferences.hiddenLeagueIDs.contains(game.league.id) || involvesFavorite(game)
         }
-        let live = candidates.filter { isEffectivelyLive($0) }
-        let liveFavorites = live.filter(involvesFavorite).sorted(by: byStart)
-        let liveOthers = live.filter { !involvesFavorite($0) }.sorted(by: byStart)
-        let notLive = candidates.filter { !isEffectivelyLive($0) }
-        let soon = notLive.filter(isSoon)
-        let soonFavorites = soon.filter(involvesFavorite).sorted(by: byStart)
-        let soonOthers = soon.filter { !involvesFavorite($0) }.sorted(by: byStart)
-        let laterFavorites = notLive.filter { $0.status.state == .scheduled && !isSoon($0) }.sorted(by: byStart)
-        let delayedFavorites = notLive.filter { $0.status.state == .live }.sorted(by: byStart)
+        // Favorites lead the hero (owner decision 2026-12-17, superseding live-first):
+        // live favorites, then the remaining favorites (starting-soon, later-scheduled,
+        // update-delayed) ascending, then live others, then starting-soon others.
+        let favorites = candidates.filter(involvesFavorite)
+        let liveFavorites = favorites.filter(isEffectivelyLive).sorted(by: byStart)
+        let otherFavorites = favorites.filter { !isEffectivelyLive($0) }.sorted(by: byStart)
+        let liveOthers = candidates.filter { isEffectivelyLive($0) && !involvesFavorite($0) }.sorted(by: byStart)
+        let soonOthers = candidates.filter { !involvesFavorite($0) && !isEffectivelyLive($0) && isSoon($0) }.sorted(by: byStart)
         let featured = Array(
-            (liveFavorites + liveOthers + soonFavorites + soonOthers + laterFavorites + delayedFavorites).prefix(featuredLimit))
+            (liveFavorites + otherFavorites + liveOthers + soonOthers).prefix(featuredLimit))
 
         let grouped = Dictionary(
             grouping: filtered.filter { !preferences.hiddenLeagueIDs.contains($0.league.id) }, by: \.league.id)
