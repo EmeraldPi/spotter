@@ -324,22 +324,17 @@ import Testing
         #expect(LeagueCatalog.scoreboardDatePolicy(sport: .basketball, slug: "mens-college-basketball") == .eastern)
         #expect(LeagueCatalog.scoreboardDatePolicy(sport: .soccer, slug: "eng.1") == .utc)
         #expect(LeagueCatalog.scoreboardDatePolicy(sport: .tennis, slug: "atp") == .utc)
-        #expect(LeagueCatalog.siteScoreboardEligibleLeagues == [
-            ScoreboardLeagueKey(sport: .football, slug: "college-football"),
-            ScoreboardLeagueKey(sport: .football, slug: "nfl"),
-            ScoreboardLeagueKey(sport: .basketball, slug: "nba"),
-            ScoreboardLeagueKey(sport: .basketball, slug: "wnba"),
-            ScoreboardLeagueKey(sport: .basketball, slug: "mens-college-basketball"),
-            ScoreboardLeagueKey(sport: .basketball, slug: "womens-college-basketball"),
-            ScoreboardLeagueKey(sport: .hockey, slug: "nhl"),
-            ScoreboardLeagueKey(sport: .hockey, slug: "mens-college-hockey"),
-            ScoreboardLeagueKey(sport: .hockey, slug: "womens-college-hockey"),
-            ScoreboardLeagueKey(sport: .baseball, slug: "mlb"),
-            ScoreboardLeagueKey(sport: .soccer, slug: "eng.1"),
-            ScoreboardLeagueKey(sport: .soccer, slug: "eng.league_cup"),
-            ScoreboardLeagueKey(sport: .soccer, slug: "esp.copa_del_rey"),
-            ScoreboardLeagueKey(sport: .soccer, slug: "col.copa"),
-        ])
+        // #16: exact eligible set is pinned literally in LeagueCatalogTests; here the
+        // count + full soccer presence pin (any extra key breaks the count, any missing
+        // key breaks presence) plus the cohort `.eastern` policies.
+        #expect(LeagueCatalog.siteScoreboardEligibleLeagues.count == 53)
+        #expect(LeagueCatalog.siteScoreboardEligibleLeagues.filter { $0.sport == .soccer }.count == 43)
+        for slug in Self.soccerUTCSlugs + Self.soccerEasternCohortSlugs {
+            #expect(LeagueCatalog.siteScoreboardEligibleLeagues.contains(ScoreboardLeagueKey(sport: .soccer, slug: slug)), "\(slug) eligible")
+        }
+        for slug in Self.soccerEasternCohortSlugs {
+            #expect(LeagueCatalog.scoreboardDatePolicy(sport: .soccer, slug: slug) == .eastern, "\(slug) .eastern (#16 cohort)")
+        }
     }
 
     // MARK: - NCAAM pilot (#08)
@@ -510,14 +505,29 @@ import Testing
         #expect(plan.requests.last { $0.date == "20261215" }?.eventIDs == ["401932185"])
     }
 
-    /// #10 route table: under DEFAULT eligibility every enabled soccer slug plans exactly
-    /// one single-date site request on its UTC date with the exact URL (never `groups=`),
-    /// and every target's fallback stays its original header `pollQuery` for that slug.
+    /// #16 rollout lists. UTC slugs: the four #10 slugs plus the 31 additional
+    /// swept-and-passing slugs from Athena #06 (per-slug verdict table in the #16 odd
+    /// doc). Cohort slugs: the 8 slate-date slugs enabled under `.eastern` (route (b)).
+    static let soccerUTCSlugs = [
+        "eng.1", "eng.league_cup", "esp.copa_del_rey", "col.copa",
+        "arg.2", "arg.trofeo_de_la_campeones", "bel.1", "caf.champions", "caf.confed",
+        "club.friendly", "eng.2", "eng.3", "eng.4", "eng.5", "eng.w.1", "esp.1", "esp.2",
+        "esp.copa_de_la_reina", "fra.coupe_de_france", "fra.w.1", "ger.1", "ger.2", "gre.1",
+        "ind.2", "ita.1", "ita.2", "ksa.1", "ned.1", "ned.2", "ned.w.1", "por.1", "rsa.1",
+        "sco.1", "sco.2", "tur.1",
+    ]
+    static let soccerEasternCohortSlugs = ["aus.1", "aus.w.1", "crc.1", "hon.1", "jpn.1", "mex.w.1", "slv.1", "usa.1"]
+
+    /// #10/#16 route table: under DEFAULT eligibility every enabled non-cohort soccer slug
+    /// plans exactly one single-date site request on its UTC date with the exact URL
+    /// (never `groups=`), and every target's fallback stays its original header
+    /// `pollQuery` for that slug (the bounded-fallback catalog assertion for all slugs).
     /// Provenance: ticket-verified slugs (`esp.copa_del_rey` live-observed in #02; the
-    /// four-competition sample in the 157-game compatibility verification) — eligibility
-    /// keys match decoder-emitted slugs dynamically, so a slug with no live game is inert.
+    /// four-competition sample in the 157-game compatibility verification) plus the
+    /// Athena #06 sweep (#16) — eligibility keys match decoder-emitted slugs dynamically,
+    /// so a slug with no live game is inert.
     @Test func everyEnabledSoccerLeaguePlansExactSiteURLByDefault() {
-        for slug in ["eng.1", "eng.league_cup", "esp.copa_del_rey", "col.copa"] {
+        for slug in Self.soccerUTCSlugs {
             let plan = ScheduleRequestPlanner.plan(
                 targets: [target("7041", .soccer, slug, "2026-12-15T19:00:00Z")],
                 calendar: Self.newYork)
@@ -532,6 +542,73 @@ import Testing
                     == LeagueCatalog.pollQuery(sport: .soccer, leagueSlug: slug),
                 "\(slug) fallback")
             #expect(LeagueCatalog.scoreboardDatePolicy(sport: .soccer, slug: slug) == .utc, "\(slug) .utc")
+        }
+    }
+
+    /// #16 slate-date cohort (route (b)): the actual sweep kickoff instants (Athena sweep
+    /// payloads, 2026-12-18) whose UTC date is the day AFTER the site slate file date.
+    /// Under the `.utc` policy + strictly-inside-2h adjacency the planner would miss the
+    /// 02:00Z/04:00Z instants (7 of 9 events); under the explicit `.eastern` cohort policy
+    /// every sampled instant's planned dates include its site slate date (23:00 EST is
+    /// within 2h of Eastern midnight, so aus.1/jpn.1 also plan the adjacent UTC date —
+    /// bounded at two dates, as elsewhere). No other sport's policy changes: NBA/eng.1
+    /// pins above are untouched.
+    @Test func slateCohortSlugsPlanSiteSlateDateAtActualSweepInstants() {
+        struct CohortCase { var slug: String; var eventID: String; var start: String; var expectedDates: [String] }
+        let cases: [CohortCase] = [
+            CohortCase(slug: "aus.1", eventID: "401892121", start: "2026-12-19T04:00:00Z", expectedDates: ["20261218", "20261219"]),
+            CohortCase(slug: "aus.w.1", eventID: "401913217", start: "2026-12-20T02:00:00Z", expectedDates: ["20261219"]),
+            CohortCase(slug: "crc.1", eventID: "401915248", start: "2026-12-20T02:00:00Z", expectedDates: ["20261219"]),
+            CohortCase(slug: "hon.1", eventID: "401942478", start: "2026-12-20T00:00:00Z", expectedDates: ["20261219"]),
+            CohortCase(slug: "jpn.1", eventID: "401877501", start: "2026-12-19T04:00:00Z", expectedDates: ["20261218", "20261219"]),
+            CohortCase(slug: "mex.w.1", eventID: "401944637", start: "2026-12-19T02:00:00Z", expectedDates: ["20261218"]),
+            CohortCase(slug: "slv.1", eventID: "401943428", start: "2026-12-20T01:30:00Z", expectedDates: ["20261219"]),
+            CohortCase(slug: "usa.1", eventID: "401938809", start: "2026-12-19T02:00:00Z", expectedDates: ["20261218"]),
+        ]
+        for entry in cases {
+            let plan = ScheduleRequestPlanner.plan(
+                targets: [target(entry.eventID, .soccer, entry.slug, entry.start)],
+                calendar: Self.newYork)
+            #expect(plan.requests.map(\.date) == entry.expectedDates, "\(entry.slug) \(entry.eventID) dates")
+            #expect(plan.requests.allSatisfy { $0.eventIDs == [entry.eventID] }, "\(entry.slug) covers event")
+            #expect(LeagueCatalog.scoreboardDatePolicy(sport: .soccer, slug: entry.slug) == .eastern, "\(entry.slug) .eastern")
+            #expect(plan.fallbackQueriesByEventID[entry.eventID] == LeagueCatalog.pollQuery(sport: .soccer, leagueSlug: entry.slug), "\(entry.slug) fallback")
+        }
+        // The second jpn.1 sweep event at the same instant dedupes with the first onto
+        // the same two bounded requests.
+        let jpnPair = ScheduleRequestPlanner.plan(
+            targets: [
+                target("401877501", .soccer, "jpn.1", "2026-12-19T04:00:00Z"),
+                target("401877498", .soccer, "jpn.1", "2026-12-19T04:00:00Z"),
+            ],
+            calendar: Self.newYork)
+        #expect(jpnPair.requests.map(\.date) == ["20261218", "20261219"])
+        #expect(jpnPair.requests.allSatisfy { $0.eventIDs == ["401877498", "401877501"] })
+        // Per-key rollback for a cohort slug: removing aus.1 reverts only aus.1 to its
+        // header poll query; a peer cohort slug (jpn.1) keeps planning onto site.
+        let rolledBack = LeagueCatalog.siteScoreboardEligibleLeagues.subtracting([ScoreboardLeagueKey(sport: .soccer, slug: "aus.1")])
+        let rollback = ScheduleRequestPlanner.plan(
+            targets: [
+                target("401892121", .soccer, "aus.1", "2026-12-19T04:00:00Z"),
+                target("401877501", .soccer, "jpn.1", "2026-12-19T04:00:00Z"),
+            ],
+            calendar: Self.newYork, eligibleLeagues: rolledBack)
+        #expect(rollback.requests.allSatisfy { $0.leagueSlug == "jpn.1" })
+        #expect(rollback.fallbackQueriesByEventID["401892121"] == LeagueCatalog.pollQuery(sport: .soccer, leagueSlug: "aus.1"))
+    }
+
+    /// #16 negative controls: every excluded-unproven soccer slug never plans site under
+    /// default eligibility (planner seam) and keeps exactly its header poll query —
+    /// no wildcard. (`mex.1` has in-repo evidence but was NOT swept, `gua.1` was
+    /// pilot-sampled without a Swift sweep: both unproven, see the #16 odd doc.)
+    @Test func excludedSoccerSlugsNeverPlanSiteByDefault() {
+        for slug in ["concacaf.nations.league", "uefa.nations", "fifa.friendly", "uefa.champions_league", "usa.usl.1", "mex.1", "gua.1"] {
+            let plan = ScheduleRequestPlanner.plan(
+                targets: [target("7041", .soccer, slug, "2026-12-15T19:00:00Z")],
+                calendar: Self.newYork)
+            #expect(plan.requests.isEmpty, "\(slug) must not plan site by default")
+            #expect(plan.fallbackQueriesByEventID["7041"] == LeagueCatalog.pollQuery(sport: .soccer, leagueSlug: slug), "\(slug) fallback")
+            #expect(!LeagueCatalog.siteScoreboardEligibleLeagues.contains(ScoreboardLeagueKey(sport: .soccer, slug: slug)), "\(slug) not eligible")
         }
     }
 
