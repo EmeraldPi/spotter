@@ -38,6 +38,7 @@ public enum HomeFeedBuilder {
 
         let filtered = dayGames.filter { game in
             (!filter.liveOnly || isEffectivelyLive(game)) && (filter.sport.map { $0 == game.league.sport } ?? true)
+                && (!filter.favoritesOnly || involvesFavorite(game))
         }
 
         func involvesFavorite(_ g: Game) -> Bool {
@@ -123,6 +124,7 @@ public enum HomeFeedBuilder {
             feed.recoveryGames = dayGames.filter { game in
                 staleLiveGameIDs.contains(game.id) && game.isLive(at: now)
                     && (filter.sport == nil || filter.sport == game.league.sport)
+                    && (!filter.favoritesOnly || involvesFavorite(game))
                     && (!preferences.hiddenLeagueIDs.contains(game.league.id) || involvesFavorite(game))
             }
         }

@@ -10,6 +10,16 @@ struct FilterChipRow: View {
         ScrollView(.horizontal) {
             HStack {
                 Button {
+                    filter.favoritesOnly.toggle()
+                } label: {
+                    Label("Favorites", systemImage: filter.favoritesOnly ? "star.fill" : "star")
+                        .labelStyle(.iconOnly)
+                }
+                .buttonStyle(.glass(filter.favoritesOnly ? .regular.tint(.accentColor.opacity(0.5)) : .regular))
+                .accessibilityLabel("Favorites")
+                .accessibilityAddTraits(filter.favoritesOnly ? .isSelected : [])
+
+                Button {
                     filter.liveOnly.toggle()
                 } label: {
                     Label("Live", systemImage: "circle.fill")

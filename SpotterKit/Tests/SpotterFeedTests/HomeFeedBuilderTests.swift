@@ -256,6 +256,29 @@ struct HomeFeedBuilderTests {
         HomeFeedBuilder.build(games: games, day: .today, filter: filter, preferences: prefs, now: now, calendar: nyCalendar, staleLiveGameIDs: stale)
     }
 
+    @Test func favoritesOnlyFilterKeepsFavoriteGamesInHeroAndRows() {
+        let lg = makeLeague("nba")
+        let prefs = Preferences(favoriteTeams: [favorite(lg, "fav")])
+        let games = [
+            makeGame(id: "favGame", league: lg, start: now.addingTimeInterval(3600), home: "fav"),
+            makeGame(id: "otherGame", league: lg, start: now.addingTimeInterval(3600)),
+            makeGame(id: "favLive", league: lg, start: now.addingTimeInterval(-600), state: .live, away: "fav"),
+            makeGame(id: "otherLive", league: lg, start: now.addingTimeInterval(-600), state: .live),
+        ]
+        let favorites = build(games, filter: FeedFilter(favoritesOnly: true), prefs: prefs)
+        #expect(favorites.rows.flatMap(\.games).map(\.id) == ["favLive", "favGame"])
+        #expect(favorites.featured.map(\.id) == ["favLive", "favGame"])
+
+        let hockey = makeLeague("nhl", sport: .hockey)
+        let withSport = build(
+            games + [makeGame(id: "favHockey", league: hockey, start: now.addingTimeInterval(3600), home: "fav")],
+            filter: FeedFilter(sport: .basketball, favoritesOnly: true), prefs: prefs)
+        #expect(withSport.rows.flatMap(\.games).map(\.id) == ["favLive", "favGame"])
+
+        let liveFavorites = build(games, filter: FeedFilter(liveOnly: true, favoritesOnly: true), prefs: prefs)
+        #expect(liveFavorites.rows.flatMap(\.games).map(\.id) == ["favLive"])
+    }
+
     @Test func staleLiveLosesFeaturedPriorityButStaysInRowsWithScore() {
         let lg = makeLeague("nba")
         let staleGame = liveScored(id: "stale", league: lg, start: now.addingTimeInterval(-3600), awayScore: "2")
