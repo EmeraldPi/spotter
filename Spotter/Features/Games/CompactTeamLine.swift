@@ -4,6 +4,7 @@ import SpotterModels
 struct CompactTeamLine: View {
     let competitor: Competitor
     let showsScore: Bool
+    var isFavorite: Bool = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -15,6 +16,12 @@ struct CompactTeamLine: View {
             }
             .font(.subheadline.weight(.semibold))
             .lineLimit(1)
+            if isFavorite {
+                Image(systemName: "star.fill")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.yellow)
+                    .accessibilityHidden(true)
+            }
             Spacer(minLength: 4)
             if showsScore {
                 Text(competitor.scoreText)

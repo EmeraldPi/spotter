@@ -10,6 +10,7 @@ struct TVCompactGameCard: View {
     @Environment(\.feedNowForLiveCards) private var feedNow
     @Environment(MatchStore.self) private var matchStore
     @Environment(SourcesStore.self) private var sourcesStore
+    @Environment(PreferencesStore.self) private var preferencesStore
 
     private var presentationNow: Date { feedNow ?? .now }
     private var isUpdateDelayed: Bool { game.isUpdateDelayed(in: staleLiveGameIDs, at: presentationNow) }
@@ -18,8 +19,8 @@ struct TVCompactGameCard: View {
     var body: some View {
         NavigationLink(value: GameRoute.game(id: game.id)) {
             VStack(alignment: .leading, spacing: 8) {
-                CompactTeamLine(competitor: game.away, showsScore: game.showsScore)
-                CompactTeamLine(competitor: game.home, showsScore: game.showsScore)
+                CompactTeamLine(competitor: game.away, showsScore: game.showsScore, isFavorite: preferencesStore.preferences.isFavorite(game.away.key))
+                CompactTeamLine(competitor: game.home, showsScore: game.showsScore, isFavorite: preferencesStore.preferences.isFavorite(game.home.key))
                 HStack {
                     Text(footerText)
                         .foregroundStyle(isEffectivelyLive ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
@@ -39,7 +40,7 @@ struct TVCompactGameCard: View {
         }
         .buttonStyle(.card)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(game.accessibilitySummary(at: presentationNow, isUpdateDelayed: isUpdateDelayed) + streamsSuffix)
+        .accessibilityLabel(game.accessibilitySummary(at: presentationNow, isUpdateDelayed: isUpdateDelayed) + (game.involvesFavorite(in: preferencesStore.preferences) ? ", favorite team" : "") + streamsSuffix)
         .accessibilityIdentifier("card.\(game.id)")
         .gameContextMenu(for: game)
     }
