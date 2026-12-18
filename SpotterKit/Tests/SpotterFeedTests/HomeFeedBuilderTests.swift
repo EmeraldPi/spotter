@@ -107,6 +107,21 @@ struct HomeFeedBuilderTests {
         #expect(none.rows.map(\.id) == [b.id, d.id, a.id, c.id])
     }
 
+    @Test func leagueRowGamesSortFavoritesLiveUpcomingFinal() {
+        let lg = makeLeague("nba")
+        let prefs = Preferences(favoriteTeams: [favorite(lg, "fav")])
+        let games = [
+            makeGame(id: "finalFav", league: lg, start: now.addingTimeInterval(-3 * 3600), state: .final, home: "fav"),
+            makeGame(id: "upcoming", league: lg, start: now.addingTimeInterval(600)),
+            makeGame(id: "favUpcoming", league: lg, start: now.addingTimeInterval(7200), home: "fav"),
+            makeGame(id: "liveOther", league: lg, start: now.addingTimeInterval(-3600), state: .live),
+            makeGame(id: "finalOther", league: lg, start: now.addingTimeInterval(-4 * 3600), state: .final),
+            makeGame(id: "favLive", league: lg, start: now.addingTimeInterval(-600), state: .live, away: "fav"),
+        ]
+        let feed = build(games, prefs: prefs)
+        #expect(feed.rows.first?.games.map(\.id) == ["favLive", "favUpcoming", "liveOther", "upcoming", "finalOther", "finalFav"])
+    }
+
     func frozenSoccer(id: String, start: Date) -> Game {
         let base = makeGame(id: id, league: makeLeague("eng.1", sport: .soccer), start: start, state: .live)
         return Game(

@@ -45,6 +45,22 @@ public enum HomeFeedBuilder {
         }
         func byStart(_ a: Game, _ b: Game) -> Bool { (a.startDate, a.id) < (b.startDate, b.id) }
 
+        // League-row bucket rank (owner decision 2026-12-17): non-final favorites first,
+        // then live, then upcoming, then finals — favorite finals sit with the other
+        // finals, since a finished game is not something to open the app for. Ascending
+        // start time within each bucket.
+        func leagueRank(_ game: Game) -> Int {
+            if game.status.state == .final { return 3 }
+            if involvesFavorite(game) { return 0 }
+            if game.isLive(at: now) { return 1 }
+            return 2
+        }
+        func byLeagueBucket(_ a: Game, _ b: Game) -> Bool {
+            let rankA = leagueRank(a), rankB = leagueRank(b)
+            if rankA != rankB { return rankA < rankB }
+            return byStart(a, b)
+        }
+
         // Starting soon: still scheduled and kickoff within `soonWindow` either side of `now` (the trailing half covers
         // ESPN not yet flipping a game that has just started).
         func isSoon(_ g: Game) -> Bool {
@@ -73,7 +89,7 @@ public enum HomeFeedBuilder {
         let grouped = Dictionary(
             grouping: filtered.filter { !preferences.hiddenLeagueIDs.contains($0.league.id) }, by: \.league.id)
         let rows = grouped.values
-            .map { LeagueRow(league: $0[0].league, games: $0.sorted(by: byStart)) }
+            .map { LeagueRow(league: $0[0].league, games: $0.sorted(by: byLeagueBucket)) }
             .sorted { a, b in
                 let ia = preferences.leagueOrder.firstIndex(of: a.id)
                 let ib = preferences.leagueOrder.firstIndex(of: b.id)
