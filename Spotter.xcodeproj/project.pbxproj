@@ -138,6 +138,7 @@
 				Features/Diagnostics/SyncDiagnosticsSection.swift,
 				Features/Diagnostics/SyncDiagnosticsSnapshot.swift,
 				Features/Games/CompactTeamLine.swift,
+				Features/Games/CompactTeamName.swift,
 				Features/Games/FeedCardLayout.swift,
 				Features/Games/FilterChipRow.swift,
 				"Features/Games/Game+Display.swift",
