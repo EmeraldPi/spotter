@@ -4,6 +4,7 @@ import CoreGraphics
 enum EvidenceRenderCase: String, CaseIterable, Sendable {
     case nilLogoCardsLight = "nil-logo-cards-light"
     case nilLogoCardsDark = "nil-logo-cards-dark"
+    case nilLogoCardsAX3Dark = "nil-logo-cards-ax3-dark"
     case gameHeaderNilLogoLight = "game-header-nil-logo-light"
     case gameHeaderNilLogoDark = "game-header-nil-logo-dark"
     case searchTeamFallbackLight = "search-team-fallback-light"

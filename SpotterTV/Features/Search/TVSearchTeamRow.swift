@@ -48,7 +48,7 @@ struct TVSearchTeamRow: View {
                 if let competitor = nextGame.flatMap({ [$0.away, $0.home].first { $0.key == result.team.key } }) {
                     TeamLogoView(competitor: competitor, size: 56)
                 } else {
-                    TeamFallbackBadge(abbreviation: result.team.abbreviation)
+                    TeamFallbackBadge(abbreviation: result.team.abbreviation, side: 56)
                         .frame(width: 56, height: 56)
                 }
             }

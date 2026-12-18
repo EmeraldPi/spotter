@@ -29,7 +29,7 @@ struct TeamLogoView: View {
             if let image = phase.image {
                 image.resizable().scaledToFit()
             } else {
-                TeamFallbackBadge(abbreviation: competitor.abbreviation)
+                TeamFallbackBadge(abbreviation: competitor.abbreviation, side: side)
             }
         }
         .frame(width: side, height: side)

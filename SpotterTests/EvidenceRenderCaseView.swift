@@ -57,7 +57,7 @@ struct EvidenceRenderCaseView: View {
     @ViewBuilder private var content: some View {
         let game = Phase5PreviewData.nilLogoGame
         switch renderCase {
-        case .nilLogoCardsLight, .nilLogoCardsDark:
+        case .nilLogoCardsLight, .nilLogoCardsDark, .nilLogoCardsAX3Dark:
             NavigationStack {
                 List {
                     HeroGameCard(game: game, isFavorite: false)
