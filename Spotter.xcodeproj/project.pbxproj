@@ -139,6 +139,8 @@
 				Features/Diagnostics/SyncDiagnosticsSnapshot.swift,
 				Features/Games/CompactTeamLine.swift,
 				Features/Games/CompactTeamName.swift,
+				Features/Games/TennisCardRows.swift,
+				Features/Games/TennisCardScore.swift,
 				Features/Games/FeedCardLayout.swift,
 				Features/Games/FilterChipRow.swift,
 				"Features/Games/Game+Display.swift",
