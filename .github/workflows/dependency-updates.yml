@@ -74,8 +74,7 @@ jobs:
           sources=SpotterKit/.build/checkouts
           licenses=SpotterKit/Sources/SpotterAbout/Resources/Licenses
           cmp "$sources/AetherEngine/LICENSE" "$licenses/AetherEngine-LICENSE.txt"
-          sed -n '8,29p' "$sources/AetherEngine/Sources/AetherEngine/Video/Metal/LineArtShaderSource.swift" \
-            | sed -E 's|^[[:space:]]*/// ?||' | cmp - "$licenses/Anime4K.MIT.txt"
+          python3 -I scripts/check-anime4k.py "$sources/AetherEngine/Sources/AetherEngine"
           for file in LGPL-2.1.txt dav1d.BSD-2-Clause.txt zimg.WTFPL.txt libzvbi-ure.MIT.txt; do
             cmp "$sources/FFmpegBuild/LICENSES/$file" "$licenses/$file"
           done
