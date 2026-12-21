@@ -3,8 +3,8 @@ import Foundation
 /// Static About content: license/source disclosures and credits. No engine import; the
 /// AetherEngine version is pinned here and compared with the runtime value by the app.
 public enum AboutCatalog {
-    public static let aetherEngineVersion = "7.83.1"
-    private static let ffmpegVersion = "4.1.4"
+    public static let aetherEngineVersion = "7.85.0"
+    private static let ffmpegVersion = "4.2.2"
     private static let ffmpegSource = URL(string: "https://github.com/superuser404notfound/FFmpegBuild/tree/\(ffmpegVersion)")!
 
     public static let sourceURL = URL(string: "https://github.com/EmeraldPi/spotter")!

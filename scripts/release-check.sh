@@ -146,7 +146,7 @@ def load(p):
     return out
 a, b = load(sys.argv[1]), load(sys.argv[2])
 assert a == b, "lockfiles differ: %r" % (a ^ b)
-want = {"aetherengine": ("7.83.1", "83ca751"), "ffmpegbuild": ("4.1.4", "1a76a7b"),
+want = {"aetherengine": ("7.85.0", "7e0235f"), "ffmpegbuild": ("4.2.2", "1d079de"),
         "libdovi": ("2.2.0", "caff700"), "smbclient": ("0.3.1", "e636c2b")}
 seen = {}
 for ident, _loc, ver, rev in a:

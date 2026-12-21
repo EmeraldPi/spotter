@@ -18,7 +18,7 @@ let package = Package(
         .library(name: "CloudSync", targets: ["CloudSync"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/superuser404notfound/AetherEngine", exact: "7.83.1"),
+        .package(url: "https://github.com/superuser404notfound/AetherEngine", exact: "7.85.0"),
     ],
     targets: [
         .target(name: "SpotterModels"),
