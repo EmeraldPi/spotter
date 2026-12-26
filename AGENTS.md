@@ -34,7 +34,7 @@ Update this table as work lands. Add notable decisions to `docs/agents/decision-
 5. **No new third-party dependencies** without asking the project owner.
 6. **Out of scope forever:** Xtream VOD/series, DVR/recording/catch-up, full EPG grid guide. Don't add hooks for them.
 7. **Shared code stays platform-neutral.** Nothing in `SpotterKit` imports UIKit (tvOS reuses it).
-8. **Never push `main` (or merge into it) without the project owner's explicit say-so.** Every push ships a TestFlight build via Xcode Cloud. Stage work on branches and wait for the order.
+8. **Never push `main` (or merge into it) without the project owner's explicit say-so.** Stage work on branches and wait for the order. TestFlight publishing is manual (`scripts/testflight-upload.sh`); Xcode Cloud automatic builds are being turned off by the owner, so a push no longer ships a build by itself.
 
 ## Layout
 
@@ -155,7 +155,7 @@ Follow the repo-level Swift/SwiftUI guide (Senior iOS Engineer rules: `@Observab
 - idb: prefer AX-label taps over coordinates. On tvOS `idb ui describe-all` doesn't work: use `SpotterTVUITests` (XCUITest).
 
 **Build and test**
-- **TestFlight ships via Xcode Cloud** on every push to `main`. Never run a manual archive/export/upload and never bump `CURRENT_PROJECT_VERSION` by hand.
+- **TestFlight publishing is manual** via `scripts/testflight-upload.sh` (repurposed from Barb; Xcode Cloud automatic builds are being turned off). Never bump `CURRENT_PROJECT_VERSION` in the project — the script passes it on the CLI. Never print/copy/commit the App Store Connect `.p8` key (referenced by path only).
 - Hosted `SpotterTests` must not link package products (duplicate static types).
 - `-only-testing:` with a single Swift Testing test name can match nothing and falsely pass: use suite-level filters and check the count.
 - `#Preview` blocks that use `Preview Content` must be inside `#if DEBUG`. Run the Release recipe (`release-check.sh`) before claiming a phase done.
