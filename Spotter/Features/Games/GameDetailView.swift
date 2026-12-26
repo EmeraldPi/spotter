@@ -27,7 +27,7 @@ struct GameDetailView: View {
                     }
                     .padding()
                 }
-                .navigationTitle(game.shortName)
+                .navigationTitle(game.matchupShortTitle)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Multiview", systemImage: "rectangle.split.2x2") { openTab(.multiview) }

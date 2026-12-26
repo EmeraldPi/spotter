@@ -105,6 +105,7 @@ public enum SearchEngine {
 
     private struct TeamAccumulator {
         var next: (game: Game, competitor: Competitor)?
+        var latestFinal: (game: Game, competitor: Competitor)?
         var earliest: (game: Game, competitor: Competitor)
     }
 
@@ -116,8 +117,17 @@ public enum SearchEngine {
                 let candidate = (game: game, competitor: competitor)
                 guard var accumulator = accumulators[competitor.key] else {
                     accumulators[competitor.key] = TeamAccumulator(
-                        next: isNextGameEligible(game, now: now) ? candidate : nil, earliest: candidate)
+                        next: isNextGameEligible(game, now: now) ? candidate : nil,
+                        latestFinal: game.status.state == .final ? candidate : nil,
+                        earliest: candidate)
                     continue
+                }
+                if game.status.state == .final {
+                    if let current = accumulator.latestFinal {
+                        if byStart(current.game, game) { accumulator.latestFinal = candidate }
+                    } else {
+                        accumulator.latestFinal = candidate
+                    }
                 }
                 if byStart(game, accumulator.earliest.game) { accumulator.earliest = candidate }
                 if isNextGameEligible(game, now: now) {
@@ -143,7 +153,14 @@ public enum SearchEngine {
             else { continue }
             let team = FavoriteTeam(
                 key: competitor.key, displayName: competitor.displayName, abbreviation: competitor.abbreviation)
-            hits.append((tier, TeamSearchResult(team: team, league: chosen.game.league, nextGame: accumulator.next?.game)))
+            hits.append(
+                (
+                    tier,
+                    TeamSearchResult(
+                        team: team, league: chosen.game.league,
+                        nextGame: accumulator.next?.game,
+                        latestFinalGame: accumulator.next == nil ? accumulator.latestFinal?.game : nil)
+                ))
         }
         return hits.sorted { a, b in
             if a.tier != b.tier { return a.tier < b.tier }

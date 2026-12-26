@@ -14,16 +14,16 @@ struct TVSearchTeamRow: View {
     var body: some View {
         let isFavorite = preferencesStore.preferences.isFavorite(result.team.key)
         HStack(spacing: 24) {
-            if let game = result.nextGame {
+            if let game = result.nextGame ?? result.latestFinalGame {
                 NavigationLink(value: SearchRoute(gameID: game.id)) {
-                    content(nextGame: game)
+                    content(game: game, isNext: result.nextGame != nil)
                         .padding(.horizontal, 24)
                         .padding(.vertical, 16)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.card)
             } else {
-                content(nextGame: nil)
+                content(game: nil, isNext: false)
                     .padding(.horizontal, 24)
                     .padding(.vertical, 16)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -42,10 +42,10 @@ struct TVSearchTeamRow: View {
         }
     }
 
-    private func content(nextGame: Game?) -> some View {
+    private func content(game: Game?, isNext: Bool) -> some View {
         HStack(spacing: 20) {
             Group {
-                if let competitor = nextGame.flatMap({ [$0.away, $0.home].first { $0.key == result.team.key } }) {
+                if let competitor = game.flatMap({ [$0.away, $0.home].first { $0.key == result.team.key } }) {
                     TeamLogoView(competitor: competitor, size: 56)
                 } else {
                     TeamFallbackBadge(abbreviation: result.team.abbreviation, side: 56)
@@ -55,9 +55,9 @@ struct TVSearchTeamRow: View {
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(result.team.displayName).lineLimit(2)
-                if let game = nextGame {
+                if let game {
                     HStack(spacing: 8) {
-                        Text(game.shortName)
+                        Text(game.matchupShortTitle)
                         GameScoreOrTimeView(
                             game: game, scoreFont: .callout, timeFont: .callout,
                             startFormat: .dateTime.weekday(.abbreviated).hour().minute())
@@ -72,7 +72,9 @@ struct TVSearchTeamRow: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(
-            nextGame.map { "\(result.team.displayName), \(result.league.name), next: \($0.accessibilitySummary)" }
+            game.map {
+                "\(result.team.displayName), \(result.league.name), \(isNext ? "next" : "final"): \($0.accessibilitySummary)"
+            }
                 ?? "\(result.team.displayName), \(result.league.name), no upcoming game today or tomorrow")
     }
 }

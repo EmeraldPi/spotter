@@ -50,7 +50,7 @@ struct MultiviewGameStreamPicker: View {
                     .foregroundStyle(.secondary)
             }
         } header: {
-            Text(game.name)
+            Text(game.matchupTitle)
         }
     }
 }

@@ -26,7 +26,7 @@ struct TVGameDetailView: View {
                 }
                 .defaultFocus($watchFocused, true)
                 .onAppear { watchFocused = true }
-                .navigationTitle(game.shortName)
+                .navigationTitle(game.matchupShortTitle)
             } else {
                 ContentUnavailableView("Game not found", systemImage: "sportscourt")
             }

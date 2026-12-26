@@ -77,10 +77,29 @@ import Testing
         results = try SearchEngine.searchSchedule("alpha", games: [stale], now: F.now, calendar: F.calendar)
         #expect(results.teams.count == 1)
         #expect(results.teams.first?.nextGame == nil)
+        #expect(results.teams.first?.latestFinalGame == nil)
         // An unknown state is not a next game either.
         let unknown = F.game(id: "u", start: F.hours(2), state: .unknown, away: a, home: b)
         results = try SearchEngine.searchSchedule("alpha", games: [unknown], now: F.now, calendar: F.calendar)
         #expect(results.teams.first?.nextGame == nil)
+        #expect(results.teams.first?.latestFinalGame == nil)
+    }
+
+    @Test func finalsOnlyTeamSurfacesLatestFinalAsLatestFinalGame() throws {
+        let a = F.competitor(id: "a", name: "Alpha Hawks"), b = F.competitor(id: "b", name: "Beta Foxes")
+        let c = F.competitor(id: "c", name: "Gamma Owls")
+        let earlyFinal = F.game(id: "early-final", start: F.hours(-5), state: .final, away: a, home: b)
+        let lateFinal = F.game(id: "late-final", start: F.hours(-1), state: .final, away: c, home: a)
+        var results = try SearchEngine.searchSchedule(
+            "alpha", games: [earlyFinal, lateFinal], now: F.now, calendar: F.calendar)
+        #expect(results.teams.first?.nextGame == nil)
+        #expect(results.teams.first?.latestFinalGame?.id == "late-final")
+        // A scheduled game still wins as the next game, and no final is surfaced alongside it.
+        let scheduled = F.game(id: "scheduled", start: F.hours(3), away: a, home: b)
+        results = try SearchEngine.searchSchedule(
+            "alpha", games: [earlyFinal, scheduled], now: F.now, calendar: F.calendar)
+        #expect(results.teams.first?.nextGame?.id == "scheduled")
+        #expect(results.teams.first?.latestFinalGame == nil)
     }
 
     @Test func teamMetadataUsesNextGameOrEarliestWindowGame() throws {
@@ -92,11 +111,12 @@ import Testing
         var results = try SearchEngine.searchSchedule("alpha", games: [final, scheduled], now: F.now, calendar: F.calendar)
         #expect(results.teams.first?.team.displayName == "Alpha New")
         #expect(results.teams.first?.nextGame?.id == "s")
-        // Finals only: no next game, earliest window game's labels.
+        // Finals only: no next game, earliest window game's labels, latest final surfaced for display.
         let final2 = F.game(id: "f2", start: F.hours(-1), state: .final, away: newLabel, home: other)
         results = try SearchEngine.searchSchedule("alpha", games: [final2, final], now: F.now, calendar: F.calendar)
         #expect(results.teams.count == 1)
         #expect(results.teams.first?.nextGame == nil)
+        #expect(results.teams.first?.latestFinalGame?.id == "f2")
         #expect(results.teams.first?.team.displayName == "Alpha Old")
         #expect(results.teams.first?.team.abbreviation == "OLD")
     }

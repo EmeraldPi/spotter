@@ -8,7 +8,7 @@ struct SearchGameRow: View {
         NavigationLink(value: SearchRoute(gameID: game.id)) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(game.name).font(.body).lineLimit(2)
+                    Text(game.matchupTitle).font(.body).lineLimit(2)
                     Text(game.league.name).font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 8)

@@ -13,7 +13,7 @@ enum SearchPrefill {
         case (false, false):
             teams = away.caseInsensitiveCompare(home) == .orderedSame ? away : "\(away) \(home)"
         }
-        return teams.isEmpty ? trimmed(game.name) : teams
+        return teams.isEmpty ? trimmed(game.matchupTitle) : teams
     }
 
     private static func pick(_ competitor: Competitor) -> String {

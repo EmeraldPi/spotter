@@ -2,7 +2,8 @@ import SwiftUI
 import SpotterModels
 import SpotterSearch
 
-/// A team with a link to its next game and an independent favorite star. The two never share one action.
+/// A team with a link to its next game (or its latest final when none is upcoming) and an independent
+/// favorite star. The two never share one action.
 struct SearchTeamRow: View {
     let result: TeamSearchResult
 
@@ -12,11 +13,13 @@ struct SearchTeamRow: View {
     var body: some View {
         let isFavorite = preferencesStore.preferences.isFavorite(result.team.key)
         HStack(spacing: 8) {
-            if let game = result.nextGame {
-                NavigationLink(value: SearchRoute(gameID: game.id)) { content(nextGame: game) }
-                    .navigationLinkIndicatorVisibility(.hidden)
+            if let game = result.nextGame ?? result.latestFinalGame {
+                NavigationLink(value: SearchRoute(gameID: game.id)) {
+                    content(game: game, isNext: result.nextGame != nil)
+                }
+                .navigationLinkIndicatorVisibility(.hidden)
             } else {
-                content(nextGame: nil)
+                content(game: nil, isNext: false)
             }
             Button {
                 preferencesStore.toggleFavorite(result.team)
@@ -33,10 +36,10 @@ struct SearchTeamRow: View {
         }
     }
 
-    private func content(nextGame: Game?) -> some View {
+    private func content(game: Game?, isNext: Bool) -> some View {
         HStack(spacing: 12) {
             Group {
-                if let competitor = nextGame.flatMap({ [$0.away, $0.home].first { $0.key == result.team.key } }) {
+                if let competitor = game.flatMap({ [$0.away, $0.home].first { $0.key == result.team.key } }) {
                     TeamLogoView(competitor: competitor, size: 32)
                 } else {
                     TeamFallbackBadge(abbreviation: result.team.abbreviation, side: badgeSide)
@@ -46,9 +49,9 @@ struct SearchTeamRow: View {
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(result.team.displayName).font(.body).lineLimit(2)
-                if let game = nextGame {
+                if let game {
                     HStack(spacing: 6) {
-                        Text(game.shortName)
+                        Text(game.matchupShortTitle)
                         GameScoreOrTimeView(
                             game: game, scoreFont: .subheadline, timeFont: .subheadline,
                             startFormat: .dateTime.weekday(.abbreviated).hour().minute())
@@ -63,7 +66,9 @@ struct SearchTeamRow: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(
-            nextGame.map { "\(result.team.displayName), \(result.league.name), next: \($0.accessibilitySummary)" }
+            game.map {
+                "\(result.team.displayName), \(result.league.name), \(isNext ? "next" : "final"): \($0.accessibilitySummary)"
+            }
                 ?? "\(result.team.displayName), \(result.league.name), no upcoming game today or tomorrow")
     }
 }

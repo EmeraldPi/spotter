@@ -43,6 +43,44 @@ public struct Game: Identifiable, Codable, Sendable, Hashable {
         home.key == key || away.key == key
     }
 
+    /// One-line title naming the matchup. Some ESPN feeds report a season or tournament name as the
+    /// event name for every match (header soccer discovery, header tennis), which identifies no
+    /// competitor; synthesize the matchup from the competitors in that case. `name` itself is left
+    /// untouched for matching and merge semantics.
+    public var matchupTitle: String {
+        if identifiesCompetitors(name) { return name }
+        guard !away.displayName.isEmpty, !home.displayName.isEmpty else { return name }
+        return "\(away.displayName) at \(home.displayName)"
+    }
+
+    /// Short counterpart of `matchupTitle`, synthesized from competitor abbreviations when
+    /// `shortName` names a season or tournament instead of the matchup.
+    public var matchupShortTitle: String {
+        if identifiesCompetitors(shortName) { return shortName }
+        guard !away.abbreviation.isEmpty, !home.abbreviation.isEmpty else { return matchupTitle }
+        return "\(away.abbreviation) @ \(home.abbreviation)"
+    }
+
+    /// Whether `title` shares a meaningful token with either competitor's names, so it can stand in
+    /// for the matchup. A title with no usable competitor tokens to compare against is kept as-is.
+    private func identifiesCompetitors(_ title: String) -> Bool {
+        let titleTokens = Self.matchTokens(title)
+        guard !titleTokens.isEmpty else { return false }
+        let competitorTokens = Set(
+            [away, home].flatMap { competitor in
+                [competitor.displayName, competitor.shortName, competitor.abbreviation, competitor.location ?? ""]
+                    .flatMap(Self.matchTokens)
+            })
+        guard !competitorTokens.isEmpty else { return true }
+        return titleTokens.contains { competitorTokens.contains($0) }
+    }
+
+    private static func matchTokens(_ text: String) -> [String] {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { $0.count >= 2 && $0 != "at" && $0 != "vs" && $0 != "v" }
+    }
+
     private func sortedBroadcasts(national: Bool) -> [Broadcast] {
         broadcasts.enumerated()
             .filter { $0.element.isNational == national }
