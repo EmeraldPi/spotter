@@ -15,6 +15,13 @@ if [ "$DESTINATION" != "$CANONICAL" ]; then
   echo "error: refusing destination '$DESTINATION'; only '$CANONICAL' (the agent Apple TV simulator) is allowed." >&2
   exit 2
 fi
+# Retired with the tvOS UI suite: refuse them, so an old command never passes without running what it asked for.
+for retired in SPOTTER_TV_SKIP_UI SPOTTER_TV_UI_ONLY_TESTING; do
+  if [ -n "${!retired:-}" ]; then
+    echo "error: $retired is no longer supported; the tvOS UI tests were removed. Unset it (SPOTTER_TV_ONLY_TESTING scopes the unit tests)." >&2
+    exit 2
+  fi
+done
 if [ "${SPOTTER_TV_TEST_GUARD_ONLY:-}" = "1" ]; then echo "guard ok"; exit 0; fi
 
 DERIVED="${SPOTTER_DERIVED_DATA:-$(mktemp -d "${TMPDIR:-/tmp}/spotter-tv-derived.XXXXXX")}"

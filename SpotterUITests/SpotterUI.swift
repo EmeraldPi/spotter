@@ -1,7 +1,6 @@
 import XCTest
 
 /// Shared helpers for the iOS single-player UI tests. Every wait is bounded; nothing loops unboundedly.
-/// Mirrors `SpotterTVUITests/TVUI.swift` conventions for the touch-driven player.
 @MainActor enum SpotterUI {
     /// Launches Spotter with "-SpotterDemoContent" prepended to `arguments`.
     static func launch(_ arguments: [String]) -> XCUIApplication {
