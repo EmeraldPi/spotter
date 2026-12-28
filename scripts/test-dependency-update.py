@@ -126,7 +126,7 @@ class UpdateTests(unittest.TestCase):
             self.assertEqual(json.loads(path.read_text())['pins'], self.data[0]['pins'])
         for path in ['SpotterKit/Package.swift', 'Spotter.xcodeproj/project.pbxproj',
                      'SpotterKit/Sources/SpotterAbout/AboutCatalog.swift', 'scripts/release-check.sh',
-                     'SpotterTVUITests/TVSettingsUITests.swift']:
+                     'SpotterTVTests/TVBundleTests.swift']:
             self.assertIn('99.1.2', (self.root / path).read_text())
 
     def test_inconsistent_or_unsafe_resolution(self):

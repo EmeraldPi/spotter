@@ -2,6 +2,8 @@
 
 Full text moved out of `AGENTS.md` (2026-12-13) to save agent tokens. `AGENTS.md` keeps a digest; add new entries here.
 
+- **No tvOS UI tests (2026-12-27, owner policy):** the `SpotterTVUITests` target, `SpotterTVUI` scheme, assistive script, and routing harness are removed; `scripts/test-tv.sh` is build + hosted units only. Never re-add tvOS UI automation, hosted screenshots, rendered-window, or OCR tests — the owner objected again when hosted screen rendering and OCR ran even without the remote UI leg, and the same-day opt-in variant is superseded. Verify TV behavior with non-UI unit tests (no windows, hosted views, or Vision) and manual owner checks.
+
 - **ESPN header event names are not matchups (2026-12-26):** the header soccer discovery feed (and header tennis) sets each event's `name`/`shortName` to the season or tournament name ("2026-27 English League Championship", "Nitto ATP Finals") for every match, while scoreboard feeds say "Norwich City at West Ham United". Never title a row from raw `game.name`/`game.shortName` — use `Game.matchupTitle`/`matchupShortTitle`, which synthesize the matchup when the raw name shares no token with either competitor. MMA event names ("UFC Fight Night: Procházka vs. Stirling") do identify competitors and pass through. Fixtures: `header-soccer-discovery.json`, `header-tennis-day.json`.
 
 - **Favorites-first feed tests:** Keep `DemoFeedClockTests`, `TVRowEndFixtureTests` and the remote navigation IDs in `TVUI` in sync. A delayed game must be a favorite to stay in Featured. A final moves behind live games, so iOS `GamesScreenProofTests` uses a 640-point host at `.xxLarge` for final corrections: the narrower host cropped the second score, and Vision missed the small FT caption even after the score was visible.

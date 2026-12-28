@@ -2,6 +2,7 @@
 # tvOS build + hosted unit tests on the agent Apple TV simulator ONLY. Never mirrors or installs elsewhere.
 # Fails closed: build/test failure, unreadable result bundle, zero executions, any failure, any skip,
 # or a missing required suite all exit non-zero.
+# There is no tvOS UI automation suite (owner policy 2026-12-27): this gate is build + hosted units only.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -152,120 +153,5 @@ TV_UNIT_REQUIRED=(
   "TVSyncSectionTests/demoNeverTouchesTheCoordinator()=1"
   "TVSyncSectionTests/footerAndConflictCopyComeFromTheSharedPresentation()=1"
 )
-TV_UI_REQUIRED=(
-  "TVShellUITests/testRemoteMovesFocusAcrossTabs()=1"
-  "TVShellUITests/testTabBarListsFiveTabs()=1"
-  "TVGamesUITests/testDayButtonsSwitchOnClickNotOnFocus()=1"
-  "TVGamesUITests/testDownMovesBetweenRowsAndRightWithinARow()=1"
-  "TVGamesUITests/testLongPressOnACardOffersFavoriteItems()=1"
-  "TVGamesUITests/testCardOpensTheGamePage()=1"
-  "TVGamePageUITests/testWatchHasInitialFocus()=1"
-  "TVGamePageUITests/testKindButtonsChangeOnClickOnly()=1"
-  "TVGamePageUITests/testRowMenuOffersPinAndWrongGame()=1"
-  "TVGamePageUITests/testNonBestRowAddUsesTheRowsAddAction()=1"
-  "TVGamePageUITests/testNoStreamsOffersSearchChannels()=1"
-  "TVPlayerUITests/testMenuClosesThePlayer()=1"
-  "TVPlayerUITests/testMenuReturnsFocusToTheOpener()=1"
-  "TVPlayerUITests/testMenuFromStreamInfoReturnsToThePlayer()=1"
-  "TVPlayerUITests/testArrowsCannotReachTabsUnderThePlayer()=1"
-  "TVPlayerUITests/testPlayPauseButtonOnTheRemoteToggles()=1"
-  "TVPlayerUITests/testSelectRevealsFadedControls()=1"
-  "TVPlayerUITests/testArrowRevealsFadedControls()=1"
-  "TVPlayerUITests/testControlFocusMovementResetsTheFade()=1"
-  "TVMultiviewUITests/testArrowingHighlightsAndSelectMovesAudio()=1"
-  "TVMultiviewUITests/testArrowingReachesEveryTileAndStaysOnTilesAtTheEdge()=1"
-  "TVMultiviewUITests/testStopAllAsksThenClears()=1"
-  "TVMultiviewUITests/testLayoutChangesOnClickOnly()=1"
-  "TVMultiviewUITests/testTileMenuOffersSwapAndRemove()=1"
-  "TVMultiviewUITests/testRemovingTheFocusedTileKeepsFocusOnATile()=1"
-  "TVMultiviewUITests/testEmptyStateOffersBrowseGames()=1"
-  "TVMultiviewUITests/testReplacementChooserHoldsFocusUntilMenu()=1"
-  "TVMultiviewUITests/testChooserCancelButtonCancels()=1"
-  "TVMultiviewUITests/testSwapPickerOpensAndMenuCancels()=1"
-  "TVMultiviewUITests/testSwapPickerChoiceReplacesOnlyThatTile()=1"
-  "TVMultiviewUITests/testTileMenuSwapOpensThePicker()=1"
-  "TVPlayerUITests/testMenuOnTheChooserReturnsToThePlayer()=1"
-  "TVSourcesUITests/testEmptyLibraryOffersAddSource()=1"
-  "TVSourcesUITests/testTypedPlaylistURLReachesTheField()=1"
-  "TVSourcesUITests/testEditorCancelReturnsFocusToTheSameRow()=1"
-  "TVSourcesUITests/testRowMenuOffersSourceActions()=1"
-  "TVSourcesUITests/testDeleteAsksFirstAndCancelKeepsTheSource()=1"
-  "TVSourcesUITests/testInvalidAddressShowsTheErrorAndCancelStillCloses()=1"
-  "TVSearchUITests/testPrefilledQueryShowsResults()=1"
-  "TVSearchUITests/testChannelRowPlaysThatChannel()=1"
-  "TVSearchUITests/testTeamStarTogglesFavoriteWithoutOpeningTheGame()=1"
-  "TVSearchUITests/testTypingInTheSearchFieldChangesResults()=1"
-  "TVSettingsUITests/testFavoritesMoveDownReordersAndRemoveDrops()=1"
-  "TVSettingsUITests/testHiddenLeagueUnhideRemovesTheRow()=1"
-  "TVSettingsUITests/testLeagueOrderMoveUpSwapsTheFirstTwoRows()=1"
-  "TVSettingsUITests/testHourStepperChangesOnClickOnly()=1"
-  "TVSettingsUITests/testAppearancePickerSelectsOnClick()=1"
-  "TVSettingsUITests/testLicenseScrollsToTheEndWithTheRemote()=1"
-  "TVSettingsUITests/testAboutListsTheEngineVersion()=1"
-  "TVSettingsUITests/testDiagnosticsToggleFlipsOnClick()=1"
-  "TVRemoteAuditUITests/testSelectedChoiceShowsACheckmark()=1"
-  "TVAccessibilityAuditUITests/testAuditAbout()=1"
-  "TVAccessibilityAuditUITests/testAuditChooser()=1"
-  "TVAccessibilityAuditUITests/testAuditDiagnostics()=1"
-  "TVAccessibilityAuditUITests/testAuditEditorM3U()=1"
-  "TVAccessibilityAuditUITests/testAuditEditorXtream()=1"
-  "TVAccessibilityAuditUITests/testAuditFavorites()=1"
-  "TVAccessibilityAuditUITests/testAuditGamePage()=1"
-  "TVAccessibilityAuditUITests/testAuditGames()=1"
-  "TVAccessibilityAuditUITests/testAuditHidden()=1"
-  "TVAccessibilityAuditUITests/testAuditLeagueOrder()=1"
-  "TVAccessibilityAuditUITests/testAuditLicense()=1"
-  "TVAccessibilityAuditUITests/testAuditMultiviewEmpty()=1"
-  "TVAccessibilityAuditUITests/testAuditMultiviewFour()=1"
-  "TVAccessibilityAuditUITests/testAuditPlayer()=1"
-  "TVAccessibilityAuditUITests/testAuditSearch()=1"
-  "TVAccessibilityAuditUITests/testAuditSettings()=1"
-  "TVAccessibilityAuditUITests/testAuditSyncSettings()=1"
-  "TVSyncSettingsUITests/testToggleFlipsOnClickAndFocusStaysOnIt()=1"
-  "TVSyncSettingsUITests/testMovingFocusAcrossTheSectionNeverFlipsTheToggle()=1"
-  "TVSyncSettingsUITests/testBothConflictButtonsAreReachable()=1"
-  "TVSyncSettingsUITests/testUseRemovesTheRowAndFocusMovesToTheNextControl()=1"
-  "TVSyncSettingsUITests/testKeepRemovesTheRow()=1"
-  "TVSyncSettingsUITests/testFooterIsAFocusStop()=1"
-  "TVAccessibilityAuditUITests/testAuditSources()=1"
-  "TVAccessibilityAuditUITests/testAuditSwapPicker()=1"
-  "TVRemoteAuditUITests/testFeaturedRowRightEndStaysOnTheLastCard()=1"
-  "TVRemoteAuditUITests/testLeagueRowRightEndStaysInTheRow()=1"
-  "TVRemoteAuditUITests/testSwapPickerCancelRowCancels()=1"
-  "TVRemoteAuditUITests/testChooserIsPresentedExactlyOnce()=1"
-  "TVRemoteAuditUITests/testFailedTileMenuOffersRetryAndTryNext()=1"
-  "TVRemoteAuditUITests/testStopAllLandsOnBrowseGames()=1"
-  "TVRemoteAuditUITests/testPinFlipsTheRowMenuToItsInverseAndBack()=1"
-  "TVRemoteAuditUITests/testWrongGameIsOfferedSelectableAndClosesTheMenu()=1"
-  "TVRemoteAuditUITests/testConfirmedDeleteRemovesTheSourceAndRecordsTheLanding()=1"
-)
 
 run_scheme SpotterTV "${SPOTTER_TV_ONLY_TESTING:-SpotterTVTests}" tv-unit "${TV_UNIT_REQUIRED[@]}"
-
-if [ "${SPOTTER_TV_SKIP_UI:-}" = "1" ]; then
-  # A skipped UI run is never green: report it and fail.
-  echo "tv-ui: SKIPPED (not green)"
-  exit 1
-fi
-# The surface spike is gated on a loopback fixture and skips without it, so the default run excludes it (D3).
-# It is NOT green: its result lives in the spike record, never in the tv-ui line.
-# The 7D loopback class (source → search → validated player, plain-HTTP save/reopen) is gated the same way (D1): its cases skip
-# without the fixture URL, so the default run excludes the class; the slice gate runs each method by hand on a fresh container.
-# The 7E assistive-settings class (VoiceOver / Reduce Motion / Differentiate Without Color) mutates simulator-global preferences, so it is
-# gated on SPOTTER_AT_SETTING and driven only by scripts/test-tv-assistive.sh (which switches the setting on and restores it).
-RUN_SCHEME_EXTRA=(-skip-testing:SpotterTVUITests/TVSpikeUITests -skip-testing:SpotterTVUITests/TVLoopbackUITests -skip-testing:SpotterTVUITests/TVAssistiveSettingsUITests)
-# The gated loopback class never runs here, so a deleted or renamed case would go unnoticed: require every gated method to exist.
-for gated in testPlainHTTPPlaylistLoadsChannelsAndSurvivesRelaunch testLoopbackSourceToPlayerJoinsValidation testCancelDuringAHeldCheckClosesTheEditorAndSavesNothing; do
-  if ! grep -q "func $gated()" SpotterTVUITests/TVLoopbackUITests.swift; then
-    echo "tv-loopback: FAIL gated case missing: $gated"; exit 1
-  fi
-done
-for gated in testVoiceOver testReduceMotion testDifferentiateWithoutColor testObservedStateMatchesTheSnapshot; do
-  if ! grep -q "func $gated()" SpotterTVUITests/TVAssistiveSettingsUITests.swift; then
-    echo "tv-assistive: FAIL gated case missing: $gated"; exit 1
-  fi
-done
-run_scheme SpotterTVUI "${SPOTTER_TV_UI_ONLY_TESTING:-SpotterTVUITests}" tv-ui "${TV_UI_REQUIRED[@]}"
-echo "tv-spike: NOT RUN (gated; not green) — evidence in docs/superpowers/verification/2026-11-24-phase-7-surface-spike.md"
-echo "tv-loopback: NOT RUN (gated; not green) — evidence in docs/superpowers/verification/2026-11-25-phase-7d-loopback.md"
-echo "tv-assistive: NOT RUN (gated; not green) — evidence in docs/superpowers/verification/2026-11-25-phase-7-tvos.md"

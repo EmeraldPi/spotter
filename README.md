@@ -45,7 +45,8 @@ xcodebuild -project Spotter.xcodeproj -scheme Spotter \
 # Or both, as CI does (iOS)
 scripts/test.sh
 
-# tvOS (agent Apple TV simulator only; see AGENTS.md)
+# tvOS (agent Apple TV simulator only; see AGENTS.md). Builds the app and runs the hosted
+# unit tests. There are no tvOS UI tests (owner policy): TV UI behavior is checked manually.
 SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test-tv.sh
 ```
 

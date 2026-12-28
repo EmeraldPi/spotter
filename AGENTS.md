@@ -43,7 +43,7 @@ Spotter.xcodeproj         iOS + tvOS project (file-system-synchronized groups �
 Spotter/                  iOS/iPadOS SwiftUI app target
 SpotterTV/                tvOS SwiftUI app target; shares Spotter/ files by exception-set membership (…0104; tests …0133)
 SpotterTests/             hosted iOS unit tests (Swift Testing)
-SpotterTVTests/           hosted tvOS unit tests (Swift Testing); SpotterTVUITests/ = XCUITest (remote-driven)
+SpotterTVTests/           hosted tvOS unit tests (Swift Testing); no tvOS UI-test target exists
 SpotterUITests/          iOS XCUITest (single-player flows, `SpotterUI` scheme; in the `test.sh` gate — see Gate discipline)
 SpotterKit/               local Swift package: SpotterModels, ESPNClient, IPTVKit, Matching, Storage, Playback, SpotterSearch, SpotterAbout, sync
 SpotterKit/Tests/         Swift Testing suites + Fixtures/ (recorded ESPN JSON, M3U, Xtream JSON, XMLTV)
@@ -67,20 +67,19 @@ scripts/test.sh
 ```
 
 ```bash
-# tvOS (agent Apple TV simulator 8D12AB7B-… only; never mirrors). Fails on zero/skipped/failed executions.
+# tvOS (agent Apple TV simulator 8D12AB7B-… only; never mirrors). Build + hosted unit tests
+# fail on zero/skipped/failed executions. There is no tvOS UI leg: never add or run tvOS UI
+# automation, screenshots, rendered-window, or OCR tests (owner policy 2026-12-27).
 SPOTTER_DERIVED_DATA=$(mktemp -d) scripts/test-tv.sh
 scripts/release-check.sh "$(mktemp -d)"   # 17 PASS lines: 9 iOS + 6 tv-* + 2 entitlements (the directory must exist)
 scripts/rules-check.sh                     # 22 PASS + 1 INFO
-# Gated classes (never in the default run; each prints NOT RUN): TVSpikeUITests (needs SPOTTER_SPIKE_URL), TVLoopbackUITests (needs
-# SPOTTER_LOOPBACK_M3U / SPOTTER_LOOPBACK_HELD), TVAssistiveSettingsUITests (only via the restoring runner):
-scripts/test-tv-assistive.sh voiceover|reduce-motion|differentiate-without-color
 ```
 
-**Gate discipline (owner-ordered 2026-12-02; the full tvOS UI suite is ~25 min — gate at the right level, not every level).**
-- Iteration (fix rounds, exploration): package tests plus FOCUSED suites only, via raw `xcodebuild -only-testing:<Suite>` (or `SPOTTER_TV_ONLY_TESTING` / `SPOTTER_TV_UI_ONLY_TESTING` / `SPOTTER_UI_ONLY_TESTING` for a scoped probe — note the script's required-suite gate still fails a scoped run by design, so scoped runs are evidence, never green gates). No full `test-tv.sh` per iteration, and no full `test.sh` per iOS iteration.
-- Per-task gate (before claiming a task done): run the suites the diff touches plus their dependents — package-only changes gate on package + affected suites; a task touching TV UI gates the full `test-tv.sh`; a task touching iOS player/UI (`Spotter/Features/Player/`, player chrome, `SpotterUITests/`, the `SpotterUI` scheme) gates the full `scripts/test.sh`, whose required `ios-ui` leg is fail-closed. A persistent derived-data dir is allowed for iteration AND per-task gates so builds stay incremental.
-- Cold gates (fresh `mktemp -d`, from-scratch build) are required only for the FINAL whole-branch verification (`test.sh`, `test-tv.sh`, `release-check.sh`) — that is where staleness masking gets caught. `release-check.sh` always runs cold (it validates the built product). A cold `test.sh` includes the `ios-ui` leg (6 required `PlayerUITests` executions).
-- Unchanged: `test-tv.sh` and the `test.sh` `ios-ui` leg fail on zero/skipped/failed executions; the required-suite lists are the contract; `SPOTTER_IOS_SKIP_UI=1` prints `ios-ui: SKIPPED (not green)` and fails; agent simulators only, never owner devices.
+**Gate discipline (owner-ordered 2026-12-02; gate at the right level, not every level). There is no tvOS UI automation (owner policy 2026-12-27): never add or run tvOS UI tests, hosted screenshots, rendered-window, or OCR tests — TV UI behavior is verified with non-UI unit tests and manual owner checks.**
+- Iteration (fix rounds, exploration): package tests plus FOCUSED suites only, via raw `xcodebuild -only-testing:<Suite>` (or `SPOTTER_TV_ONLY_TESTING` / `SPOTTER_UI_ONLY_TESTING` for a scoped probe — note the script's required-suite gate still fails a scoped run by design, so scoped runs are evidence, never green gates). No full `test-tv.sh` per iteration, and no full `test.sh` per iOS iteration.
+- Per-task gate (before claiming a task done): run the suites the diff touches plus their dependents — package-only changes gate on package + affected suites; a task touching TV gates the default `test-tv.sh` (build + hosted units; any UI behavior is a manual owner check, never an automated UI test); a task touching iOS player/UI (`Spotter/Features/Player/`, player chrome, `SpotterUITests/`, the `SpotterUI` scheme) gates the full `scripts/test.sh`, whose required `ios-ui` leg is fail-closed. A persistent derived-data dir is allowed for iteration AND per-task gates so builds stay incremental.
+- Cold gates (fresh `mktemp -d`, from-scratch build) are required only for the FINAL whole-branch verification (`test.sh`, `test-tv.sh`, `release-check.sh`) — that is where staleness masking gets caught. `release-check.sh` always runs cold (it validates the built product). A cold `test.sh` includes the `ios-ui` leg (6 required `PlayerUITests` executions). A cold default `test-tv.sh` proves build + hosted units only.
+- Unchanged: `test-tv.sh`'s build/hosted-unit legs and the `test.sh` `ios-ui` leg fail on zero/skipped/failed executions; the required-suite lists are the contract. `SPOTTER_IOS_SKIP_UI=1` prints `ios-ui: SKIPPED (not green)` and fails (iOS policy unchanged); agent simulators only, never owner devices.
 
 Toolchain: Xcode 27.2, Swift 6.4, Swift 6 language mode, strict concurrency. Deployment target iOS 26.0 / tvOS 26.0.
 
@@ -152,7 +151,7 @@ Follow the repo-level Swift/SwiftUI guide (Senior iOS Engineer rules: `@Observab
 - Every iOS build an agent installs goes to BOTH iPhone simulators: clean install on the agent simulator, and an in-place `xcrun simctl install E4622C39-E9F0-40EE-A185-74893B668F50 <Spotter.app>` on the owner's (no uninstall, no demo arguments). TV builds go to the agent TV only.
 - `scripts/test.sh` exits 149 when the owner iPhone is Shutdown (the mirror fails); compare test counts, not just the exit status.
 - Captures: `scripts/agent-capture.sh` (`--tv` for TV) and `scripts/ax-audit.py`. There is no `Simulator.app` with Xcode 27, so rotation is impossible (`agent-rotate.sh` exits 2): landscape is an owner check.
-- idb: prefer AX-label taps over coordinates. On tvOS `idb ui describe-all` doesn't work: use `SpotterTVUITests` (XCUITest).
+- idb: prefer AX-label taps over coordinates. On tvOS `idb ui describe-all` doesn't work, and there is no tvOS UI-test target: TV UI checks are manual (owner).
 
 **Build and test**
 - **TestFlight publishing is manual** via `scripts/testflight-upload.sh` (repurposed from Barb; Xcode Cloud automatic builds are being turned off). Never bump `CURRENT_PROJECT_VERSION` in the project — the script passes it on the CLI. Never print/copy/commit the App Store Connect `.p8` key (referenced by path only).

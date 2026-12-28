@@ -42,9 +42,7 @@ def edits(old, new, prepare=False):
         replace('Spotter.xcodeproj/project.pbxproj', f'version = {engine};', f'version = {target};')
         if not prepare:
             for filename, count in [('SpotterTests/AboutPresentationTests.swift', 1),
-                                    ('SpotterTVTests/TVBundleTests.swift', 1),
-                                    ('SpotterTVUITests/TVAccessibilityAuditUITests.swift', 2),
-                                    ('SpotterTVUITests/TVSettingsUITests.swift', 1)]:
+                                    ('SpotterTVTests/TVBundleTests.swift', 1)]:
                 replace(filename, engine, target, count)
     if prepare:
         return changes
