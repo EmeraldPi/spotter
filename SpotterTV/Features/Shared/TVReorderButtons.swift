@@ -26,5 +26,7 @@ struct TVReorderButtons: View {
             }
         }
         .buttonStyle(.bordered)
+        // Long names wrap; the buttons keep their size.
+        .fixedSize()
     }
 }

@@ -69,7 +69,18 @@ struct TVSearchView: View {
                     }
                 }
             }
-            .navigationTitle("Search")
+            // No visible title (owner): redundant with the Search tab, and the system commits the
+            // nav-bar title with the tab swap while the `.searchable` field/keyboard presentation
+            // follows — the split read as a ~1 s pop-in. The heading survives only as a non-visual
+            // VoiceOver header, the TVSettingsScreen pattern.
+            .overlay(alignment: .topLeading) {
+                Text("Search")
+                    .accessibilityAddTraits(.isHeader)
+                    .frame(width: 1, height: 1)
+                    .opacity(0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(false)
+            }
             .searchable(text: $navigation.query, prompt: Text("Search teams, games, channels"))
             .navigationDestination(for: SearchRoute.self) { TVGameDetailView(gameID: $0.gameID) }
             // Inside the stack: pushing a game page releases Search's lease while the page takes its own.

@@ -1,21 +1,25 @@
 import SpotterModels
 import SwiftUI
 
-/// The appearance choice as click-to-select buttons. The shared phone `Picker` renders as a segmented chooser on tvOS 27.2 whose
-/// selection follows FOCUS, so moving across the row would flip the whole app's color scheme; here only a click selects.
+/// The Appearance screen's rows: System, Light and Dark, one capsule each, with a checkmark on the stored choice. The shared
+/// phone `Picker` renders as a segmented chooser on tvOS 27.2 whose selection follows FOCUS, so moving across it would flip
+/// the whole app's color scheme; here only a click selects. Selection is not tint alone (Differentiate Without Color): the
+/// checkmark is a drawn shape and the selected trait carries the state, so each button's name is exactly its option title.
 struct TVAppearanceSection: View {
     @Environment(PreferencesStore.self) private var preferencesStore
 
     var body: some View {
-        Section("Appearance") {
-            TVChoiceButtons(
-                title: "Appearance", options: [AppearancePreference.system, .light, .dark],
-                label: Self.title,
-                selection: Binding(
-                    get: { preferencesStore.preferences.appearance },
-                    set: { preferencesStore.setAppearance($0) }))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .focusSection()
+        let selection = preferencesStore.preferences.appearance
+        ForEach([AppearancePreference.system, .light, .dark], id: \.self) { option in
+            let isSelected = option == selection
+            Button {
+                if !isSelected { preferencesStore.setAppearance(option) }
+            } label: {
+                TVSettingsRowLabel(title: Self.title(for: option), mark: isSelected ? .checkmark : .none)
+            }
+            .buttonStyle(TVSettingsRowStyle())
+            .accessibilityLabel(Self.title(for: option))
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
         }
     }
 

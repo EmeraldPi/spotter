@@ -3,6 +3,7 @@ import SwiftUI
 struct TVRootView: View {
     @State private var selection: AppTab = InitialTabArgument.value ?? .games
     @State private var searchNavigation = TVRootView.makeSearchNavigation()
+    @State private var tabBarFade = TVTabBarFadeController()
     @Environment(\.scenePhase) private var scenePhase
     @Environment(PlaybackCoordinator.self) private var coordinator
 
@@ -24,9 +25,13 @@ struct TVRootView: View {
                 searchView
             }
         }
+        // The system top bar hides while the selected tab scrolls and returns at the scroll
+        // top (see TVTabBarFadeController); focus alone never hides it. No layout effect.
+        .onAppear { tabBarFade.start() }
+        .onDisappear { tabBarFade.stop() }
         // Playback context hooks run for every tab and call the coordinator synchronously (never in a Task).
         // TV has no viewport input: the limit is the constant four-tile large-screen path.
-        .onChange(of: selection, initial: true) { applyPlaybackContext() }
+        .onChange(of: selection, initial: true) { applyPlaybackContext(); tabBarFade.selectionChanged() }
         .onChange(of: scenePhase) { applyPlaybackContext() }
         .onChange(of: coordinator.multiviewNavigationID) { _, id in
             guard let id else { return }
@@ -59,9 +64,11 @@ struct TVRootView: View {
 
     @ViewBuilder private var settingsView: some View {
         #if DEBUG
-        TVSettingsView(initialPath: Phase5PreviewData.settingsPath(for: InitialPhase5Argument.value))
+        TVSettingsView(
+            initialPath: Phase5PreviewData.settingsPath(for: InitialPhase5Argument.value),
+            tabBarFade: tabBarFade)
         #else
-        TVSettingsView()
+        TVSettingsView(tabBarFade: tabBarFade)
         #endif
     }
 

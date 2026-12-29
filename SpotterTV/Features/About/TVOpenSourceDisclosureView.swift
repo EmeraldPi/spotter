@@ -1,38 +1,27 @@
 import SpotterAbout
 import SwiftUI
 
-/// One open-source component: license, version, notices, its license texts (internal navigation) and its source URLs shown as
-/// text (never links on tvOS).
+/// One open-source component: license, version, its license texts (internal navigation), source URLs as text (never links on
+/// tvOS) and notices.
 struct TVOpenSourceDisclosureView: View {
     let disclosure: OpenSourceDisclosure
+    var tabBarFade: TVTabBarFadeController?
 
     var body: some View {
-        List {
-            Section {
-                LabeledContent("License", value: disclosure.license).focusable()
-                if let version = disclosure.version {
-                    LabeledContent("Version", value: version).focusable()
-                }
+        TVSettingsColumn {
+            TVSettingsInfoRow(title: "License", detail: disclosure.license)
+                .modifier(TVSettingsTopRow(tabBarFade: tabBarFade))
+            if let version = disclosure.version {
+                TVSettingsInfoRow(title: "Version", value: version)
             }
-            if !disclosure.notices.isEmpty {
-                Section("Notices") {
-                    ForEach(disclosure.notices, id: \.self) { Text($0).focusable() }
-                }
+            ForEach(disclosure.licenses) { resource in
+                TVSettingsLinkRow(title: resource.title, detail: .shared(.license(resource: resource)))
             }
-            Section("License texts") {
-                ForEach(disclosure.licenses) { resource in
-                    NavigationLink(value: SettingsRoute.license(resource: resource)) {
-                        Text(resource.title)
-                    }
-                }
+            TVSettingsInfoRow(title: "Source Code", detail: disclosure.sourceURL.absoluteString)
+            ForEach(disclosure.additionalSourceURLs, id: \.self) { url in
+                TVSettingsInfoRow(title: "Additional Source", detail: url.absoluteString)
             }
-            Section("Source") {
-                Text(verbatim: disclosure.sourceURL.absoluteString).focusable()
-                ForEach(disclosure.additionalSourceURLs, id: \.self) { url in
-                    Text(verbatim: url.absoluteString).focusable()
-                }
-            }
+            ForEach(disclosure.notices, id: \.self) { TVSettingsNote(text: $0) }
         }
-        .navigationTitle(disclosure.title)
     }
 }
