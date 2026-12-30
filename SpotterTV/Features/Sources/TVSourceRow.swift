@@ -2,8 +2,8 @@ import IPTVKit
 import SpotterModels
 import SwiftUI
 
-/// One source as a default-style TV list button. The row's identifier is its position in stored order; the long-press
-/// menu lives on the list (`TVSourcesView`), and the same actions are mirrored as accessibility actions here.
+/// One source as a TV list row. A click opens a menu with every action, so none is hidden behind a long press; the same
+/// actions are mirrored as accessibility actions. The row's identifier is its position in stored order.
 struct TVSourceRow: View {
     let source: Source
     let status: SourceStatus
@@ -17,7 +17,18 @@ struct TVSourceRow: View {
     let onDelete: () -> Void
 
     var body: some View {
-        Button(action: onEdit) {
+        let summary = TVSourceSummary(
+            kind: source.kind, status: status, isRefreshing: isRefreshing, showsChannels: progress == nil)
+        Menu {
+            if source.isEnabled {
+                Button("Refresh Now", systemImage: "arrow.clockwise", action: onRefresh)
+            }
+            Button(
+                source.isEnabled ? "Turn Off" : "Turn On",
+                systemImage: source.isEnabled ? "pause.circle" : "play.circle", action: onToggle)
+            Button("Edit", systemImage: "pencil", action: onEdit)
+            Button("Delete", systemImage: "trash", role: .destructive, action: onDelete)
+        } label: {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 12) {
@@ -37,8 +48,15 @@ struct TVSourceRow: View {
                     if let progress {
                         LoadProgressView(progress: progress, previousCount: previousCount)
                     }
-                    SourceStatusLine(
-                        source: source, status: status, isRefreshing: isRefreshing, showsChannelLine: progress == nil)
+                    Group {
+                        ForEach(summary.problems, id: \.self) { problem in
+                            TVSourceProblemText(message: problem)
+                        }
+                        if let content = summary.content { Text(content) }
+                        if let account = summary.account { Text(account) }
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 8)
                 if isRefreshing && progress == nil {
@@ -48,12 +66,14 @@ struct TVSourceRow: View {
             }
             .opacity(source.isEnabled ? 1 : 0.55)
         }
-        .accessibilityElement(children: .combine)
+        .menuStyle(.button)
+        .buttonStyle(TVSourceRowStyle())
         .accessibilityIdentifier("source-row.\(index)")
-        .accessibilityHint("Opens the editor")
+        .accessibilityHint("Opens the actions for this source")
         .accessibilityActions {
             if source.isEnabled { Button("Refresh Now", action: onRefresh) }
         }
+        .accessibilityAction(named: "Edit", onEdit)
         .accessibilityAction(named: source.isEnabled ? "Turn Off" : "Turn On", onToggle)
         .accessibilityAction(named: "Delete", onDelete)
     }

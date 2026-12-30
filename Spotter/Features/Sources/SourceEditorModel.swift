@@ -23,6 +23,14 @@ final class SourceEditorModel {
         self.route = route
         self.store = store
         draft.kind = initialKind
+        // The stored non-secret fields show at once; `load()` adds the secrets. Swapping the kind after the editor is on
+        // screen replaced its fields and dropped focus on tvOS.
+        if case .edit(let id) = route, let source = store.sources.first(where: { $0.id == id }) {
+            draft.kind = source.kind
+            draft.name = source.name
+            draft.xtreamServer = source.xtreamServer?.absoluteString ?? ""
+            draft.xtreamUsername = source.xtreamUsername ?? ""
+        }
     }
 
     var isEditing: Bool {

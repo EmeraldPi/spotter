@@ -55,6 +55,23 @@ struct SourceEditorModelTests {
         #expect(model.canSubmit)
     }
 
+    // MARK: Editing starts with the source's own fields
+
+    /// Without this the editor opens as M3U and swaps its fields after the async load, which drops focus on tvOS.
+    @Test func editingShowsTheStoredFieldsBeforeTheLoginLoads() {
+        let env = makeEnv()
+        let source = Source(
+            id: SourceID(rawValue: UUID()), name: "Trex", kind: .xtream,
+            xtreamServer: URL(string: "http://example.com:8080"), xtreamUsername: "user", addedAt: .now)
+        env.store.seedForPreview(sources: [source], statuses: [:], refreshing: [])
+        let model = SourceEditorModel(route: .edit(source.id), store: env.store)
+        #expect(model.draft.kind == .xtream)
+        #expect(model.draft.name == "Trex")
+        #expect(model.draft.xtreamServer == "http://example.com:8080")
+        #expect(model.draft.xtreamUsername == "user")
+        #expect(model.draft.xtreamPassword.isEmpty)
+    }
+
     // MARK: Default names
 
     @Test func defaultNameForM3U() {
