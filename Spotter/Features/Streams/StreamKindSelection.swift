@@ -16,6 +16,17 @@ extension StreamKindSelection {
         }
     }
 
+    /// The row that reveals or hides `shortlist.others`.
+    static func othersTitle(for shortlist: StreamShortlist, isExpanded: Bool) -> String {
+        let count = shortlist.others.count
+        guard shortlist.isConfirmed else {
+            return isExpanded ? "Show Fewer" : "Show All · \(shortlist.visible.count + count)"
+        }
+        let networks = Set(shortlist.others.map { $0.network?.displayName })
+        if networks.count == 1, let name = networks.first ?? nil { return "Other \(name) Stations · \(count)" }
+        return "Other Stations · \(count)"
+    }
+
     static func title(for kind: MatchKind) -> String {
         switch kind {
         case .broadcast: "Broadcast"

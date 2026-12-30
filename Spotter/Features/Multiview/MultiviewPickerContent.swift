@@ -20,6 +20,12 @@ enum MultiviewPickerContent {
         }
     }
 
+    /// A game's streams for the picker, each channel once: Broadcast → Guide → Name.
+    static func choices(_ matches: GameMatches) -> [StreamMatch] {
+        var seen = Set<ChannelID>()
+        return MatchKind.allCases.flatMap(matches.list).filter { seen.insert($0.id).inserted }
+    }
+
     /// Fresh matches win; an aged-out or empty list falls back to the tile's remaining queue; otherwise empty.
     static func content(matches: GameMatches?, fallback: PlaybackRequest?) -> Content {
         if (matches?.streamCount ?? 0) > 0 { return .matches }

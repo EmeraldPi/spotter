@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import SpotterNetworking
 import UIKit
 
@@ -7,6 +8,8 @@ import UIKit
 actor ChannelLogoCache {
     static let maxBytes = 1_048_576
     static let maxEntries = 300
+    /// Longest side kept in memory: enough for the row logo at the largest text sizes on a 3x screen.
+    static let maxPixels = 240
 
     private let loader: any HTTPDataLoading
     private var images: [URL: UIImage] = [:]
@@ -65,7 +68,19 @@ actor ChannelLogoCache {
             stream.cancel()
             return nil
         }
-        return UIImage(data: data)
+        return thumbnail(from: data)
+    }
+
+    /// Decodes here, off the main actor, and never larger than `maxPixels`; smaller logos keep their size.
+    private static func thumbnail(from data: Data) -> UIImage? {
+        let options = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: maxPixels,
+        ] as CFDictionary
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+            let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options)
+        else { return nil }
+        return UIImage(cgImage: image)
     }
 }
 

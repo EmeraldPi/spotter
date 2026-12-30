@@ -20,6 +20,15 @@ import Testing
             programme: nil)
     }
 
+    @Test func choicesListEachChannelOnceUnderItsFirstKind() {
+        let matches = GameMatches(
+            gameID: "g1", national: [match("a", kind: .broadcast)], local: [],
+            guide: [match("a", kind: .guide), match("b", kind: .guide)], name: [match("b", kind: .name), match("c", kind: .name)])
+        let choices = MultiviewPickerContent.choices(matches)
+        #expect(choices.map(\.channel.name) == ["a", "b", "c"])
+        #expect(choices.map(\.kind) == [.broadcast, .guide, .name])
+    }
+
     @Test func currentGamePrefersLatestThenRetained() {
         let latest = game("g1")
         let retained = game("g1", shortName: "old")

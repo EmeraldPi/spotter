@@ -40,6 +40,31 @@ struct StreamKindSelectionTests {
 }
 
 struct StreamKindCopyTests {
+    private func stations(_ count: Int, network: String, confirmed: Bool = false) -> [StreamMatch] {
+        (0..<count).map { index in
+            let source = SourceID.new()
+            let channel = Channel(
+                id: ChannelID(sourceID: source, key: "\(index)"), sourceID: source, name: "\(index)", normalizedName: "\(index)",
+                streamURL: URL(string: "http://example.com/\(index)")!)
+            return StreamMatch(
+                channel: channel, sourceName: "S", sourceOrder: 0, kind: .broadcast, score: 80,
+                network: NetworkRef(key: network, displayName: network), programme: nil, alsoIn: confirmed ? [.guide] : [])
+        }
+    }
+
+    @Test func othersTitles() {
+        let title = StreamKindSelection.othersTitle
+        let confirmed = stations(2, network: "CBS", confirmed: true)
+        let cbs = StreamShortlist(confirmed + stations(43, network: "CBS"))
+        #expect(title(cbs, false) == "Other CBS Stations · 43")
+        #expect(title(cbs, true) == "Other CBS Stations · 43")
+        let mixed = StreamShortlist(confirmed + stations(5, network: "CBS") + stations(5, network: "FOX"))
+        #expect(title(mixed, false) == "Other Stations · 10")
+        let unconfirmed = StreamShortlist(stations(20, network: "CBS"))
+        #expect(title(unconfirmed, false) == "Show All · 20")
+        #expect(title(unconfirmed, true) == "Show Fewer")
+    }
+
     @Test func emptyMessages() {
         #expect(StreamKindSelection.emptyMessage(for: .broadcast) == "No channels match this game's networks.")
         #expect(StreamKindSelection.emptyMessage(for: .guide) == "No guide listings mention both teams.")

@@ -9,6 +9,7 @@ struct TVGameStreamsSection: View {
     let game: Game
     @Binding var chosen: MatchKind?
     var watchFocus: FocusState<Bool>.Binding
+    @State private var showsOthers = false
     @Environment(MatchStore.self) private var matchStore
     @Environment(SourcesStore.self) private var sourcesStore
     @Environment(PlaybackCoordinator.self) private var coordinator
@@ -24,6 +25,8 @@ struct TVGameStreamsSection: View {
         VStack(alignment: .leading, spacing: 32) {
             if status == .ready, let matches {
                 let displayed = StreamKindSelection.displayed(chosen: chosen, matches: matches)
+                let shortlist = StreamShortlist(matches.list(displayed))
+                let national = matches.national.filter(shortlist.visible.contains)
                 let networks = NetworkResolver().networks(for: game)
                 if let best = matches.best {
                     WatchButton(match: best) {
@@ -41,13 +44,21 @@ struct TVGameStreamsSection: View {
                 VStack(alignment: .leading, spacing: 20) {
                     if displayed == .broadcast {
                         TVStreamRowsSection(
-                            title: "National", rows: matches.national, offset: 0, game: game, matches: matches, networks: networks)
+                            title: "National", rows: national, offset: 0, game: game, matches: matches, networks: networks)
                         TVStreamRowsSection(
-                            title: "Local", rows: matches.local, offset: matches.national.count, game: game, matches: matches,
-                            networks: networks)
+                            title: "Local", rows: matches.local.filter(shortlist.visible.contains), offset: national.count, game: game,
+                            matches: matches, networks: networks)
                     } else {
                         TVStreamRowsSection(
-                            title: nil, rows: matches.list(displayed), offset: 0, game: game, matches: matches, networks: networks)
+                            title: nil, rows: shortlist.visible, offset: 0, game: game, matches: matches, networks: networks)
+                    }
+                    if !shortlist.others.isEmpty {
+                        StreamOthersButton(shortlist: shortlist, isExpanded: $showsOthers)
+                        if showsOthers {
+                            TVStreamRowsSection(
+                                title: nil, rows: shortlist.others, offset: shortlist.visible.count, game: game,
+                                matches: matches, networks: networks)
+                        }
                     }
                     if matches.list(displayed).isEmpty {
                         Text(StreamKindSelection.emptyMessage(for: displayed))

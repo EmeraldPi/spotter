@@ -6,6 +6,7 @@ import SpotterModels
 struct GameStreamsSection: View {
     let game: Game
     @Binding var chosen: MatchKind?
+    @State private var showsOthers = false
     @Environment(MatchStore.self) private var matchStore
     @Environment(SourcesStore.self) private var sourcesStore
     @Environment(PlaybackCoordinator.self) private var coordinator
@@ -21,6 +22,7 @@ struct GameStreamsSection: View {
         VStack(spacing: 20) {
             if status == .ready, let matches {
                 let kind = StreamKindSelection.displayed(chosen: chosen, matches: matches)
+                let shortlist = StreamShortlist(matches.list(kind))
                 let networks = NetworkResolver().networks(for: game)
                 if let best = matches.best {
                     WatchButton(match: best) {
@@ -33,15 +35,23 @@ struct GameStreamsSection: View {
                 VStack(alignment: .leading, spacing: 16) {
                     if kind == .broadcast {
                         StreamListSection(
-                            title: "National", matches: matches.national, gameID: game.id, networks: networks,
+                            title: "National", matches: matches.national.filter(shortlist.visible.contains), gameID: game.id, networks: networks,
                             onPlay: { play($0, in: matches) }, onAddToMultiview: { add($0, in: matches) })
                         StreamListSection(
-                            title: "Local", matches: matches.local, gameID: game.id, networks: networks,
+                            title: "Local", matches: matches.local.filter(shortlist.visible.contains), gameID: game.id, networks: networks,
                             onPlay: { play($0, in: matches) }, onAddToMultiview: { add($0, in: matches) })
                     } else {
                         StreamListSection(
-                            title: nil, matches: matches.list(kind), gameID: game.id, networks: networks,
+                            title: nil, matches: shortlist.visible, gameID: game.id, networks: networks,
                             onPlay: { play($0, in: matches) }, onAddToMultiview: { add($0, in: matches) })
+                    }
+                    if !shortlist.others.isEmpty {
+                        StreamOthersButton(shortlist: shortlist, isExpanded: $showsOthers)
+                        if showsOthers {
+                            StreamListSection(
+                                title: nil, matches: shortlist.others, gameID: game.id, networks: networks,
+                                onPlay: { play($0, in: matches) }, onAddToMultiview: { add($0, in: matches) })
+                        }
                     }
                     if matches.list(kind).isEmpty {
                         Text(StreamKindSelection.emptyMessage(for: kind))

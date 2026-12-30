@@ -153,6 +153,26 @@ import Testing
         #expect(result.best?.id == hd.id)
     }
 
+    /// Every CBS affiliate matches "CBS"; only the one whose guide names both teams is known to show this game.
+    @Test func guideConfirmedAffiliateRanksAheadOfOtherStations() {
+        let plain = channel("CBS", quality: .fhd)
+        let denver = channel("CBS 4 Denver", quality: .fhd)
+        let boston = channel("CBS 7 Boston", quality: .sd, guideChannelID: "g")
+        let g = lakers(broadcasts: [broadcast("CBS")])
+        let content = source(
+            channels: [plain, denver, boston],
+            programmes: [programme("Lakers at Celtics", guideChannelID: "g", start: Self.start)])
+        let result = run([g], [content])["g1"]!
+        #expect(result.national.map(\.id) == [boston.id, plain.id, denver.id])
+        #expect(result.best?.id == boston.id)
+
+        // A pin is the user's own choice, so it still beats the guide.
+        var overrides = MatchOverrides()
+        overrides.pin(denver.id, sourceID: Fixture.sourceID, networkKey: NetworkResolver().network(for: g.broadcasts[0])!.key)
+        let pinned = run([g], [content], overrides: overrides)["g1"]!
+        #expect(pinned.national.map(\.id) == [denver.id, boston.id, plain.id])
+    }
+
     @Test func bestFallsThroughLists() {
         let named = channel("Lakers vs Celtics")
         let result = run([lakers(broadcasts: [])], [source(channels: [named])])["g1"]!

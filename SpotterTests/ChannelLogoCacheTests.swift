@@ -78,6 +78,23 @@ struct ChannelLogoCacheTests {
         #expect(await loader.requested.count == 1)
     }
 
+    /// Playlists often point at posters; rows show about 40 points.
+    @Test func largeLogosAreShrunkAndSmallOnesKept() async throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let poster = UIGraphicsImageRenderer(size: CGSize(width: 1000, height: 500), format: format).pngData { context in
+            context.fill(CGRect(x: 0, y: 0, width: 1000, height: 500))
+        }
+        let large = try #require(await ChannelLogoCache(loader: StubLogoLoader(body: poster)).image(for: url)?.cgImage)
+        #expect(large.width == ChannelLogoCache.maxPixels)
+        #expect(large.height == ChannelLogoCache.maxPixels / 2)
+        let icon = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 32), format: format).pngData { context in
+            context.fill(CGRect(x: 0, y: 0, width: 64, height: 32))
+        }
+        let small = try #require(await ChannelLogoCache(loader: StubLogoLoader(body: icon)).image(for: url)?.cgImage)
+        #expect(small.width == 64 && small.height == 32)
+    }
+
     @Test func nonSuccessStatusIsNilAndNotRetried() async {
         let loader = StubLogoLoader(status: 404)
         let cache = ChannelLogoCache(loader: loader)

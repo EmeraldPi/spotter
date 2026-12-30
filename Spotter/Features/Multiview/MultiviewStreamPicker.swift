@@ -2,7 +2,8 @@ import Playback
 import SpotterModels
 import SwiftUI
 
-/// "Swap stream": pick another match for one tile, from its own game first, then other matched games.
+/// "Swap stream": pick another match for one tile, from its own game first, then other matched games,
+/// one row each that opens that game's streams.
 struct MultiviewStreamPicker: View {
     let tileID: UUID
     @Environment(PlaybackCoordinator.self) private var coordinator
@@ -26,8 +27,16 @@ struct MultiviewStreamPicker: View {
                     MultiviewGameStreamPicker(
                         game: current, fallbackRequest: tile.controller.request, occupied: occupied, onChoose: choose)
                 }
-                ForEach(others) { game in
-                    MultiviewGameStreamPicker(game: game, fallbackRequest: nil, occupied: occupied, onChoose: choose)
+                if !others.isEmpty {
+                    Section("Other Games") {
+                        ForEach(others) { game in
+                            NavigationLink(value: game) {
+                                LabeledContent(game.matchupTitle) {
+                                    Text("\(matchStore.matches(for: game.id)?.streamCount ?? 0) streams")
+                                }
+                            }
+                        }
+                    }
                 }
             }
             .overlay {
@@ -39,6 +48,13 @@ struct MultiviewStreamPicker: View {
             }
             .navigationTitle("Swap Stream")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: Game.self) { game in
+                List {
+                    MultiviewGameStreamPicker(game: game, fallbackRequest: nil, occupied: occupied, onChoose: choose)
+                }
+                .navigationTitle(game.matchupShortTitle)
+                .navigationBarTitleDisplayMode(.inline)
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }

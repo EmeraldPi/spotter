@@ -23,6 +23,14 @@ import Testing
         #expect(GameMatches(gameID: "x", national: [], local: [], guide: [], name: [m]).best == m)
     }
 
+    @Test func confirmedLocalStationLeadsUnconfirmedNationalOnes() {
+        let n = match("n", kind: .broadcast), l1 = match("l1", kind: .broadcast)
+        let l2 = match("l2", kind: .broadcast, alsoIn: [.guide])
+        let matches = GameMatches(gameID: "x", national: [n], local: [l2, l1], guide: [], name: [])
+        #expect(matches.broadcast == [l2, n, l1])
+        #expect(matches.best == l2)
+    }
+
     @Test func firstNonEmptyKindIsNilWhenEmpty() {
         #expect(GameMatches.empty(gameID: "x").firstNonEmptyKind == nil)
         #expect(GameMatches.empty(gameID: "x").best == nil)

@@ -2,7 +2,7 @@ import Playback
 import SpotterModels
 import SwiftUI
 
-/// One game's section in the TV swap picker: its fresh matches (Broadcast → Guide → Name), or, when they aged out, the
+/// One game's section in the TV swap picker: its fresh matches (confirmed streams first, the rest behind one row), or, when they aged out, the
 /// tile's own validated remaining queue. The coordinator still revalidates sources on selection.
 struct TVGameStreamChoices: View {
     let game: Game
@@ -10,6 +10,7 @@ struct TVGameStreamChoices: View {
     let fallbackRequest: PlaybackRequest?
     var occupied: Set<ChannelID> = []
     let onChoose: (PlaybackRequest) -> Void
+    @State private var showsOthers = false
     @Environment(MatchStore.self) private var matchStore
 
     var body: some View {
@@ -18,15 +19,16 @@ struct TVGameStreamChoices: View {
             switch MultiviewPickerContent.content(matches: matches, fallback: fallbackRequest) {
             case .matches:
                 if let matches {
-                    let rows = [MatchKind.broadcast, .guide, .name].flatMap { kind in matches.list(kind).map { (kind, $0) } }
-                    ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, row in
-                        TVStreamChoiceRow(
-                            channel: row.1.channel,
-                            detail: "\(StreamKindSelection.title(for: row.0)) · \(row.1.sourceName)",
-                            isUnavailable: occupied.contains(row.1.id),
-                            identifier: "swap-choice.\(gameIndex).\(rowIndex)"
-                        ) {
-                            onChoose(.selected(game: game, match: row.1, matches: matches))
+                    let shortlist = StreamShortlist(MultiviewPickerContent.choices(matches))
+                    ForEach(Array(shortlist.visible.enumerated()), id: \.element.id) { rowIndex, match in
+                        row(for: match, at: rowIndex, in: matches)
+                    }
+                    if !shortlist.others.isEmpty {
+                        StreamOthersButton(shortlist: shortlist, isExpanded: $showsOthers)
+                        if showsOthers {
+                            ForEach(Array(shortlist.others.enumerated()), id: \.element.id) { rowIndex, match in
+                                row(for: match, at: shortlist.visible.count + rowIndex, in: matches)
+                            }
                         }
                     }
                 }
@@ -51,6 +53,15 @@ struct TVGameStreamChoices: View {
             }
         } header: {
             Text(game.matchupTitle)
+        }
+    }
+
+    private func row(for match: StreamMatch, at index: Int, in matches: GameMatches) -> TVStreamChoiceRow {
+        TVStreamChoiceRow(
+            channel: match.channel, detail: "\(StreamKindSelection.title(for: match.kind)) · \(match.sourceName)",
+            isUnavailable: occupied.contains(match.id), identifier: "swap-choice.\(gameIndex).\(index)"
+        ) {
+            onChoose(.selected(game: game, match: match, matches: matches))
         }
     }
 }

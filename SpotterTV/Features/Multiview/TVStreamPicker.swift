@@ -2,7 +2,8 @@ import Playback
 import SpotterModels
 import SwiftUI
 
-/// "Swap Stream" on TV: pick another match for one tile, from its own game first, then other matched games. Cancel is the
+/// "Swap Stream" on TV: pick another match for one tile, from its own game first, then other matched games
+/// (one row each, opening that game's streams). Cancel is the
 /// last list row (so it is reachable by construction, also with no alternatives), and the empty message is a row, never an
 /// overlay that could cover it. Every dismissal (Cancel, choosing, Menu) goes through `TVSwapDismissal.binding`, which
 /// is scoped to the presented tile.
@@ -23,15 +24,22 @@ struct TVStreamPicker: View {
         }
         let others = MultiviewPickerContent.otherGames(
             schedule: scheduleStore.games, excluding: current?.id, matches: { matchStore.matches(for: $0) })
-        let offset = current == nil ? 0 : 1
         NavigationStack {
             List {
                 if let tile, let current {
                     TVGameStreamChoices(
                         game: current, gameIndex: 0, fallbackRequest: tile.controller.request, occupied: occupied, onChoose: choose)
                 }
-                ForEach(Array(others.enumerated()), id: \.element.id) { index, game in
-                    TVGameStreamChoices(game: game, gameIndex: index + offset, fallbackRequest: nil, occupied: occupied, onChoose: choose)
+                if !others.isEmpty {
+                    Section("Other Games") {
+                        ForEach(others) { game in
+                            NavigationLink(value: game) {
+                                LabeledContent(game.matchupTitle) {
+                                    Text("\(matchStore.matches(for: game.id)?.streamCount ?? 0) streams")
+                                }
+                            }
+                        }
+                    }
                 }
                 if current == nil && others.isEmpty {
                     ContentUnavailableView(
@@ -44,6 +52,14 @@ struct TVStreamPicker: View {
                 }
             }
             .navigationTitle("Swap Stream")
+            .navigationDestination(for: Game.self) { game in
+                List {
+                    TVGameStreamChoices(game: game, gameIndex: 1, fallbackRequest: nil, occupied: occupied, onChoose: choose)
+                    // Always focusable, so Menu goes back a level even if this game's streams disappear.
+                    Section { Button("Cancel") { dismiss() } }
+                }
+                .navigationTitle(game.matchupShortTitle)
+            }
             .onChange(of: tile == nil) { _, gone in if gone { dismiss() } }
         }
     }

@@ -16,6 +16,10 @@ public struct StreamMatch: Identifiable, Sendable, Hashable {
     public var alsoIn: [MatchKind]
     public var isPinned: Bool
 
+    /// Something ties this channel to this game beyond its network: the user's pin, a guide listing or a channel name
+    /// with both teams. An unconfirmed broadcast match may be an affiliate showing another game.
+    public var isConfirmed: Bool { isPinned || kind != .broadcast || !alsoIn.isEmpty }
+
     public init(
         channel: Channel, sourceName: String, sourceOrder: Int, kind: MatchKind, score: Int, network: NetworkRef?,
         programme: Programme?, alsoIn: [MatchKind] = [], isPinned: Bool = false

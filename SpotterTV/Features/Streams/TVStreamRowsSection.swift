@@ -15,7 +15,7 @@ struct TVStreamRowsSection: View {
 
     var body: some View {
         if !rows.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
+            LazyVStack(alignment: .leading, spacing: 12) {
                 if let title {
                     Text(title)
                         .font(.title3.bold())

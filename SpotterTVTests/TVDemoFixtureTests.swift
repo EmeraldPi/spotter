@@ -36,7 +36,7 @@ import Testing
         let kind = try #require(MatchKind.allCases.first { matches.list($0).count >= 2 })
         #expect(kind == .broadcast)
         let rows = matches.list(kind)
-        #expect(rows[1].channel.name == "ABC HD")
+        #expect(rows[1].channel.name == "ESPN HD")
         #expect(rows[1].channel.id != matches.best?.channel.id)
         #expect(rows[1].channel.name != matches.best?.channel.name)
     }

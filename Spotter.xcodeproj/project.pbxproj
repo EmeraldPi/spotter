@@ -197,6 +197,7 @@
 				Features/Streams/QualityBadge.swift,
 				Features/Streams/SearchPrefill.swift,
 				Features/Streams/StreamKindSelection.swift,
+				Features/Streams/StreamOthersButton.swift,
 				Features/Streams/StreamRowMenuButtons.swift,
 				Features/Streams/StreamRowMenuItems.swift,
 				Features/Streams/StreamsStatus.swift,

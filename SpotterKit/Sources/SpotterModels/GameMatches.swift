@@ -17,7 +17,11 @@ public struct GameMatches: Sendable, Hashable {
         GameMatches(gameID: gameID, national: [], local: [], guide: [], name: [])
     }
 
-    public var broadcast: [StreamMatch] { national + local }
+    /// Pinned, then confirmed, then the rest; national before local within each. Watch and its backups use this order.
+    public var broadcast: [StreamMatch] {
+        let all = national + local
+        return all.filter(\.isPinned) + all.filter { !$0.isPinned && $0.isConfirmed } + all.filter { !$0.isConfirmed }
+    }
 
     public func list(_ kind: MatchKind) -> [StreamMatch] {
         switch kind {
@@ -27,9 +31,9 @@ public struct GameMatches: Sendable, Hashable {
         }
     }
 
-    /// First of national, local, guide, name.
+    /// First of broadcast (see its order), guide, name.
     public var best: StreamMatch? {
-        national.first ?? local.first ?? guide.first ?? name.first
+        broadcast.first ?? guide.first ?? name.first
     }
 
     /// Broadcast → Guide → Name.

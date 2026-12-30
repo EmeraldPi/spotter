@@ -11,7 +11,7 @@ struct StreamListSection: View {
 
     var body: some View {
         if !matches.isEmpty {
-            VStack(alignment: .leading, spacing: 4) {
+            LazyVStack(alignment: .leading, spacing: 4) {
                 if let title {
                     Text(title)
                         .font(.headline)

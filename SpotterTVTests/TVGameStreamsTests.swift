@@ -15,7 +15,7 @@ import Testing
         let request = GamePlaybackEntry.add(game: game, match: row, matches: matches)
         #expect(request.queue.current.channel.id == row.channel.id)
         #expect(request.queue.current.channel.id != best.channel.id)
-        #expect(request.queue.current.channel.name == "ABC HD")
+        #expect(request.queue.current.channel.name == "ESPN HD")
     }
 
     @Test func noMatchGameSearchPrefillIsPinned() {
