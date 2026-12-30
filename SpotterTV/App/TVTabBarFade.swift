@@ -11,8 +11,16 @@ enum TVTabBarFadePolicy {
     /// Mask fade duration for the manual fallback; the native registration animates itself.
     static let fadeDuration: TimeInterval = 0.25
 
+    /// Longer than the system's own focus scrolling, which can override a scroll started with the focus change.
+    static let settleDelay: Duration = .milliseconds(500)
+
     static func isVisible(contentOffsetY: CGFloat) -> Bool {
         contentOffsetY <= scrollTopEpsilon
+    }
+
+    /// The offset that finishes a scroll to the top, or nil when the list already rests there (bounce included).
+    static func topOffsetToRestore(contentOffsetY: CGFloat, topInset: CGFloat) -> CGFloat? {
+        contentOffsetY > -topInset + scrollTopEpsilon ? -topInset : nil
     }
 
     /// Manual-fallback animation: instant under Reduce Motion or Reduce Transparency.
@@ -63,6 +71,7 @@ enum TVTabBarFadePolicy {
     private var maskRestoreTask: Task<Void, Never>?
     private var appliedVisible: Bool?
     private var visibilityGeneration = 0
+    private var settleTask: Task<Void, Never>?
 
     func start() {
         guard observers.isEmpty else { return }
@@ -73,14 +82,14 @@ enum TVTabBarFadePolicy {
         observers.append(center.addObserver(
             forName: UIFocusSystem.didUpdateNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            self?.refreshRegistration()
+            MainActor.assumeIsolated { self?.focusChanged() }
         })
         for name in [
             UIApplication.didBecomeActiveNotification,
             UIScene.didActivateNotification,
         ] {
             observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                self?.refreshRegistration()
+                MainActor.assumeIsolated { self?.refreshRegistration() }
             })
         }
         refreshRegistration()
@@ -93,19 +102,47 @@ enum TVTabBarFadePolicy {
     /// offset stuck ≈105 vs min −217.5), so the in-scroll title never reappears, the bar
     /// stays hidden, and Up has no path back. Focus only ever scrolls toward the top;
     /// visibility still follows the offset alone.
+    ///
+    /// Checked again once the system's focus scrolling has settled, if focus is still on the same item: the bar moves
+    /// one-for-one with the scroll, so a list stopped 44 pt short leaves the bar 44 pt too high.
     func scrollToTop() {
-        guard let scrollView = registeredScrollView else { return }
-        let minOffsetY = -scrollView.adjustedContentInset.top
-        guard scrollView.contentOffset.y > minOffsetY + TVTabBarFadePolicy.scrollTopEpsilon else { return }
-        scrollView.setContentOffset(
-            CGPoint(x: scrollView.contentOffset.x, y: minOffsetY), animated: true)
+        finishScrollToTop()
+        settleTask?.cancel()
+        guard let item = focusedItem else { return }
+        settleTask = Task { [weak self, weak item] in
+            try? await Task.sleep(for: TVTabBarFadePolicy.settleDelay)
+            guard !Task.isCancelled, let self, let item, self.focusedItem === item else { return }
+            self.finishScrollToTop()
+        }
+    }
+
+    private func finishScrollToTop() {
+        guard let scrollView = registeredScrollView,
+              let top = TVTabBarFadePolicy.topOffsetToRestore(
+                contentOffsetY: scrollView.contentOffset.y, topInset: scrollView.adjustedContentInset.top)
+        else { return }
+        scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: top), animated: true)
         if registrationMode == .manual { evaluateScrollVisibility(for: scrollView) }
+    }
+
+    /// Focus on the tab bar means the content must rest at its top, or the bar stays shifted.
+    private func focusChanged() {
+        refreshRegistration()
+        guard let window = keyWindow, let tabBar = resolvedTabBar(in: window),
+              let view = focusedItem as? UIView, view.isDescendant(of: tabBar) else { return }
+        scrollToTop()
+    }
+
+    private var focusedItem: (any UIFocusItem)? {
+        keyWindow.flatMap { UIFocusSystem.focusSystem(for: $0)?.focusedItem }
     }
 
     func stop() {
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
         observers = []
         clearRegistration()
+        settleTask?.cancel()
+        settleTask = nil
         maskRestoreTask?.cancel()
         maskRestoreTask = nil
         visibilityGeneration += 1

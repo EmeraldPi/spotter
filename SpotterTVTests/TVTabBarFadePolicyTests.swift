@@ -13,6 +13,18 @@ struct TVTabBarFadePolicyTests {
         #expect(TVTabBarFadePolicy.isVisible(contentOffsetY: TVTabBarFadePolicy.scrollTopEpsilon))
     }
 
+    /// The system moves the bar one-for-one with the scroll, so stopping 44 pt short leaves the bar 44 pt too high.
+    @Test func aListThatStopsShortOfTheTopIsScrolledTheRestOfTheWay() {
+        #expect(TVTabBarFadePolicy.topOffsetToRestore(contentOffsetY: -113, topInset: 157) == -157)
+        #expect(TVTabBarFadePolicy.topOffsetToRestore(contentOffsetY: 300, topInset: 157) == -157)
+    }
+
+    @Test func aListAtTheTopIsLeftAlone() {
+        #expect(TVTabBarFadePolicy.topOffsetToRestore(contentOffsetY: -157, topInset: 157) == nil)
+        #expect(TVTabBarFadePolicy.topOffsetToRestore(contentOffsetY: -156, topInset: 157) == nil)
+        #expect(TVTabBarFadePolicy.topOffsetToRestore(contentOffsetY: -200, topInset: 157) == nil)
+    }
+
     @Test func barHidesOnceScrolledPastTheTop() {
         #expect(!TVTabBarFadePolicy.isVisible(contentOffsetY: TVTabBarFadePolicy.scrollTopEpsilon + 1))
         #expect(!TVTabBarFadePolicy.isVisible(contentOffsetY: 300))
