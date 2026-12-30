@@ -12,7 +12,7 @@ struct TVLeagueRow: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 8) {
             NavigationLink(value: GameRoute.league(id: row.id)) {
                 HStack(spacing: 4) {
                     Text("\(row.league.abbreviation) · ").bold()
@@ -22,10 +22,9 @@ struct TVLeagueRow: View {
                         .foregroundStyle(.secondary)
                 }
                 .font(.title3)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .buttonStyle(.borderless)
-            .padding(.horizontal, 80)
+            .buttonStyle(TVLeagueHeaderStyle())
+            // Attached to the button itself: on the padded area around it, a long press never opened the menu.
             .contextMenu {
                 Button("Hide League", systemImage: "eye.slash", role: .destructive) {
                     preferencesStore.setHidden(true, leagueID: row.id)
@@ -36,6 +35,10 @@ struct TVLeagueRow: View {
             .accessibilityAction(named: "Hide League") {
                 preferencesStore.setHidden(true, leagueID: row.id)
             }
+            .padding(.horizontal, 80 - TVLeagueHeaderStyle.horizontalInset)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // Full width, so Up from a card at the far right still reaches the short title.
+            .focusSection()
 
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 40) {
