@@ -22,8 +22,11 @@ struct TVHeroGameCard: View {
                     HStack(spacing: 4) {
                         Text(metaText)
                         StreamCountLabel(game: game, style: .hero)
+                            .layoutPriority(1)
                     }
                     .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                     .foregroundStyle(.white.opacity(0.85))
                     if isFavorite {
                         Image(systemName: "star.fill")
@@ -31,9 +34,8 @@ struct TVHeroGameCard: View {
                             .foregroundStyle(.yellow)
                     }
                     Spacer()
-                    if isEffectivelyLive {
-                        LiveBadge(text: game.status.shortDetail)
-                    }
+                    HeroStatusSlot(game: game, isEffectivelyLive: isEffectivelyLive, isUpdateDelayed: isUpdateDelayed)
+                        .layoutPriority(1)
                 }
                 HStack {
                     HeroTeamColumn(competitor: game.away)
@@ -41,15 +43,6 @@ struct TVHeroGameCard: View {
                     GameScoreOrTimeView(game: game, scoreFont: .title, timeFont: .title3)
                     Spacer()
                     HeroTeamColumn(competitor: game.home)
-                }
-                if isUpdateDelayed {
-                    Text("Update delayed")
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.8))
-                } else if !isEffectivelyLive && game.status.state == .final {
-                    Text(game.status.shortDetail)
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.8))
                 }
             }
             .padding(24)

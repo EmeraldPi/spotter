@@ -146,6 +146,7 @@
 				Features/Games/GameScoreOrTimeView.swift,
 				Features/Games/GamesEmptyPresentation.swift,
 				Features/Games/GamesEmptyState.swift,
+				Features/Games/HeroStatusSlot.swift,
 				Features/Games/HeroTeamColumn.swift,
 				Features/Games/LiveBadge.swift,
 				Features/Games/LiveScoreLeaseModifier.swift,
