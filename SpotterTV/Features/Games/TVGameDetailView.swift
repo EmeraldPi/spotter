@@ -16,6 +16,7 @@ struct TVGameDetailView: View {
             if let game {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 40) {
+                        TVScrollingTitle(title: game.matchupShortTitle)
                         TVGameHeaderView(game: game)
                         TVGameStreamsSection(game: game, chosen: $chosen, watchFocus: $watchFocused)
                         // After the streams in focus order, so it can never steal the initial focus from Watch.
@@ -26,7 +27,7 @@ struct TVGameDetailView: View {
                 }
                 .defaultFocus($watchFocused, true)
                 .onAppear { watchFocused = true }
-                .navigationTitle(game.matchupShortTitle)
+                .toolbar(.hidden, for: .navigationBar)
             } else {
                 ContentUnavailableView("Game not found", systemImage: "sportscourt")
             }

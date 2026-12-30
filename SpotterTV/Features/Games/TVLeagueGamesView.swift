@@ -21,15 +21,18 @@ struct TVLeagueGamesView: View {
         Group {
             if let row {
                 ScrollView {
-                    LazyVGrid(columns: columns, spacing: 40) {
-                        ForEach(row.games) { game in
-                            TVCompactGameCard(game: game)
+                    VStack(spacing: 40) {
+                        TVScrollingTitle(title: row.league.name)
+                        LazyVGrid(columns: columns, spacing: 40) {
+                            ForEach(row.games) { game in
+                                TVCompactGameCard(game: game)
+                            }
                         }
                     }
                     .padding(.horizontal, 80)
                     .padding(.vertical, 40)
                 }
-                .navigationTitle(row.league.name)
+                .toolbar(.hidden, for: .navigationBar)
             } else {
                 ContentUnavailableView("No games", systemImage: "sportscourt",
                     description: Text("There are no games in this league for the selected day."))
