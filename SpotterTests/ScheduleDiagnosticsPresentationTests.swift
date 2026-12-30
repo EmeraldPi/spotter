@@ -20,45 +20,100 @@ struct ScheduleDiagnosticsPresentationTests {
             attempts: [])
     }
 
-    private func rows(_ queries: [ScheduleQueryDiagnostic]) -> [ScheduleDiagnosticRow] {
-        ScheduleDiagnosticsPresentation.rows(
-            for: ScheduleFetchReport(queries: queries, timestamp: when, duration: .seconds(1)), locale: locale, timeZone: zone)
+    private func overview(full: [ScheduleQueryDiagnostic]?, poll: [ScheduleQueryDiagnostic]? = nil) -> ScheduleDiagnosticsOverview? {
+        ScheduleDiagnosticsPresentation.overview(
+            full: full.map { ScheduleFetchReport(queries: $0, timestamp: when, duration: .seconds(3)) },
+            poll: poll.map { ScheduleFetchReport(queries: $0, timestamp: when, duration: .seconds(1), kind: .poll) },
+            games: [GhostGuardPreviewData.frozenPenaltiesGame(kickoff: when)], locale: locale, timeZone: zone)
     }
 
-    @Test func rowsExposeQueryIdentityOutcomeAttemptsAndTiming() {
-        let rows = rows([
-            query(.ok, games: 7),
-            query(.httpStatus(502), sport: .basketball, slug: "nba", endpoint: .siteScoreboard, attempts: 2, requests: 2, games: 4,
-                  duration: .seconds(32)),
+    @Test func healthyCheckNamesFeedsAndCountsGames() throws {
+        let overview = try #require(overview(full: [
+            query(.ok, games: 7), query(.ok, sport: .basketball, slug: "nba", games: 1), query(.ok, sport: .football, slug: "nfl"),
+        ]))
+        #expect(overview.headline == "All feeds working")
+        #expect(overview.status == .ok)
+        #expect(overview.detail.hasPrefix("Last full refresh: ") && overview.detail.hasSuffix(" · 8 games · 3 sec"))
+        #expect(overview.scheduleFeeds.map(\.title) == ["Soccer", "NBA", "NFL"])
+        #expect(overview.scheduleFeeds.map(\.summary) == ["7 games", "1 game", "No games"])
+        #expect(overview.problems.isEmpty)
+        #expect(ScheduleDiagnosticsPresentation.groupSummary(overview.scheduleFeeds) == "3 OK")
+    }
+
+    @Test func problemsComeFirstAndABackupJoinsItsFeed() throws {
+        let overview = try #require(overview(full: [
+            query(.ok, sport: .hockey, games: 2), query(.httpStatus(502), games: 0), query(.timeout, sport: .baseball),
+            query(.ok, endpoint: .personalized, games: 41), query(.decode, sport: .baseball, endpoint: .personalized),
+        ]))
+        #expect(overview.headline == "1 feed failed")
+        #expect(overview.status == .failed)
+        #expect(overview.scheduleFeeds.map(\.title) == ["Baseball", "Soccer", "Hockey"])
+        #expect(overview.scheduleFeeds.map(\.status) == [.failed, .recovered, .ok])
+        #expect(overview.scheduleFeeds.map(\.summary) == ["Timed out", "41 games · Backup", "2 games"])
+        #expect(overview.scheduleFeeds.map { $0.parts.map(\.title) }
+            == [["Header", "Personalized fallback"], ["Header", "Personalized fallback"], ["Header"]])
+        #expect(ScheduleDiagnosticsPresentation.groupSummary(overview.scheduleFeeds) == "1 of 3 failed")
+    }
+
+    @Test func onlyRecoveredFeedsReadAsBackupUse() throws {
+        let overview = try #require(overview(full: [query(.httpStatus(502)), query(.ok, endpoint: .personalized, games: 4)]))
+        #expect(overview.headline == "1 feed used its backup")
+        #expect(overview.status == .recovered)
+        #expect(ScheduleDiagnosticsPresentation.groupSummary(overview.scheduleFeeds) == "1 used backup")
+    }
+
+    @Test func liveFeedsShowCoverageAndTheLeagueName() throws {
+        let live = query(.ok, slug: "eng.1", endpoint: .siteScoreboard).enriched(matched: 2, missing: 1, failed: 0, publishedAt: when)
+        let overview = try #require(overview(full: nil, poll: [live, query(.ok, slug: "xyz.9", games: 3)]))
+        #expect(overview.detail == "No full refresh yet")
+        #expect(overview.liveFeeds.map(\.title) == ["English Premier League", "xyz.9"])
+        #expect(overview.liveFeeds.map(\.summary) == ["2 of 3 updated", "3 games"])
+        #expect(overview.liveDetail?.hasPrefix("Last update: ") == true)
+        #expect(overview.liveFeeds[0].parts[0].facts.contains(
+            ScheduleDiagnosticFact(label: "Live games", value: "2 updated · 1 missing · 0 failed")))
+    }
+
+    @Test func feedIDsStayUniqueForRepeatedQueries() throws {
+        let overview = try #require(overview(full: [query(.ok), query(.ok)], poll: [query(.ok)]))
+        #expect(Set((overview.scheduleFeeds + overview.liveFeeds).map(\.id)).count == 3)
+    }
+
+    @Test func noOverviewBeforeTheFirstCheck() {
+        #expect(overview(full: nil) == nil)
+    }
+
+    @Test @MainActor func aLivePollNeverHidesTheFullRefresh() {
+        let store = ScheduleStore(previewGames: [])
+        let full = ScheduleFetchReport(queries: [query(.ok, games: 7)], timestamp: when, duration: .seconds(1))
+        let poll = ScheduleFetchReport(queries: [query(.ok)], timestamp: when, duration: .seconds(1), kind: .poll)
+        store.seedDiagnosticsForPreview(report: full, events: [])
+        store.seedDiagnosticsForPreview(report: poll, events: [])
+        #expect(store.lastFullReport == full)
+        #expect(store.lastPollReport == poll)
+        store.seedDiagnosticsForPreview(report: full, events: [])
+        #expect(store.lastPollReport == poll)
+    }
+
+    @Test func factsListEveryRequest() throws {
+        let soccer = LeagueQuery(sport: .soccer, leagueSlug: nil)
+        let attempt = ScheduleAttemptDiagnostic(
+            query: soccer, urlIndex: 0, attempt: 1, request: nil, outcome: .httpStatus(502), duration: .milliseconds(850),
+            gameCount: 0, timestamp: when)
+        let done = ScheduleQueryDiagnostic(
+            query: soccer, outcome: .httpStatus(502), attemptsUsed: 2, requestCount: 1, duration: .seconds(3), gameCount: 0,
+            timestamp: when, attempts: [attempt], publishedAt: when)
+        let facts = ScheduleDiagnosticsPresentation.facts(
+            for: done,
+            in: ScheduleFetchReport(queries: [done], timestamp: when, duration: .seconds(3), startedAt: when.addingTimeInterval(-3)),
+            locale: locale, timeZone: zone)
+        #expect(facts.map(\.label) == [
+            "Result", "Games", "Duration", "Finished", "Shown in app after", "Requests", "Attempts per URL", "Request 1, attempt 1",
         ])
-        #expect(rows.map(\.id) == [0, 1])
-        #expect(rows[0].title == "Soccer / All leagues")
-        #expect(rows[0].details.prefix(5) == ["Header", "OK", "Attempts per URL: 1", "Requests: 1", "Games: 7"])
-        #expect(rows[0].details[5] == "850 ms")
-        #expect(rows[0].details[6].contains("2027"))
-        #expect(rows[0].details[6].contains("8:00:00"))
-        #expect(rows[1].title == "Basketball / nba")
-        #expect(rows[1].details.prefix(5) == ["Scoreboard", "HTTP 502", "Attempts per URL: 2", "Requests: 2", "Games: 4"])
-        #expect(rows[1].details[5] == "32 sec")
-    }
-
-    @Test func verboseOnlyAppendsAndLabelsFullRefreshes() {
-        let report = ScheduleFetchReport(queries: [query(.ok)], timestamp: when, duration: .seconds(1))
-        let off = ScheduleDiagnosticsPresentation.rows(for: report, locale: locale, timeZone: zone)[0].details
-        let on = ScheduleDiagnosticsPresentation.rows(for: report, locale: locale, timeZone: zone, verbose: true)[0].details
-        #expect(Array(on.prefix(off.count)) == off)
-        #expect(on.contains("Full refresh"))
-        #expect(!on.contains { $0.hasPrefix("Poll ·") })
-    }
-
-    @Test func verbosePollShowsCoverageAndPublication() {
-        let summary = query(.ok).enriched(matched: 2, missing: 1, failed: 0, publishedAt: when)
-        let report = ScheduleFetchReport(queries: [summary], timestamp: when, duration: .seconds(1),
-                                         kind: .poll, startedAt: when.addingTimeInterval(-1), publishedAt: when)
-        let details = ScheduleDiagnosticsPresentation.rows(for: report, locale: locale, timeZone: zone, verbose: true)[0].details
-        #expect(details.contains("Poll · Targets: 3 · Matched: 2 · Missing: 1 · Failed: 0"))
-        #expect(details.contains { $0.hasPrefix("Started:") })
-        #expect(details.contains { $0.hasPrefix("Published:") })
+        #expect(facts[0].value == "HTTP 502")
+        #expect(facts[2].value == "3 sec")
+        #expect(facts[3].value.contains("2027") && facts[3].value.contains("8:00:00"))
+        #expect(facts[4].value == "3 sec")
+        #expect(facts[7].value == "HTTP 502 · 850 ms · Request details unavailable.")
     }
 
     @Test func everyOutcomeHasFixedCopy() {
@@ -67,7 +122,6 @@ struct ScheduleDiagnosticsPresentationTests {
             (.network, "Network failure"), (.cancelled, "Cancelled"),
         ]
         for (outcome, text) in all { #expect(ScheduleDiagnosticsPresentation.outcomeText(outcome) == text) }
-        #expect(rows(all.map { query($0.0) }).map { $0.details[1] } == all.map(\.1))
     }
 
     @Test func logTemplatesArePinned() throws {
@@ -105,20 +159,7 @@ struct ScheduleDiagnosticsPresentationTests {
     @Test func unsafeLeagueSlugIsNotDisplayed() {
         let hostile = LeagueQuery(sport: .soccer, leagueSlug: "x?password=SECRET-SLUG")
         #expect(ScheduleDiagnosticsPresentation.queryName(hostile) == "Soccer / Unknown league")
-    }
-
-    /// New report fields (kind/target counts/publication) never leak into the existing row projection.
-    @Test func pollReportRowsKeepExistingProjection() {
-        let enriched = ScheduleQueryDiagnostic(
-            query: LeagueQuery(sport: .basketball, leagueSlug: "nba"), outcome: .ok, attemptsUsed: 1, requestCount: 1,
-            duration: .seconds(1), gameCount: 3, timestamp: when, attempts: [],
-            matchedTargetCount: 1, missingTargetCount: 2, failedTargetCount: 0, publishedAt: when)
-        let rows = ScheduleDiagnosticsPresentation.rows(
-            for: ScheduleFetchReport(queries: [enriched], timestamp: when, duration: .seconds(2), kind: .poll, startedAt: when, publishedAt: when),
-            locale: locale, timeZone: zone)
-        #expect(rows.count == 1)
-        #expect(rows[0].details.count == 7)
-        #expect(rows[0].details.prefix(5) == ["Header", "OK", "Attempts per URL: 1", "Requests: 1", "Games: 3"])
+        #expect(ScheduleDiagnosticsPresentation.feedTitle(hostile, leagueNames: [:]) == "Unknown league")
     }
 
     @Test func staticCopyIsExact() {
@@ -126,7 +167,6 @@ struct ScheduleDiagnosticsPresentationTests {
         #expect(ScheduleDiagnosticsPresentation.noDiagnosticsText == "No schedule diagnostics yet.")
         #expect(ScheduleDiagnosticsPresentation.noLogEntriesText == "No log entries yet.")
         #expect(ScheduleDiagnosticsPresentation.verboseToggleTitle == "Verbose request logging")
-        #expect(ScheduleDiagnosticsPresentation.lastCheckCaption == "This shows the last completed full refresh or live poll.")
         #expect(
             ScheduleDiagnosticsPresentation.verboseFooter
                 == "Summary logs are always on. Verbose mode adds request attempts and retries. Turning it off removes request details. Logs stay on this device and are cleared when Spotter restarts.")

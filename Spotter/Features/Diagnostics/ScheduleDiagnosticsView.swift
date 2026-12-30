@@ -1,66 +1,51 @@
 import SwiftUI
 
-/// Pushed inside Settings' single stack. Reads the injected store only; starts no fetch and offers no refresh.
+/// Pushed inside Settings' single stack: is the schedule healthy, and if not, which feed is failing? Every feed opens its own
+/// details; the log is a separate screen. Reads the injected store only; starts no fetch and offers no refresh.
 struct ScheduleDiagnosticsView: View {
     @Environment(ScheduleStore.self) private var scheduleStore
 
     var body: some View {
-        let locale = Locale.current
-        let timeZone = TimeZone.current
+        let overview = ScheduleDiagnosticsPresentation.overview(
+            full: scheduleStore.lastFullReport, poll: scheduleStore.lastPollReport, games: scheduleStore.games,
+            locale: .current, timeZone: .current)
         List {
-            Section {
-                if let report = scheduleStore.lastFetchReport {
-                    ForEach(ScheduleDiagnosticsPresentation.rows(
-                        for: report, locale: locale, timeZone: timeZone, verbose: scheduleStore.verboseRequestLogging
-                    )) { row in
+            if let overview {
+                Section {
+                    Label {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(row.title).font(.headline)
-                            ForEach(Array(row.details.enumerated()), id: \.offset) { _, line in
-                                Text(line).font(.subheadline).foregroundStyle(.secondary)
-                            }
+                            Text(overview.headline).font(.headline)
+                            Text(overview.detail).font(.subheadline).foregroundStyle(.secondary)
                         }
-                        .textSelection(.enabled)
-                        .accessibilityElement(children: .combine)
+                    } icon: {
+                        ScheduleDiagnosticStatusIcon(status: overview.status)
                     }
-                } else {
+                    .accessibilityElement(children: .combine)
+                }
+                if !overview.scheduleFeeds.isEmpty {
+                    Section(ScheduleDiagnosticsPresentation.scheduleFeedsTitle) {
+                        ForEach(overview.scheduleFeeds) { ScheduleDiagnosticFeedLink(feed: $0) }
+                    }
+                }
+                if !overview.liveFeeds.isEmpty {
+                    Section {
+                        ForEach(overview.liveFeeds) { ScheduleDiagnosticFeedLink(feed: $0) }
+                    } header: {
+                        Text(ScheduleDiagnosticsPresentation.liveScoresTitle)
+                    } footer: {
+                        if let detail = overview.liveDetail { Text(detail) }
+                    }
+                }
+            } else {
+                Section {
                     Text(ScheduleDiagnosticsPresentation.noDiagnosticsText).foregroundStyle(.secondary)
                 }
-            } header: {
-                Text(ScheduleDiagnosticsPresentation.lastCheckTitle)
-            } footer: {
-                Text(ScheduleDiagnosticsPresentation.lastCheckCaption)
             }
-
-            Section(ScheduleDiagnosticsPresentation.recentLogsTitle) {
-                if scheduleStore.verboseRequestLogging, let reason = scheduleStore.lastDiscardedPollReason {
-                    Text(ScheduleDiagnosticsPresentation.discardText(reason))
-                }
-                let entries = scheduleStore.diagnosticLogEntries
-                if entries.isEmpty {
-                    Text(ScheduleDiagnosticsPresentation.noLogEntriesText).foregroundStyle(.secondary)
-                } else {
-                    ForEach(entries) { entry in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(ScheduleDiagnosticsPresentation.logTimestamp(for: entry, locale: locale, timeZone: timeZone))
-                                .font(.caption).foregroundStyle(.secondary)
-                            Text(ScheduleDiagnosticsPresentation.logLine(for: entry, locale: locale, timeZone: timeZone))
-                                .font(.footnote.monospaced())
-                        }
-                        .textSelection(.enabled)
-                        .accessibilityElement(children: .combine)
-                    }
-                }
-            }
-
             Section {
-                Toggle(
-                    ScheduleDiagnosticsPresentation.verboseToggleTitle,
-                    isOn: Binding(
-                        get: { scheduleStore.verboseRequestLogging },
-                        set: { scheduleStore.setVerboseRequestLogging($0) }))
-                    .accessibilityValue(scheduleStore.verboseRequestLogging ? "On" : "Off")
-            } footer: {
-                Text(ScheduleDiagnosticsPresentation.verboseFooter)
+                NavigationLink(value: SettingsRoute.diagnosticLog) {
+                    Label(ScheduleDiagnosticsPresentation.activityLogTitle, systemImage: "list.bullet.rectangle")
+                }
+                .badge(scheduleStore.diagnosticLogEntries.count)
             }
         }
         .navigationTitle(ScheduleDiagnosticsPresentation.screenTitle)

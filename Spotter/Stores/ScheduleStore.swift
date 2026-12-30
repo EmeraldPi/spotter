@@ -26,9 +26,22 @@ final class ScheduleStore {
     @ObservationIgnored private var newestPublishedFullGeneration = 0
     /// The last completed full refresh or live poll, including failed and empty-game results. Memory only; never part
     /// of the saved snapshot.
-    private(set) var lastFetchReport: ScheduleFetchReport?
+    private(set) var lastFetchReport: ScheduleFetchReport? {
+        didSet {
+            switch lastFetchReport?.kind {
+            case .full: lastFullReport = lastFetchReport
+            case .poll: lastPollReport = lastFetchReport
+            case nil: break
+            }
+        }
+    }
+    /// The last report of each kind, so a live poll never hides the full refresh in Diagnostics.
+    private(set) var lastFullReport: ScheduleFetchReport?
+    private(set) var lastPollReport: ScheduleFetchReport?
     /// Allocated before every fetch; only the newest-started, non-cancelled fetch may publish a report.
     @ObservationIgnored private var diagnosticsGeneration = 0
+    /// The newest full refresh. A poll may start while it runs, and must not discard its report or log entries.
+    @ObservationIgnored private var fullDiagnosticsGeneration = 0
     private(set) var refreshProblem: String?
     /// Memory-only; always off at launch. Never persisted (not in Preferences).
     private(set) var verboseRequestLogging = false
@@ -213,6 +226,7 @@ final class ScheduleStore {
         let generation = requestGeneration
         diagnosticsGeneration += 1
         let diagnostics = diagnosticsGeneration
+        fullDiagnosticsGeneration = diagnostics
         // #12: hero demand is serviced concurrently with discovery, never after it.
         // Resetting the cycle's attempted set makes this refresh a fresh hero trigger;
         // heroes arriving later are caught by the re-evaluation seams. Discovery stays
@@ -509,10 +523,15 @@ final class ScheduleStore {
         }
     }
 
-    /// Sink for the client's live events. Accepts only the newest-started, non-cancelled fetch's events.
+    /// The newest-started fetch and the newest full refresh may record; an older poll may not.
+    private func recordsDiagnostics(_ generation: Int) -> Bool {
+        generation == diagnosticsGeneration || generation == fullDiagnosticsGeneration
+    }
+
+    /// Sink for the client's live events. Accepts only non-cancelled fetches that may still record.
     /// Poll query summaries are enriched with that query's target counts and publication time.
     private func recordDiagnostic(_ event: ScheduleFetchEvent, generation: Int) {
-        guard generation == diagnosticsGeneration, !Task.isCancelled else { return }
+        guard recordsDiagnostics(generation), !Task.isCancelled else { return }
         var event = event
         if case .queryFinished(let diagnostic) = event, let context = activePoll,
             context.diagnosticsGeneration == generation
@@ -567,8 +586,13 @@ final class ScheduleStore {
     #endif
 
     private func publishReport(_ report: ScheduleFetchReport?, generation: Int) {
-        guard generation == diagnosticsGeneration, let report, report != lastFetchReport else { return }
-        lastFetchReport = report
+        guard recordsDiagnostics(generation), let report else { return }
+        guard generation == diagnosticsGeneration else {
+            // A poll started after this full refresh, so the poll's report stays the newest one.
+            lastFullReport = report
+            return
+        }
+        if report != lastFetchReport { lastFetchReport = report }
     }
 
     private func enrichedFullReport(_ report: ScheduleFetchReport?) -> ScheduleFetchReport? {

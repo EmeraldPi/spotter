@@ -81,7 +81,7 @@ private actor CountingLoader: HTTPDataLoading {
     @Test func fallbackPreviewRowsAndSummaryLines() throws {
         let when = GhostGuardPreviewData.diagnosticsDate
         func strings(_ scenario: GhostGuardPreviewData.DiagnosticsScenario)
-            -> (rows: [ScheduleDiagnosticRow], lines: [String])
+            -> (rows: [(title: String, details: [String])], lines: [String])
         {
             let store = ScheduleStore(previewGames: [])
             GhostGuardPreviewData.seedDiagnostics(scenario, into: store)
@@ -100,7 +100,7 @@ private actor CountingLoader: HTTPDataLoading {
         #expect(fallbackRow.details.contains("Requests: 1"))
         let primaryRow = try #require(recovered.rows.first { $0.details.first == "Header" })
         #expect(primaryRow.title == fallbackRow.title)
-        #expect(primaryRow.details.contains("HTTP 502"))
+        #expect(primaryRow.details.contains("Result: HTTP 502"))
         let soccerSummaries = recovered.lines.filter {
             $0.hasPrefix("Soccer / All leagues") && $0.contains("Games:")
         }
@@ -113,12 +113,12 @@ private actor CountingLoader: HTTPDataLoading {
         let empty = strings(.empty)
         let emptyRow = try #require(empty.rows.first { $0.details.first == "Personalized fallback" })
         #expect(emptyRow.title == "Baseball / All leagues")
-        #expect(emptyRow.details.contains("OK") && emptyRow.details.contains("Games: 0"))
+        #expect(emptyRow.details.contains("Result: OK") && emptyRow.details.contains("Games: 0"))
 
         let failed = strings(.bothFailed)
         let failedFallback = try #require(failed.rows.first { $0.details.first == "Personalized fallback" })
-        #expect(failedFallback.details.contains("Decode failed"))
-        #expect(failed.rows.first { $0.details.first == "Header" }?.details.contains("HTTP 502") == true)
+        #expect(failedFallback.details.contains("Result: Decode failed"))
+        #expect(failed.rows.first { $0.details.first == "Header" }?.details.contains("Result: HTTP 502") == true)
         #expect(failed.lines.filter { $0.contains("Retrying once") }.count == 1)
         #expect(when == Date(timeIntervalSince1970: 1_795_262_400))
     }

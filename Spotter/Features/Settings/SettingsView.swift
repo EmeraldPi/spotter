@@ -69,6 +69,8 @@ struct SettingsView: View {
                 case .leagueOrder: LeagueOrderSettingsView()
                 case .about: AboutView()
                 case .diagnostics: ScheduleDiagnosticsView()
+                case .diagnosticFeed(let feed): ScheduleDiagnosticFeedView(feed: feed)
+                case .diagnosticLog: ScheduleDiagnosticLogView()
                 case .syncDiagnostics: SyncDiagnosticsView()
                 case .disclosure(let id): DisclosureRouteView(id: id)
                 case .license(let resource): LicenseTextView(resource: resource)

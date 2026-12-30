@@ -153,6 +153,32 @@ struct ScheduleDiagnosticsTests {
         #expect(store.lastFetchReport == full)
     }
 
+    /// Every launch with live featured games starts a poll while the full refresh is in flight; both must be recorded.
+    @Test func aPollStartedDuringAFullRefreshKeepsTheFullReportAndLog() async throws {
+        let loader = ModeLoader(.payload(payload))
+        let store = store(loader)
+        await loader.hold()
+        let refresh = Task { await store.refresh() }
+        await settle(400)
+        let enteredByRefresh = await loader.entered
+        #expect(enteredByRefresh > 0)
+        let poll = Task { await store.refreshLive() }
+        await settle(400)
+        #expect(await loader.entered > enteredByRefresh)  // both are in flight
+
+        await loader.stopHolding()
+        await loader.releaseHeld()
+        await refresh.value
+        await poll.value
+        #expect(store.lastFullReport?.queries.count == LeagueCatalog.defaultQueries.count)
+        #expect(store.lastPollReport != nil)
+        let logged = store.diagnosticLogEntries.compactMap { entry -> LeagueQuery? in
+            if case .queryFinished(let diagnostic) = entry.event { diagnostic.query } else { nil }
+        }
+        #expect(Set(logged).isSuperset(of: LeagueCatalog.defaultQueries))
+        #expect(logged.count > LeagueCatalog.defaultQueries.count)
+    }
+
     /// T1/T4: a poll discarded by last-owner cancellation is distinguishable from a superseded one, and its
     /// late completion neither publishes games nor a report.
     @Test func cancelledPollRecordsCancelledDiscard() async throws {

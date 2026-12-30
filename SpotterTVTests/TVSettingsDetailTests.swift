@@ -27,6 +27,18 @@ import Testing
         #expect(TVSettingsDetail.credits.title == "Development Credits")
     }
 
+    @Test func diagnosticsScreensKeepTheDiagnosticsSymbolAndShowTheirOwnTitle() {
+        let feed = ScheduleDiagnosticFeed(id: "a", title: "Soccer", status: .ok, summary: "1 game", gameCount: 1, parts: [])
+        let screens: [(TVSettingsDetail, String)] = [
+            (.scheduleFeeds, "Schedule Feeds"), (.liveScores, "Live Scores"),
+            (.shared(.diagnosticLog), "Activity Log"), (.shared(.diagnosticFeed(feed)), "Soccer"),
+        ]
+        for (screen, title) in screens {
+            #expect(screen.item == .diagnostics)
+            #expect(screen.title == title)
+        }
+    }
+
     @Test func unknownDisclosureFallsBackToAbout() {
         #expect(TVSettingsDetail.shared(.disclosure(id: "missing")).title == "About")
     }

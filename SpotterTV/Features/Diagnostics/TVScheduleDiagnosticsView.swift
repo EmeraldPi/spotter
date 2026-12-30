@@ -1,70 +1,37 @@
 import SwiftUI
 
-/// Schedule diagnostics on tvOS: the phone's sections, rows and copy with focusable rows (no text selection) and the verbose
-/// toggle. Reads the injected store only; starts no fetch and offers no refresh.
+/// Schedule diagnostics on tvOS: the health headline, any feed with a problem, then the feed lists and the log as their own
+/// screens. Reads the injected store only; starts no fetch and offers no refresh.
 struct TVScheduleDiagnosticsView: View {
+    var tabBarFade: TVTabBarFadeController?
     @Environment(ScheduleStore.self) private var scheduleStore
 
     var body: some View {
-        let locale = Locale.current
-        let timeZone = TimeZone.current
-        List {
-            Section {
-                if let report = scheduleStore.lastFetchReport {
-                    ForEach(ScheduleDiagnosticsPresentation.rows(
-                        for: report, locale: locale, timeZone: timeZone, verbose: scheduleStore.verboseRequestLogging
-                    )) { row in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(row.title).font(.headline)
-                            ForEach(Array(row.details.enumerated()), id: \.offset) { _, line in
-                                Text(line).font(.subheadline).foregroundStyle(.secondary)
-                            }
-                        }
-                        .accessibilityElement(children: .combine)
-                        .focusable()
-                    }
-                } else {
-                    Text(ScheduleDiagnosticsPresentation.noDiagnosticsText).foregroundStyle(.secondary).focusable()
+        let overview = ScheduleDiagnosticsPresentation.overview(
+            full: scheduleStore.lastFullReport, poll: scheduleStore.lastPollReport, games: scheduleStore.games,
+            locale: .current, timeZone: .current)
+        TVSettingsColumn {
+            TVSettingsInfoRow(
+                title: overview?.headline ?? ScheduleDiagnosticsPresentation.noDiagnosticsText, detail: overview?.detail)
+                .modifier(TVSettingsTopRow(tabBarFade: tabBarFade))
+            if let overview {
+                ForEach(overview.problems) { feed in
+                    TVSettingsLinkRow(title: feed.title, value: feed.summary, detail: .shared(.diagnosticFeed(feed)))
                 }
-            } header: {
-                Text(ScheduleDiagnosticsPresentation.lastCheckTitle)
-            } footer: {
-                Text(ScheduleDiagnosticsPresentation.lastCheckCaption)
-            }
-
-            Section(ScheduleDiagnosticsPresentation.recentLogsTitle) {
-                if scheduleStore.verboseRequestLogging, let reason = scheduleStore.lastDiscardedPollReason {
-                    Text(ScheduleDiagnosticsPresentation.discardText(reason)).focusable()
+                if !overview.scheduleFeeds.isEmpty {
+                    TVSettingsLinkRow(
+                        title: ScheduleDiagnosticsPresentation.scheduleFeedsTitle,
+                        value: ScheduleDiagnosticsPresentation.groupSummary(overview.scheduleFeeds), detail: .scheduleFeeds)
                 }
-                let entries = scheduleStore.diagnosticLogEntries
-                if entries.isEmpty {
-                    Text(ScheduleDiagnosticsPresentation.noLogEntriesText).foregroundStyle(.secondary).focusable()
-                } else {
-                    ForEach(entries) { entry in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(ScheduleDiagnosticsPresentation.logTimestamp(for: entry, locale: locale, timeZone: timeZone))
-                                .font(.caption).foregroundStyle(.secondary)
-                            Text(ScheduleDiagnosticsPresentation.logLine(for: entry, locale: locale, timeZone: timeZone))
-                                .font(.footnote.monospaced())
-                        }
-                        .accessibilityElement(children: .combine)
-                        .focusable()
-                    }
+                if !overview.liveFeeds.isEmpty {
+                    TVSettingsLinkRow(
+                        title: ScheduleDiagnosticsPresentation.liveScoresTitle,
+                        value: ScheduleDiagnosticsPresentation.groupSummary(overview.liveFeeds), detail: .liveScores)
                 }
             }
-
-            Section {
-                Toggle(
-                    ScheduleDiagnosticsPresentation.verboseToggleTitle,
-                    isOn: Binding(
-                        get: { scheduleStore.verboseRequestLogging },
-                        set: { scheduleStore.setVerboseRequestLogging($0) }))
-                    .accessibilityValue(scheduleStore.verboseRequestLogging ? "On" : "Off")
-                    .accessibilityIdentifier("diagnostics-verbose-toggle")
-            } footer: {
-                Text(ScheduleDiagnosticsPresentation.verboseFooter)
-            }
+            TVSettingsLinkRow(
+                title: ScheduleDiagnosticsPresentation.activityLogTitle,
+                value: scheduleStore.diagnosticLogEntries.count.formatted(), detail: .shared(.diagnosticLog))
         }
-        .navigationTitle(ScheduleDiagnosticsPresentation.screenTitle)
     }
 }

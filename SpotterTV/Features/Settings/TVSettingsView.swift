@@ -108,8 +108,12 @@ struct TVSettingsView: View {
         case .shared(.hiddenLeagues): TVHiddenLeaguesSettingsView(tabBarFade: tabBarFade)
         case .shared(.leagueOrder): TVLeagueOrderSettingsView(tabBarFade: tabBarFade)
         case .shared(.about): TVAboutView(tabBarFade: tabBarFade)
-        case .shared(.diagnostics): TVScheduleDiagnosticsView().modifier(TVSettingsListMargins())
-        case .shared(.syncDiagnostics): TVSyncDiagnosticsView().modifier(TVSettingsListMargins())
+        case .shared(.diagnostics): TVScheduleDiagnosticsView(tabBarFade: tabBarFade)
+        case .scheduleFeeds: TVScheduleFeedsView(live: false, tabBarFade: tabBarFade)
+        case .liveScores: TVScheduleFeedsView(live: true, tabBarFade: tabBarFade)
+        case .shared(.diagnosticFeed(let feed)): TVScheduleFeedView(feed: feed, tabBarFade: tabBarFade)
+        case .shared(.diagnosticLog): TVScheduleLogView(tabBarFade: tabBarFade)
+        case .shared(.syncDiagnostics): TVSyncDiagnosticsView(tabBarFade: tabBarFade)
         case .shared(.disclosure(let id)): TVDisclosureRouteView(id: id, tabBarFade: tabBarFade)
         case .shared(.license(let resource)): TVLicenseTextView(resource: resource, tabBarFade: tabBarFade)
         }
@@ -135,14 +139,5 @@ private struct TVSettingsDetailShell<Content: View>: View {
 
     var body: some View {
         content().onExitCommand { onExit() }
-    }
-}
-
-/// Keeps the List based screens' focused rows inside the column's clip, as `TVSettingsColumn` does for the capsules.
-private struct TVSettingsListMargins: ViewModifier {
-    @Environment(\.tvSettingsBleed) private var bleed
-
-    func body(content: Content) -> some View {
-        content.contentMargins(.all, bleed, for: .scrollContent)
     }
 }
