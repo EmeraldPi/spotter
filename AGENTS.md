@@ -148,8 +148,7 @@ Follow the repo-level Swift/SwiftUI guide (Senior iOS Engineer rules: `@Observab
 
 **Simulators and devices**
 - **Agents never uninstall or erase on the owner's simulators** (iPhone 18 Pro `E4622C39-E9F0-40EE-A185-74893B668F50`, iPad Pro 11-inch `414A8906-…`): uninstalling deletes the app's data. Clean installs and screenshots use ONLY **"Spotter Agent (iPhone 18 Pro)"** `0F9489BB-B851-4084-BD4B-AD441DFB84C5` and **"Spotter Agent (Apple TV)"** `8D12AB7B-BBAA-418F-BE22-3F2A0879688C`. Always target by UDID, never by name or `booted`.
-- Every iOS build an agent installs goes to BOTH iPhone simulators: clean install on the agent simulator, and an in-place `xcrun simctl install E4622C39-E9F0-40EE-A185-74893B668F50 <Spotter.app>` on the owner's (no uninstall, no demo arguments). TV builds go to the agent TV only.
-- `scripts/test.sh` exits 149 when the owner iPhone is Shutdown (the mirror fails); compare test counts, not just the exit status.
+- Every iOS build an agent installs goes to the agent iPhone simulator only; nothing is copied to an owner simulator (owner, 2026-12-29). TV builds go to the agent TV only.
 - Captures: `scripts/agent-capture.sh` (`--tv` for TV) and `scripts/ax-audit.py`. There is no `Simulator.app` with Xcode 27, so rotation is impossible (`agent-rotate.sh` exits 2): landscape is an owner check.
 - idb: prefer AX-label taps over coordinates. On tvOS `idb ui describe-all` doesn't work, and there is no tvOS UI-test target: TV UI checks are manual (owner).
 

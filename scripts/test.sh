@@ -4,7 +4,6 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # Dedicated agent simulator only; override explicitly, never infer `booted` or a name.
-OWNER_SIM="E4622C39-E9F0-40EE-A185-74893B668F50"
 AGENT_SIM="0F9489BB-B851-4084-BD4B-AD441DFB84C5"
 CANONICAL="platform=iOS Simulator,id=$AGENT_SIM"
 DESTINATION="${SPOTTER_TEST_DESTINATION:-$CANONICAL}"
@@ -120,19 +119,5 @@ if [ -d Spotter.xcodeproj ] && [ -d SpotterTests ]; then
   fi
   run_scheme SpotterUI "${SPOTTER_UI_ONLY_TESTING:-SpotterUITests}" ios-ui "${IOS_UI_REQUIRED[@]}"
 
-  app="$DERIVED/Build/Products/Debug-iphonesimulator/Spotter.app"
-  mirror_status=0
-  if [ -d "$app" ]; then
-    # In-place upgrade on the owner's simulator (keeps data); never the test bundle, no launch.
-    xcrun simctl install "$OWNER_SIM" "$app" || mirror_status=$?
-  else
-    echo "error: built app not found at $app; cannot mirror to the owner simulator." >&2
-    mirror_status=1
-  fi
-
   if [ "$test_status" -ne 0 ]; then exit "$test_status"; fi
-  if [ "$mirror_status" -ne 0 ]; then
-    echo "error: tests passed but mirroring the app to the owner simulator failed ($mirror_status)." >&2
-    exit "$mirror_status"
-  fi
 fi
