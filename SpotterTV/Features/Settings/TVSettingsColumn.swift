@@ -11,6 +11,8 @@ struct TVSettingsColumn<Content: View>: View {
     var body: some View {
         ScrollView {
             VStack(spacing: height * 0.22) { content() }
+                // Without rows the column would shrink to its padding and squeeze the empty message laid over it.
+                .frame(maxWidth: .infinity)
                 .padding(.vertical, height * 0.3)
                 .padding(.horizontal, bleed)
         }

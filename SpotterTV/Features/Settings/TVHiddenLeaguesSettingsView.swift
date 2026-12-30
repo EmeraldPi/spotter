@@ -6,12 +6,18 @@ struct TVHiddenLeaguesSettingsView: View {
     @Environment(PreferencesStore.self) private var preferencesStore
     @Environment(ScheduleStore.self) private var scheduleStore
 
+    private static let hint = "To hide a league, press and hold its title on Games."
+
     var tabBarFade: TVTabBarFadeController? = nil
     @FocusState private var firstRowFocused: Bool
 
     var body: some View {
         let hidden = SettingsCatalog.hiddenLeagues(games: scheduleStore.games, preferences: preferencesStore.preferences)
         TVSettingsColumn {
+            if !hidden.isEmpty {
+                Text(Self.hint)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             ForEach(Array(hidden.enumerated()), id: \.element.id) { index, league in
                 HStack {
                     Text(league.name)
@@ -42,7 +48,7 @@ struct TVHiddenLeaguesSettingsView: View {
             if hidden.isEmpty {
                 // Focusable so the empty detail takes focus on entry (Menu then pops instead
                 // of exiting the app); absent entirely when rows exist.
-                ContentUnavailableView("No hidden leagues", systemImage: "eye")
+                ContentUnavailableView("No hidden leagues", systemImage: "eye", description: Text(Self.hint))
                     .focusable()
             }
         }
