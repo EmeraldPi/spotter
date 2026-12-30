@@ -63,6 +63,18 @@ public enum LeagueCatalog {
     /// match decoder-emitted league slugs dynamically, so a slug with no live game is inert.
     /// Every other soccer slug (e.g. `uefa.champions_league`) keeps its original header
     /// poll query — still no sport-wide wildcard.
+    ///
+    /// #16 scope: the 39 swept-and-passing soccer slugs from the Athena #06 Swift replay
+    /// (211/211 events decoded, 211/211 merges accepted, 0 FAIL) that were not yet enabled
+    /// join the set individually — 31 under the explicit `.utc` policy plus the 8
+    /// slate-date cohort slugs (`aus.1`, `aus.w.1`, `crc.1`, `hon.1`, `jpn.1`, `mex.w.1`,
+    /// `slv.1`, `usa.1`) under an explicit `.eastern` policy (route (b): their
+    /// 00:00–04:00Z kickoffs file on the preceding Eastern slate date in the sweep
+    /// payloads — 9/9 events Eastern-dated — which the `.utc` primary + strictly-inside-2h
+    /// adjacency would miss for 7 of the 9; see the #16 odd doc for the per-slug table).
+    /// `eng.league_cup`/`esp.copa_del_rey` stay enabled untouched (no #06 sweep row).
+    /// Excluded-unproven slugs (`concacaf.nations.league`, `uefa.nations`,
+    /// `fifa.friendly`, `uefa.champions_league`, `usa.usl.1`, `mex.1`, `gua.1`) stay OFF.
     public static let siteScoreboardEligibleLeagues: Set<ScoreboardLeagueKey> = [
         ScoreboardLeagueKey(sport: .football, slug: "college-football"),
         ScoreboardLeagueKey(sport: .football, slug: "nfl"),
@@ -78,6 +90,47 @@ public enum LeagueCatalog {
         ScoreboardLeagueKey(sport: .soccer, slug: "eng.league_cup"),
         ScoreboardLeagueKey(sport: .soccer, slug: "esp.copa_del_rey"),
         ScoreboardLeagueKey(sport: .soccer, slug: "col.copa"),
+        // #16 swept-and-passing non-cohort slugs (`.utc` policy below; Athena #06).
+        ScoreboardLeagueKey(sport: .soccer, slug: "arg.2"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "arg.trofeo_de_la_campeones"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "bel.1"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "caf.champions"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "caf.confed"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "club.friendly"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "eng.2"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "eng.3"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "eng.4"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "eng.5"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "eng.w.1"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "esp.1"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "esp.2"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "esp.copa_de_la_reina"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "fra.coupe_de_france"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "fra.w.1"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "ger.1"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "ger.2"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "gre.1"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "ind.2"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "ita.1"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "ita.2"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "ksa.1"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "ned.1"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "ned.2"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "ned.w.1"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "por.1"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "rsa.1"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "sco.1"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "sco.2"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "tur.1"),
+        // #16 slate-date cohort (`.eastern` policy below; route (b), see #16 odd doc).
+        ScoreboardLeagueKey(sport: .soccer, slug: "aus.1"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "aus.w.1"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "crc.1"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "hon.1"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "jpn.1"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "mex.w.1"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "slv.1"),
+        ScoreboardLeagueKey(sport: .soccer, slug: "usa.1"),
     ]
 
     /// Slate-date policy per league/sport for single-day site queries. Declared per league so
@@ -88,7 +141,17 @@ public enum LeagueCatalog {
     ///   slate — a 02:00Z start belongs to the preceding Eastern date. (#09 verified the
     ///   hockey/baseball default against the #06 table; the enabled slugs are now declared
     ///   explicitly so they never silently inherit a midnight convention.)
-    /// - Soccer and tennis: UTC date (no US slate; header paths for tennis stay unchanged).
+    /// - Soccer and tennis: UTC date (no US slate; header paths for tennis stay unchanged),
+    ///   EXCEPT the #16 slate-date cohort below.
+    /// - #16 cohort soccer (`aus.1`, `aus.w.1`, `crc.1`, `hon.1`, `jpn.1`, `mex.w.1`,
+    ///   `slv.1`, `usa.1`): Eastern slate — in the Athena #06 sweep payloads their
+    ///   00:00–04:00Z kickoffs file on the preceding Eastern date (9/9 sampled cohort
+    ///   events; Eastern filing matches 211/211 sweep events vs 202/211 UTC), and the
+    ///   planner's `.utc` primary + strictly-inside-2h adjacency misses 7 of those 9
+    ///   instants. Explicit per slug so enabling never silently inherits a convention;
+    ///   a missed site date degrades to the bounded header fallback, never to data loss.
+    ///   Deviation from the #16 ticket's literal "explicit `.utc` case per slug" wording
+    ///   is recorded in the #16 odd doc (parent scope item 2, route (b)).
     public static func scoreboardDatePolicy(sport: Sport, slug: String?) -> ScoreboardDatePolicy {
         switch (sport, slug) {
         case (.football, "college-football"), (.football, "nfl"),
@@ -98,8 +161,27 @@ public enum LeagueCatalog {
              (.baseball, "mlb"):
             .eastern
         case (.soccer, "eng.1"), (.soccer, "eng.league_cup"),
-             (.soccer, "esp.copa_del_rey"), (.soccer, "col.copa"):
+             (.soccer, "esp.copa_del_rey"), (.soccer, "col.copa"),
+             // #16 non-cohort rollout slugs: explicit `.utc` (same result as the sport
+             // default below, declared so enabling never silently inherits it).
+             (.soccer, "arg.2"), (.soccer, "arg.trofeo_de_la_campeones"),
+             (.soccer, "bel.1"), (.soccer, "caf.champions"), (.soccer, "caf.confed"),
+             (.soccer, "club.friendly"), (.soccer, "eng.2"), (.soccer, "eng.3"),
+             (.soccer, "eng.4"), (.soccer, "eng.5"), (.soccer, "eng.w.1"),
+             (.soccer, "esp.1"), (.soccer, "esp.2"), (.soccer, "esp.copa_de_la_reina"),
+             (.soccer, "fra.coupe_de_france"), (.soccer, "fra.w.1"),
+             (.soccer, "ger.1"), (.soccer, "ger.2"), (.soccer, "gre.1"), (.soccer, "ind.2"),
+             (.soccer, "ita.1"), (.soccer, "ita.2"), (.soccer, "ksa.1"),
+             (.soccer, "ned.1"), (.soccer, "ned.2"), (.soccer, "ned.w.1"),
+             (.soccer, "por.1"), (.soccer, "rsa.1"):
             .utc
+        case (.soccer, "sco.1"), (.soccer, "sco.2"), (.soccer, "tur.1"):
+            .utc
+        case (.soccer, "aus.1"), (.soccer, "aus.w.1"), (.soccer, "crc.1"),
+             (.soccer, "hon.1"), (.soccer, "jpn.1"), (.soccer, "mex.w.1"),
+             (.soccer, "slv.1"), (.soccer, "usa.1"):
+            // #16 route (b): slate-date cohort files on the preceding Eastern date.
+            .eastern
         case (.soccer, _), (.tennis, _):
             .utc
         default:

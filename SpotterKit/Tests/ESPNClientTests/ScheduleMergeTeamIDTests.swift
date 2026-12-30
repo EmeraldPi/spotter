@@ -936,4 +936,92 @@ import Testing
         #expect(merged?.away.score == "5" && merged?.home.score == "0")
         #expect(merged?.broadcasts == cachedFT.broadcasts)
     }
+
+    // MARK: #16 soccer rollout merge pins (Athena #06 sweep fixtures)
+
+    /// #16 fra.coupe_de_france shootout (recorded sweep capture 2026-12-18, minimized
+    /// fixture `scoreboard-soccer-fra-coupe-pens.json` — not synthetic): the live
+    /// shootout-phase event 401937562 decodes live `Pens` 1–1 and the final event
+    /// 401937597 decodes final `FT-Pens` 2–2 with regulation scores preserved. Merging
+    /// the final over a live Pens copy of the same fixture teams keeps regulation
+    /// goals (never goals+tally sums), team IDs and cached broadcasts.
+    @Test func fraCoupePensSweepFinalPreservesRegulationScoreThroughMerge() throws {
+        let decoded = try ESPNScoreboardDecoder.decode(loadFixture("scoreboard-soccer-fra-coupe-pens"), sport: .soccer)
+        let livePens = try #require(decoded.first { $0.id == "401937562" })
+        #expect(livePens.status.state == .live && livePens.status.shortDetail == "Pens" && livePens.status.detail == "Penalties")
+        #expect(livePens.home.key.teamID == "7730" && livePens.away.key.teamID == "21306")
+        #expect(livePens.home.score == "1" && livePens.away.score == "1")
+        let finalPens = try #require(decoded.first { $0.id == "401937597" })
+        #expect(finalPens.status.state == .final && finalPens.status.shortDetail == "FT-Pens" && finalPens.status.detail == "FT-Pens")
+        #expect(finalPens.home.key.teamID == "3243" && finalPens.away.key.teamID == "9009")
+        #expect(finalPens.home.score == "2" && finalPens.away.score == "2", "regulation goals only")
+        let liveCopy = Game(
+            id: finalPens.id, league: finalPens.league, startDate: finalPens.startDate,
+            name: finalPens.name, shortName: finalPens.shortName,
+            status: GameStatus(state: .live, shortDetail: "Pens", detail: "Penalties"),
+            away: finalPens.away, home: finalPens.home, broadcasts: discoveryBroadcasts)
+        let merged = ScheduleMerge.mergingPoll(cached: [liveCopy], polled: [finalPens]).first { $0.id == "401937597" }
+        #expect(merged?.status.state == .final && merged?.status.shortDetail == "FT-Pens")
+        #expect(merged?.home.score == "2" && merged?.away.score == "2")
+        #expect(merged?.home.key.teamID == "3243" && merged?.away.key.teamID == "9009")
+        #expect(merged?.broadcasts == discoveryBroadcasts)
+    }
+
+    /// #16 crc.1 postponed (recorded sweep capture 2026-12-18, minimized fixture
+    /// `scoreboard-soccer-crc-postponed.json`): `STATUS_POSTPONED` arrives as
+    /// `post`/`Postponed` and decodes `.final` — current semantics are terminal-final
+    /// (merges accept, per Athena #06 hazard 4), NOT the `#10` unmodelled
+    /// `postponed`-state-string → `.unknown` uncovering (that pin stands above). A
+    /// scheduled cached copy merges to the postponed final (covered), and a stale
+    /// live copy afterwards cannot revive it.
+    @Test func crcPostponedSweepEventIsTerminalFinalThroughMerge() throws {
+        let decoded = try ESPNScoreboardDecoder.decode(loadFixture("scoreboard-soccer-crc-postponed"), sport: .soccer)
+        let postponed = try #require(decoded.first { $0.id == "401915248" })
+        #expect(postponed.status.state == .final && postponed.status.shortDetail == "Postponed" && postponed.status.detail == "Postponed")
+        #expect(postponed.home.key.teamID == "20705" && postponed.away.key.teamID == "2057")
+        #expect(postponed.home.score == "0" && postponed.away.score == "0")
+        let crcLeague = League(id: "soccer/crc.1", sport: .soccer, slug: "crc.1", name: "Costa Rican Primera Division", abbreviation: "CRC")
+        let scheduled = rolloutGame(
+            league: crcLeague, state: .scheduled, detail: "Sat 9:00 PM",
+            awayScore: nil, homeScore: nil, broadcasts: discoveryBroadcasts, id: "401915248")
+        // Same fixture teams/scores as the decoded postponed event, at the merge seam.
+        let incoming = rolloutGame(
+            league: crcLeague, state: .final, detail: "Postponed",
+            awayScore: "0", homeScore: "0", id: "401915248")
+        // rolloutGame uses stand-in team IDs 11/22; align the incoming copy with the
+        // scheduled copy (merge identity is team IDs) — the decoded fixture pin above
+        // already proved the real IDs 2057/20705 decode correctly.
+        let coverage = ScheduleMerge.mergingPollWithCoverage(cached: [scheduled], polled: [incoming])
+        #expect(coverage.coveredIDs == ["401915248"] && coverage.uncoveredIDs.isEmpty)
+        let merged = coverage.games.first { $0.id == "401915248" }
+        #expect(merged?.status.state == .final && merged?.status.detail == "Postponed")
+        #expect(merged?.broadcasts == scheduled.broadcasts)
+        let staleLive = rolloutGame(
+            league: crcLeague, state: .live, detail: "45'",
+            awayScore: "0", homeScore: "0", id: "401915248")
+        let revived = ScheduleMerge.mergingPoll(cached: coverage.games, polled: [staleLive]).first { $0.id == "401915248" }
+        #expect(revived?.status.state == .final && revived?.status.detail == "Postponed", "postponed final is terminal")
+    }
+
+    /// #16 newly-enabled-slug merge pattern (synthetic in-test games, `ger.1`): clock-only
+    /// advance on a newly enabled soccer slug adopts the new clock by team ID while
+    /// scores, identity, logos and discovery broadcasts survive — the #10 eng.1 pattern
+    /// generalized to a #16 slug.
+    @Test func newlyEnabledGer1ClockOnlyAdvancePreservesBroadcasts() {
+        let gerLeague = League(id: "soccer/ger.1", sport: .soccer, slug: "ger.1", name: "German Bundesliga", abbreviation: "GER")
+        let halftime = rolloutGame(
+            league: gerLeague, state: .live, detail: "45'",
+            awayScore: "1", homeScore: "1", broadcasts: discoveryBroadcasts, logos: true)
+        let eightySix = rolloutGame(
+            league: gerLeague, state: .live, detail: "86'",
+            awayScore: "1", homeScore: "1")
+        let merged = ScheduleMerge.mergingLiveUpdate(cached: halftime, incoming: eightySix)
+        #expect(merged != nil, "clock-only advance covered for ger.1")
+        #expect(merged?.status.detail == "86'" && merged?.status.state == .live)
+        #expect(merged?.away.score == "1" && merged?.home.score == "1")
+        #expect(merged?.away.key == halftime.away.key && merged?.home.key == halftime.home.key)
+        #expect(merged?.broadcasts == halftime.broadcasts)
+        #expect(merged?.home.logoURL == halftime.home.logoURL)
+        #expect(merged?.league.slug == "ger.1")
+    }
 }

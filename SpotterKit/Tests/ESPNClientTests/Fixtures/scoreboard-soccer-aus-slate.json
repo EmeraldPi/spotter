@@ -1,0 +1,59 @@
+{
+  "leagues": [
+    {
+      "slug": "aus.1",
+      "name": "Australian A-League Men",
+      "abbreviation": "A-League Men"
+    }
+  ],
+  "events": [
+    {
+      "id": "401892121",
+      "date": "2026-12-19T04:00Z",
+      "name": "Auckland FC at Wellington Phoenix",
+      "shortName": "AUC @ WEL",
+      "status": {
+        "type": {
+          "state": "pre",
+          "completed": false,
+          "shortDetail": "Scheduled",
+          "detail": "Fri, December 18th at 11:00 PM EST"
+        }
+      },
+      "competitions": [
+        {
+          "status": {
+            "type": {
+              "state": "pre",
+              "completed": false,
+              "shortDetail": "Scheduled",
+              "detail": "Fri, December 18th at 11:00 PM EST"
+            }
+          },
+          "competitors": [
+            {
+              "id": "8352",
+              "homeAway": "home",
+              "score": "0",
+              "team": {
+                "id": "8352",
+                "displayName": "Wellington Phoenix",
+                "abbreviation": "WEL"
+              }
+            },
+            {
+              "id": "22344",
+              "homeAway": "away",
+              "score": "0",
+              "team": {
+                "id": "22344",
+                "displayName": "Auckland FC",
+                "abbreviation": "AUC"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,107 @@
+{
+  "leagues": [
+    {
+      "slug": "fra.coupe_de_france",
+      "name": "Coupe de France",
+      "abbreviation": "Coupe de France"
+    }
+  ],
+  "events": [
+    {
+      "id": "401937562",
+      "date": "2026-12-18T17:00Z",
+      "name": "AS Cannes at Nimes",
+      "shortName": "ASC @ NIM",
+      "status": {
+        "type": {
+          "state": "in",
+          "completed": false,
+          "shortDetail": "Pens",
+          "detail": "Penalties"
+        }
+      },
+      "competitions": [
+        {
+          "status": {
+            "type": {
+              "state": "in",
+              "completed": false,
+              "shortDetail": "Pens",
+              "detail": "Penalties"
+            }
+          },
+          "competitors": [
+            {
+              "id": "7730",
+              "homeAway": "home",
+              "score": "1",
+              "team": {
+                "id": "7730",
+                "displayName": "Nimes",
+                "abbreviation": "NIM"
+              }
+            },
+            {
+              "id": "21306",
+              "homeAway": "away",
+              "score": "1",
+              "team": {
+                "id": "21306",
+                "displayName": "AS Cannes",
+                "abbreviation": "ASC"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "401937597",
+      "date": "2026-12-18T17:00Z",
+      "name": "Rouen at Stade de Reims",
+      "shortName": "ROU @ REIM",
+      "status": {
+        "type": {
+          "state": "post",
+          "completed": true,
+          "shortDetail": "FT-Pens",
+          "detail": "FT-Pens"
+        }
+      },
+      "competitions": [
+        {
+          "status": {
+            "type": {
+              "state": "post",
+              "completed": true,
+              "shortDetail": "FT-Pens",
+              "detail": "FT-Pens"
+            }
+          },
+          "competitors": [
+            {
+              "id": "3243",
+              "homeAway": "home",
+              "score": "2",
+              "team": {
+                "id": "3243",
+                "displayName": "Stade de Reims",
+                "abbreviation": "REIM"
+              }
+            },
+            {
+              "id": "9009",
+              "homeAway": "away",
+              "score": "2",
+              "team": {
+                "id": "9009",
+                "displayName": "Rouen",
+                "abbreviation": "ROU"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

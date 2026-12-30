@@ -1,0 +1,59 @@
+{
+  "leagues": [
+    {
+      "slug": "crc.1",
+      "name": "Costa Rican Primera Division",
+      "abbreviation": "Liga FPD"
+    }
+  ],
+  "events": [
+    {
+      "id": "401915248",
+      "date": "2026-12-20T02:00Z",
+      "name": "Alajuelense at Sporting San José",
+      "shortName": "ALA @ SSJ",
+      "status": {
+        "type": {
+          "state": "post",
+          "completed": false,
+          "shortDetail": "Postponed",
+          "detail": "Postponed"
+        }
+      },
+      "competitions": [
+        {
+          "status": {
+            "type": {
+              "state": "post",
+              "completed": false,
+              "shortDetail": "Postponed",
+              "detail": "Postponed"
+            }
+          },
+          "competitors": [
+            {
+              "id": "20705",
+              "homeAway": "home",
+              "score": "0",
+              "team": {
+                "id": "20705",
+                "displayName": "Sporting San José",
+                "abbreviation": "SSJ"
+              }
+            },
+            {
+              "id": "2057",
+              "homeAway": "away",
+              "score": "0",
+              "team": {
+                "id": "2057",
+                "displayName": "Alajuelense",
+                "abbreviation": "ALA"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
