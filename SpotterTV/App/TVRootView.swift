@@ -4,6 +4,7 @@ struct TVRootView: View {
     @State private var selection: AppTab = InitialTabArgument.value ?? .games
     @State private var searchNavigation = TVRootView.makeSearchNavigation()
     @State private var tabBarFade = TVTabBarFadeController()
+    @State private var settingsReturn = TVSettingsReturnPolicy()
     @Environment(\.scenePhase) private var scenePhase
     @Environment(PlaybackCoordinator.self) private var coordinator
 
@@ -33,6 +34,10 @@ struct TVRootView: View {
         // TV has no viewport input: the limit is the constant four-tile large-screen path.
         .onChange(of: selection, initial: true) { applyPlaybackContext(); tabBarFade.selectionChanged() }
         .onChange(of: scenePhase) { applyPlaybackContext() }
+        // Tracked here, not in Settings: the root updates whichever tab is open.
+        .onChange(of: selection == .settings && scenePhase != .background) { _, isOpen in
+            settingsReturn.settingsOpenChanged(isOpen)
+        }
         .onChange(of: coordinator.multiviewNavigationID) { _, id in
             guard let id else { return }
             selection = .multiview
@@ -66,9 +71,9 @@ struct TVRootView: View {
         #if DEBUG
         TVSettingsView(
             initialPath: Phase5PreviewData.settingsPath(for: InitialPhase5Argument.value),
-            tabBarFade: tabBarFade)
+            tabBarFade: tabBarFade, resetCount: settingsReturn.resetCount)
         #else
-        TVSettingsView(tabBarFade: tabBarFade)
+        TVSettingsView(tabBarFade: tabBarFade, resetCount: settingsReturn.resetCount)
         #endif
     }
 

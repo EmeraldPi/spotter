@@ -8,6 +8,8 @@ import SwiftUI
 struct TVSettingsView: View {
     /// Forwarded to the List details: first-row focus scrolls their list fully to the top.
     private let tabBarFade: TVTabBarFadeController?
+    /// A change pops to the main list (see `TVSettingsReturnPolicy`).
+    private let resetCount: Int
     @Environment(PreferencesStore.self) private var preferencesStore
     @Environment(SyncCoordinator.self) private var syncCoordinator
     @State private var path: [TVSettingsDetail]
@@ -18,14 +20,16 @@ struct TVSettingsView: View {
 
     #if DEBUG
     /// `initialPath` is demo only: starts with routes already pushed. Absent in Release builds.
-    init(initialPath: [SettingsRoute] = [], tabBarFade: TVTabBarFadeController? = nil) {
+    init(initialPath: [SettingsRoute] = [], tabBarFade: TVTabBarFadeController? = nil, resetCount: Int = 0) {
         self.tabBarFade = tabBarFade
+        self.resetCount = resetCount
         _path = State(initialValue: initialPath.map(TVSettingsDetail.shared))
         _highlighted = State(initialValue: initialPath.first.map { TVSettingsDetail.shared($0).item } ?? .favorites)
     }
     #else
-    init(tabBarFade: TVTabBarFadeController? = nil) {
+    init(tabBarFade: TVTabBarFadeController? = nil, resetCount: Int = 0) {
         self.tabBarFade = tabBarFade
+        self.resetCount = resetCount
         _path = State(initialValue: [])
         _highlighted = State(initialValue: .favorites)
     }
@@ -55,6 +59,12 @@ struct TVSettingsView: View {
                         .toolbar(.hidden, for: .navigationBar)
                     }
             }
+        }
+        .onChange(of: resetCount) {
+            guard !path.isEmpty else { return }
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { path = [] }
         }
     }
 

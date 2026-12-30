@@ -2,6 +2,8 @@
 
 Full history moved out of `AGENTS.md` (2026-12-13) to save agent tokens. Newest entries first. `AGENTS.md` keeps a digest of what still applies; add new entries here.
 
+- 2026-12-29 — tvOS Settings returns to its main list after two minutes away (owner), whether on another tab or with the app in the background; shorter trips keep the open screen and time on a Settings screen never counts. `TVSettingsReturnPolicy` is driven from `TVRootView` and checked on return, with no timer.
+
 - 2026-12-29 — tvOS About rebuilt as native Settings rows (owner: section headers scrolled out of reach, some stops had no highlight, license texts could not be scrolled). About, component and license screens use `TVSettingsColumn` with no in-scroll headers; components and credits are their own screens (`TVSettingsDetail.components`/`.credits`) titled in the fixed left pane. Every stop is highlighted (`TVSettingsInfoRow`, `TVSettingsLinkRow`, `TVSettingsNote`). Licenses scroll paragraph by paragraph in the proportional footnote font, because monospaced lines did not fit the column; the focusable container fallback in the detail shell is gone. Look and focus are owner checks.
 
 - 2026-12-29 — tvOS Favorite Teams, League Order and Hidden Leagues use `TVSettingsColumn` instead of `List` (owner: rows were cut off on the right and scrolled horizontally). The rows now fit the standard Settings column and scroll only vertically; long names wrap and the buttons keep their size. First-row focus and the empty states are unchanged. Layout is an owner check.
