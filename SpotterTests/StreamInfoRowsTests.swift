@@ -15,14 +15,8 @@ import Testing
         return PlaybackCandidate(channel: channel, sourceName: "My IPTV")
     }
 
-    @Test func exactlyChannelSourceQualityInOrder() {
-        let rows = StreamInfoRows.values(for: candidate(quality: .fhd))
-        #expect(rows.map(\.label) == ["Channel", "Source", "Quality"])
-        #expect(rows.map(\.value) == ["ESPN HD", "My IPTV", "FHD"])
-    }
-
     @Test func noURLHeaderOrCredentialAppearsInAnyValue() {
-        let rows = StreamInfoRows.values(for: candidate(quality: .unknown))
+        let rows = StreamInfoRows.values(for: candidate(quality: .unknown), facts: .unknown, locale: enUS)
         for row in rows {
             for forbidden in ["s3cretpass", "token9999", "https", "example.invalid", "password", "user"] {
                 #expect(!row.value.localizedStandardContains(forbidden) && !row.label.localizedStandardContains(forbidden))
@@ -32,9 +26,9 @@ import Testing
     }
 
     @Test func qualityLabels() {
-        #expect(StreamInfoRows.values(for: candidate(quality: .uhd)).last?.value == "4K")
-        #expect(StreamInfoRows.values(for: candidate(quality: .hd)).last?.value == "HD")
-        #expect(StreamInfoRows.values(for: candidate(quality: .sd)).last?.value == "SD")
+        #expect(StreamInfoRows.qualityText(.uhd) == "4K")
+        #expect(StreamInfoRows.qualityText(.hd) == "HD")
+        #expect(StreamInfoRows.qualityText(.sd) == "SD")
     }
 
     // MARK: Media rows (Task 6)
@@ -101,10 +95,5 @@ import Testing
 
     @Test func rejectedDecoderLabelFallsBackToDelivery() {
         #expect(rows(facts(label: nil, delivery: .decoded))["Audio"] == "Decoded")
-    }
-
-    @Test func tvRowsUnchanged() {
-        let list = StreamInfoRows.values(for: candidate(quality: .fhd))
-        #expect(list.map(\.label) == ["Channel", "Source", "Quality"])
     }
 }

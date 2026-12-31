@@ -12,6 +12,10 @@ struct PlaybackEngineConfigurationTests {
         #expect(configuration.maximumSubtitleOffsetSeconds == 0)
     }
 
+    @Test func mediaReportingPolicyConfiguresTheEngineLikeStandard() {
+        #expect(PlaybackEngineConfiguration.make(for: .mediaReporting) == PlaybackEngineConfiguration.make(for: .standard))
+    }
+
     @Test func pictureInPicturePolicyEnablesBackgroundAndNowPlaying() {
         let configuration = PlaybackEngineConfiguration.make(for: .pictureInPicture)
         #expect(configuration.backgroundPlaybackEnabled)

@@ -165,7 +165,7 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
     }
 
     var pictureSource: PlaybackPictureSource? {
-        // `.standard` engines (tiles, tvOS) never track or publish a picture source.
+        // Only the PiP policy publishes one: tiles and tvOS never track or publish a picture source.
         guard let lifetime, lifetime.policy == .pictureInPicture else { return nil }
         let engine = lifetime.engine
         if let layer = engine.nativePlayerLayer { return .playerLayer(layer) }
@@ -313,8 +313,9 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
                 }
             }
             .store(in: &lifetime.cancellables)
-        // Media facts, PiP source tracking and external-playback KVO exist only for the PiP policy.
-        if lifetime.policy == .pictureInPicture { subscribeMedia(lifetime, epoch: epoch) }
+        // `.standard` observes no media. `.mediaReporting` gets facts and tracks; PiP source tracking, AirPlay state
+        // and external-playback KVO exist only for the PiP policy.
+        if lifetime.policy.reportsMedia { subscribeMedia(lifetime, epoch: epoch) }
     }
 
     /// Test seam: the adapter's coalesced media refresh, run now.
@@ -375,6 +376,7 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
                 }
             }
             .store(in: &lifetime.cancellables)
+        guard lifetime.policy == .pictureInPicture else { return }
         engine.$currentAVPlayer
             .sink { [weak self, weak lifetime] player in
                 MainActor.assumeIsolated {
@@ -467,6 +469,7 @@ final class AetherPlaybackEngine: PlaybackEngineDriving {
             lifetime.lastAudio = audio
             bridge.handle(engineEvent: .audioTracks(audio.tracks, selectedID: audio.selectedID), epoch: epoch)
         }
+        guard lifetime.policy == .pictureInPicture else { return }
         let airPlay = PlaybackAirPlayState(
             pictureStaysLocal: engine.airPlayPictureStaysLocal,
             pictureCanMoveToReceiver: engine.airPlayPictureCanMoveToReceiver)

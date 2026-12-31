@@ -5,16 +5,7 @@ import SpotterModels
 /// The only facts the player ever shows about a stream: an allowlist, so no URL, header, credential or raw error
 /// can reach the screen through here.
 enum StreamInfoRows {
-    /// The three rows tvOS shows.
-    static func values(for candidate: PlaybackCandidate) -> [(label: String, value: String)] {
-        [
-            ("Channel", candidate.channel.name),
-            ("Source", candidate.sourceName),
-            ("Quality", qualityText(candidate.channel.quality)),
-        ]
-    }
-
-    /// The iOS sheet: the three rows plus what the engine reports about the picture and the audio. Names the user's
+    /// The iOS and tvOS sheets: channel, source and quality plus what the engine reports about the picture and the audio. Names the user's
     /// playlist supplied pass the same positive filter as Now Playing, and the media rows are engine facts that
     /// already passed their grammars at the adapter.
     static func values(

@@ -88,7 +88,8 @@ final class PlaybackCoordinator {
     /// (e.g. non-complete) snapshot cannot erase the evidence before the waiter runs.
     @ObservationIgnored private var rejectedTransfers: Set<UUID> = []
     @ObservationIgnored private let requiresValidation: Bool
-    /// What the full-screen single player is configured with. Only the iOS app passes `.pictureInPicture`.
+    /// What the full-screen single player is configured with. The iOS app passes `.pictureInPicture`, the TV app
+    /// `.mediaReporting`.
     @ObservationIgnored private let singlePolicy: PlaybackSessionPolicy
     /// The `keepsScreenAwake` half of the demand last handed to the runtime, so a foreground/background change
     /// re-issues it while audio stays on.

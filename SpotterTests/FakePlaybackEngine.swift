@@ -16,7 +16,7 @@ final class FakePlaybackEngine: PlaybackEngineDriving {
     private(set) var lastRole: PlaybackOutputRole?
     private(set) var loadedChannel: String?
     private(set) var lastAttemptID: UUID?
-    /// "policy=standard|pictureInPicture" per `applySessionPolicy`.
+    /// "policy=standard|mediaReporting|pictureInPicture" per `applySessionPolicy`.
     private(set) var policies: [String] = []
     /// "pip=true|false" per `setPictureInPictureActive`.
     private(set) var pipLog: [String] = []
@@ -61,7 +61,7 @@ final class FakePlaybackEngine: PlaybackEngineDriving {
     }
 
     func applySessionPolicy(_ policy: PlaybackSessionPolicy, identity: PlaybackNowPlayingIdentity) {
-        let entry = "policy=\(policy == .standard ? "standard" : "pictureInPicture")"
+        let entry = "policy=\(policy)"
         policies.append(entry)
         seamCalls.append(entry)
     }

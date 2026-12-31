@@ -115,6 +115,28 @@ struct AetherPlaybackEngineSeamTests {
         #expect(rig.adapter.pictureSource == nil)
     }
 
+    /// The TV single player: tracks and media facts, and nothing else the Picture in Picture policy carries.
+    @Test func mediaReportingDeliversOnlyFactsAndTracks() throws {
+        let rig = try adopt(.mediaReporting)
+        defer { rig.adapter.stop() }
+        #expect(rig.adapter.observesMediaForTesting)
+        #expect(!rig.engine.backgroundPlaybackEnabled)
+        #expect(!rig.engine.ownsVideoNowPlayingSession)
+        #expect(rig.engine.nowPlayingCommandInterceptor == nil)
+        #expect(rig.adapter.pictureSource == nil)
+        rig.engine.systemCaptionRequest.send(SystemCaptionRequest(language: "en"))
+        rig.adapter.refreshMediaForTesting()
+        let names = rig.events.received.map { event -> String in
+            switch event {
+            case .mediaFacts: "facts"
+            case .subtitleTracks: "subtitles"
+            case .audioTracks: "audio"
+            default: "unexpected \(event)"
+            }
+        }
+        #expect(names == ["facts", "subtitles", "audio"])
+    }
+
     @Test func pictureInPictureConfigureOwnsNowPlaying() throws {
         let rig = try adopt(.pictureInPicture)
         defer { rig.adapter.stop() }

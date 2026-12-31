@@ -36,6 +36,16 @@ struct AutoHidingVisibilityTests {
         #expect(clock.pendingSleeps == 0)
     }
 
+    @Test func aLongerWindowLastsOnlyForItsOwnInteraction() async {
+        let (visibility, clock) = make()
+        visibility.interact(for: .seconds(30))
+        await clock.advance(by: 29)
+        #expect(visibility.isVisible)
+        visibility.interact()
+        await clock.advance(by: 4)
+        #expect(!visibility.isVisible)
+    }
+
     @Test func reappearsAfterHiding() async {
         let (visibility, clock) = make()
         visibility.interact()

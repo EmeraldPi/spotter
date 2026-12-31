@@ -170,6 +170,19 @@ struct PlaybackControllerTrackSelectionTests {
         #expect(count("subtitle=3", engine) == 1)  // the user's own pick only; the request is dropped
     }
 
+    @Test func mediaReportingPicksTracksAndDrawsSubtitlesItself() async {
+        let (rig, engine) = await started(.mediaReporting)
+        engine.emit(.subtitleTracks([sub(3, "eng")], selectedID: nil))
+        engine.emit(.audioTracks([aud(1, "eng", channels: 2, codec: "aac"), aud(2, "spa", channels: 2, codec: "aac")], selectedID: 1))
+        rig.controller.selectSubtitle(id: 3)
+        rig.controller.selectAudio(id: 2)
+        #expect(count("subtitle=3", engine) == 1)
+        #expect(rig.controller.selectedSubtitleID == 3)
+        #expect(rig.controller.selectedAudioID == 2)
+        #expect(rig.controller.subtitleOwnership == .overlay)
+        #expect(!engine.log.contains { $0.hasPrefix("nativeRendering=") })
+    }
+
     // MARK: Memory across reloads
 
     private func recover(_ rig: Rig) async {

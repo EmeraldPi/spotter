@@ -6,6 +6,8 @@ import SwiftUI
 /// (the spoken content is the stream's own audio).
 struct PlayerSubtitleOverlay: View {
     let controller: PlaybackController
+    /// Space kept below the text; the TV player raises it while its controls are showing.
+    var bottomInset: CGFloat = 56
 
     var body: some View {
         if controller.subtitleOwnership == .overlay {
@@ -25,10 +27,10 @@ struct PlayerSubtitleOverlay: View {
                             }
                         }
                     }
-                    .padding(.bottom, 56)
+                    .padding(.bottom, bottomInset)
                     ForEach(lines) { line in
                         if case .image(let image, let position) = line.content {
-                            PlayerSubtitleImage(image: image, position: position)
+                            PlayerSubtitleImage(image: image, position: position, bottomInset: bottomInset)
                         }
                     }
                 }
@@ -44,6 +46,7 @@ struct PlayerSubtitleOverlay: View {
 private struct PlayerSubtitleImage: View {
     let image: CGImage
     let position: CGRect
+    let bottomInset: CGFloat
 
     var body: some View {
         let picture = Image(decorative: image, scale: 1).resizable()
@@ -64,7 +67,7 @@ private struct PlayerSubtitleImage: View {
         } else {
             VStack {
                 Spacer()
-                picture.scaledToFit().frame(maxWidth: .infinity).padding(.bottom, 56)
+                picture.scaledToFit().frame(maxWidth: .infinity).padding(.bottom, bottomInset)
             }
         }
     }

@@ -1,18 +1,26 @@
 import Playback
 import SwiftUI
 
-/// Close, Info and Add on top; Play/Pause, Mute and (when a successor exists and the stream has not failed) Try next at
+/// Close, Info and Add on top; Play/Pause, Mute, the track menus (when the
+/// stream reports tracks) and (when a successor exists and the stream has not failed) Try next at
 /// the bottom. Purely presentational state: the stream-information sheet lives on the stable `TVPlayerView`, so the sheet
 /// outlives this subtree when the chrome fades. Starts and next-stream go through the coordinator by controller ID.
 struct TVPlayerControls: View {
-    enum Control: Hashable { case close, info, add, playPause, mute, tryNext }
+    enum Control: Hashable {
+        case close, info, add, playPause, mute, subtitles, audio, tryNext
+
+        var opensMenu: Bool { self == .subtitles || self == .audio }
+    }
 
     let controller: PlaybackController
     var focus: FocusState<Control?>.Binding
     let onClose: () -> Void
     let onShowInfo: () -> Void
     let onAdd: () -> Void
+    /// A track was picked: the owner restarts its normal quiet window.
+    let onPick: () -> Void
     @Environment(PlaybackCoordinator.self) private var coordinator
+    @Environment(\.locale) private var locale
     @Namespace private var focusScope
 
     var body: some View {
@@ -53,6 +61,29 @@ struct TVPlayerControls: View {
                     controller.setVolume(controller.isMuted ? 1 : 0)
                 }
                 .focused(focus, equals: .mute)
+                if !controller.subtitleTracks.isEmpty {
+                    TVTrackMenu(
+                        title: "Subtitles", systemImage: "captions.bubble",
+                        rows: PlayerTrackPickerRows.subtitles(
+                            controller.subtitleTracks, selected: controller.selectedSubtitleID, locale: locale)
+                    ) {
+                        controller.selectSubtitle(id: $0)
+                        onPick()
+                    }
+                    .focused(focus, equals: .subtitles)
+                }
+                // Hidden when the stream's own player chooses the audio: a menu with nothing to pick is a dead end.
+                if !controller.audioTracks.isEmpty && controller.canSelectAudio {
+                    TVTrackMenu(
+                        title: "Audio tracks", systemImage: "waveform",
+                        rows: PlayerTrackPickerRows.audio(
+                            controller.audioTracks, selected: controller.selectedAudioID, canSelect: true, locale: locale)
+                    ) {
+                        if let id = $0 { controller.selectAudio(id: id) }
+                        onPick()
+                    }
+                    .focused(focus, equals: .audio)
+                }
                 // On failure the status overlay owns Retry / Try next stream, so the label is never offered twice.
                 if controller.hasNextStream && controller.status != .failed {
                     Button("Try next stream", systemImage: "forward.end") {

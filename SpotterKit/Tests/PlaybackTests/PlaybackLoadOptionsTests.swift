@@ -34,6 +34,12 @@ struct PlaybackLoadOptionsTests {
         #expect(!PlaybackLoadOptions.live(role: role, autoplay: autoplay, policy: .standard).prepareNativeSubtitles)
     }
 
+    @Test func mediaReportingLoadsLikeStandard() {
+        #expect(
+            PlaybackLoadOptions.live(role: .primary, autoplay: true, policy: .mediaReporting)
+                == PlaybackLoadOptions.live(role: .primary, autoplay: true, policy: .standard))
+    }
+
     @Test func pictureInPictureLoadOptionsPrepareNativeSubtitlesLazily() {
         let options = PlaybackLoadOptions.live(role: .primary, autoplay: true, policy: .pictureInPicture)
         #expect(options.prepareNativeSubtitles)

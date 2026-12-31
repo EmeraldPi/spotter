@@ -33,7 +33,8 @@ struct SpotterTVApp: App {
             _syncCoordinator = State(initialValue: SyncCoordinator.disabled(
                 preferences: demoPreferences, sources: demoSources, matches: demoMatches))
             // Demo: fake engines and a no-op runtime; no production engine or audio session is ever created.
-            let coordinator = PlaybackCoordinator.preview(scenario: InitialPlaybackArgument.value)
+            let coordinator = PlaybackCoordinator.preview(
+                scenario: InitialPlaybackArgument.value, singlePolicy: TVPlayerPolicy.single)
             let playbackDemoActive = InitialPlaybackArgument.value != nil || InitialMultiviewArgument.value != nil
             coordinator.restrictSources(to: Phase5PreviewData.availableSourceIDs(playbackDemoActive: playbackDemoActive))
             _playbackCoordinator = State(initialValue: coordinator)
@@ -42,7 +43,7 @@ struct SpotterTVApp: App {
         #endif
         isDemo = false
         _playbackCoordinator = State(initialValue: DemoContentArgument.isUnitTestHost
-            ? previewCoordinator() : PlaybackCoordinator(runtime: PlaybackRuntime.live()))
+            ? previewCoordinator() : PlaybackCoordinator(runtime: PlaybackRuntime.live(), singlePolicy: TVPlayerPolicy.single))
         // One preferences store serves the views and the source store's live refresh-interval reads.
         let preferences = PreferencesStore()
         #if DEBUG
@@ -153,6 +154,6 @@ private func previewCoordinator() -> PlaybackCoordinator {
     #if DEBUG
     PlaybackCoordinator.preview()
     #else
-    PlaybackCoordinator(runtime: PlaybackRuntime.live())
+    PlaybackCoordinator(runtime: PlaybackRuntime.live(), singlePolicy: TVPlayerPolicy.single)
     #endif
 }

@@ -17,14 +17,14 @@ public final class AutoHidingVisibility {
         self.timing = timing
     }
 
-    /// Shows the content and restarts the quiet window.
-    public func interact() {
+    /// Shows the content and restarts the quiet window, `duration` long for this one interaction (`delay` when nil).
+    public func interact(for duration: Duration? = nil) {
         if !isVisible { isVisible = true }
         hideTask?.cancel()
         generation += 1
         let token = generation
         let sleep = timing.sleep
-        let delay = delay
+        let delay = duration ?? delay
         hideTask = Task { [weak self] in
             do { try await sleep(delay) } catch { return }
             guard !Task.isCancelled else { return }

@@ -28,6 +28,8 @@ struct TVPlayerView: View {
             PlaybackSurface(controller: controller)
                 .allowsHitTesting(false)
                 .ignoresSafeArea()
+            // Lifted clear of the bottom row while the controls are showing.
+            PlayerSubtitleOverlay(controller: controller, bottomInset: showsControls ? 190 : 20)
             PlayerStatusOverlay(controller: controller)
             if !showsControls {
                 // The only focus target while the controls are removed: Select, the arrows and Play/Pause reach it.
@@ -50,7 +52,8 @@ struct TVPlayerView: View {
                         let id = controller.id
                         let request = controller.request
                         Task { await coordinator.addToMultiview(request, fromSingleID: id) }
-                    })
+                    },
+                    onPick: { chrome.interact() })
             }
         }
         .accessibilityElement(children: .contain)
@@ -63,9 +66,15 @@ struct TVPlayerView: View {
         }
         // A real move between controls restarts the quiet window. Losing focus (nil) because the controls were
         // removed must NOT: that would reveal them again at once.
-        .onChange(of: focusedControl) { _, control in if control != nil { chrome.interact() } }
+        .onChange(of: focusedControl) { old, new in
+            switch TVPlayerPolicy.window(from: old, to: new, isShown: chrome.isVisible) {
+            case .normal: chrome.interact()
+            case .menu: chrome.interact(for: .seconds(30))
+            case nil: break
+            }
+        }
         .sheet(isPresented: $showsInfo, onDismiss: restoreAfterInfo) {
-            TVStreamInfoView(candidate: controller.currentCandidate)
+            TVStreamInfoView(controller: controller)
         }
         .onAppear { chrome.interact() }
         .onDisappear { chrome.cancel() }

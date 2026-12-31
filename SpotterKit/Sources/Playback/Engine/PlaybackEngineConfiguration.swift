@@ -9,7 +9,7 @@ public struct PlaybackEngineConfiguration: Equatable, Sendable {
 
     public static func make(for policy: PlaybackSessionPolicy) -> PlaybackEngineConfiguration {
         switch policy {
-        case .standard:
+        case .standard, .mediaReporting:
             PlaybackEngineConfiguration(
                 backgroundPlaybackEnabled: false, backgroundTeardownGraceSeconds: 0, ownsNowPlaying: false,
                 rendererAudioSessionActivationEnabled: false, deactivatesAudioSessionOnStop: false,

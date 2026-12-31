@@ -89,7 +89,7 @@ final class FakePlaybackEngine: PlaybackEngineDriving {
 
     func applySessionPolicy(_ policy: PlaybackSessionPolicy, identity: PlaybackNowPlayingIdentity) {
         appliedPolicy = policy
-        log.append("policy=\(policy == .standard ? "standard" : "pictureInPicture")")
+        log.append("policy=\(policy)")
     }
     func setPictureInPictureActive(_ active: Bool) { log.append("pip=\(active)") }
     func claimNowPlaying() { log.append("claim") }

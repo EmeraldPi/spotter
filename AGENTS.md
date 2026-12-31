@@ -125,7 +125,7 @@ Follow the repo-level Swift/SwiftUI guide (Senior iOS Engineer rules: `@Observab
 **Playback and Multiview**
 - One engine per tile; **stable primary, volume-only audio** (audio selection never reloads an engine). iPhone portrait admits new tiles only below two; iPad, landscape and TV allow four.
 - `.background` and audio interruptions suspend. The iOS single player keeps playing in the background only while PiP or AirPlay external video is active.
-- Only the iOS single player uses `.pictureInPicture`; tiles, transfers and the TV player stay `.standard`.
+- Only the iOS single player uses `.pictureInPicture`; the TV single player uses `.mediaReporting` (tracks and media facts only); tiles and transfers stay `.standard`.
 - Swap Stream never rewrites `.ts`/`.m3u8` URLs. Recovery is bounded (four attempts); no automatic retry on rate limit / 509.
 - Owner decisions: captions go to AVKit only on a language-matching native rendition (OD1-A); every full load resets Fit (OD2); a screen recording reads as mirroring (OD3).
 - AirPlay: auto-move on a pre-existing route is desired. Copy: "This video is playing on AirPlay."
