@@ -7,6 +7,21 @@ struct MultiviewChromePolicyTests {
         #expect(!MultiviewChromePolicy.forcesDarkChrome(hasTiles: false))
     }
 
+    @Test func controlBarReplacesTheTabBarOnlyWithTiles() {
+        func shows(tiles: Bool, chrome: Bool, voiceOver: Bool, replaced: Bool) -> Bool {
+            MultiviewChromePolicy.showsTabBar(
+                hasTiles: tiles, chromeVisible: chrome, voiceOverEnabled: voiceOver, controlBarReplacesTabBar: replaced)
+        }
+        // iPhone: the control bar has its own way out, so the tab bar stays away even with the chrome or VoiceOver on.
+        #expect(!shows(tiles: true, chrome: true, voiceOver: false, replaced: true))
+        #expect(!shows(tiles: true, chrome: false, voiceOver: true, replaced: true))
+        #expect(shows(tiles: false, chrome: false, voiceOver: false, replaced: true))
+        // iPad and Apple TV: unchanged.
+        #expect(shows(tiles: true, chrome: true, voiceOver: false, replaced: false))
+        #expect(shows(tiles: true, chrome: false, voiceOver: true, replaced: false))
+        #expect(!shows(tiles: true, chrome: false, voiceOver: false, replaced: false))
+    }
+
     @Test func voiceOverKeepsChromeShown() {
         #expect(MultiviewChromePolicy.showsChrome(chromeVisible: false, voiceOverEnabled: true))
         #expect(MultiviewChromePolicy.showsChrome(chromeVisible: true, voiceOverEnabled: false))

@@ -2,8 +2,12 @@
 public enum MultiviewChromePolicy {
     /// The tab bar fades with the chrome, but is never hidden with nothing on screen to tap, nor while VoiceOver
     /// runs (no way to tap the empty canvas to bring it back).
-    public static func showsTabBar(hasTiles: Bool, chromeVisible: Bool, voiceOverEnabled: Bool) -> Bool {
-        !hasTiles || chromeVisible || voiceOverEnabled
+    /// On iPhone the control bar replaces it while streams are open, and carries its own way back to Games.
+    public static func showsTabBar(
+        hasTiles: Bool, chromeVisible: Bool, voiceOverEnabled: Bool, controlBarReplacesTabBar: Bool = false
+    ) -> Bool {
+        guard hasTiles else { return true }
+        return !controlBarReplacesTabBar && (chromeVisible || voiceOverEnabled)
     }
 
     /// Tile and toolbar chrome stays shown (and reachable) while VoiceOver runs, since a fade leaves nothing to tap.

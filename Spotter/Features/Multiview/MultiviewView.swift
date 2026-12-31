@@ -2,11 +2,12 @@ import Playback
 import SwiftUI
 
 /// The Multiview tab. Renders the injected session; never creates one, never owns the viewport limit.
-/// While the chrome shows, the control bar and tab bar take their own space and the tiles shrink to fit above them.
+/// While the chrome shows, the control bar takes its own space and the tiles shrink to fit above it.
+/// On iPhone the control bar replaces the tab bar while streams are open; iPad keeps both.
 struct MultiviewView: View {
     @Environment(PlaybackCoordinator.self) private var coordinator
+    @Environment(\.openTab) private var openTab
     @State private var confirmsClose = false
-    @State private var addsStream = false
     @State private var chrome = AutoHidingVisibility()
     @State private var isPortrait = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -15,6 +16,7 @@ struct MultiviewView: View {
     var body: some View {
         let session = coordinator.multiview
         let hasTiles = !session.tiles.isEmpty
+        let isPhone = UIDevice.current.isPhone
         let showsChrome = MultiviewChromePolicy.showsChrome(chromeVisible: chrome.isVisible, voiceOverEnabled: voiceOverEnabled)
         Group {
             if hasTiles {
@@ -28,8 +30,8 @@ struct MultiviewView: View {
                         if showsChrome {
                             MultiviewControlBar(
                                 layout: isPortrait ? .grid : session.layout,
-                                canAdd: session.tiles.count < session.visibleLimit, canChangeLayout: !isPortrait,
-                                onAdd: { chrome.interact(); addsStream = true },
+                                showsGames: isPhone, canChangeLayout: !isPortrait,
+                                onGames: { openTab(.games) },
                                 onLayout: { chrome.interact(); session.layout = session.layout == .grid ? .focus : .grid },
                                 onClose: { chrome.interact(); confirmsClose = true })
                                 .transition(.opacity)
@@ -49,7 +51,8 @@ struct MultiviewView: View {
         // Scoped to this tab's content: other tabs apply their own bar visibility, so leaving never strands it.
         .toolbarVisibility(
             MultiviewChromePolicy.showsTabBar(
-                hasTiles: hasTiles, chromeVisible: chrome.isVisible, voiceOverEnabled: voiceOverEnabled)
+                hasTiles: hasTiles, chromeVisible: chrome.isVisible, voiceOverEnabled: voiceOverEnabled,
+                controlBarReplacesTabBar: isPhone)
                 ? .visible : .hidden,
             for: .tabBar
         )
@@ -69,7 +72,6 @@ struct MultiviewView: View {
         .sheet(item: MultiviewPresentation.swap(coordinator: coordinator)) { route in
             MultiviewStreamPicker(tileID: route.tileID)
         }
-        .sheet(isPresented: $addsStream) { MultiviewStreamPicker(tileID: nil) }
         .confirmationDialog("Close Multiview?", isPresented: $confirmsClose, titleVisibility: .visible) {
             Button("Stop All Streams", role: .destructive) { coordinator.stopAllTiles() }
         } message: {
