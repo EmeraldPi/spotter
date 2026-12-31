@@ -8,6 +8,9 @@ struct PlayerSubtitleOverlay: View {
     let controller: PlaybackController
     /// Space kept below the text; the TV player raises it while its controls are showing.
     var bottomInset: CGFloat = 56
+    /// Space a positioned picture must leave free at the bottom. Zero keeps it exactly where the stream put it; the
+    /// TV player raises it while its controls are showing.
+    var pictureClearance: CGFloat = 0
 
     var body: some View {
         if controller.subtitleOwnership == .overlay {
@@ -30,7 +33,8 @@ struct PlayerSubtitleOverlay: View {
                     .padding(.bottom, bottomInset)
                     ForEach(lines) { line in
                         if case .image(let image, let position) = line.content {
-                            PlayerSubtitleImage(image: image, position: position, bottomInset: bottomInset)
+                            PlayerSubtitleImage(
+                                image: image, position: position, bottomInset: bottomInset, clearance: pictureClearance)
                         }
                     }
                 }
@@ -47,13 +51,16 @@ private struct PlayerSubtitleImage: View {
     let image: CGImage
     let position: CGRect
     let bottomInset: CGFloat
+    let clearance: CGFloat
 
     var body: some View {
         let picture = Image(decorative: image, scale: 1).resizable()
         if position.maxX <= 1, position.maxY <= 1, position.width > 0, position.height > 0 {
             Color.clear
                 .containerRelativeFrame([.horizontal, .vertical]) { length, axis in
-                    length * (axis == .horizontal ? position.minX : position.minY)
+                    axis == .horizontal
+                        ? length * position.minX
+                        : PlayerSubtitlePlacement.top(of: position, in: length, clearance: clearance)
                 }
                 .overlay(alignment: .bottomTrailing) {
                     picture
@@ -70,5 +77,15 @@ private struct PlayerSubtitleImage: View {
                 picture.scaledToFit().frame(maxWidth: .infinity).padding(.bottom, bottomInset)
             }
         }
+    }
+}
+
+/// Where a positioned picture cue starts, measured from the top of the container.
+enum PlayerSubtitlePlacement {
+    /// The stream's own position, moved up only as far as needed to leave `clearance` free and never past the top.
+    nonisolated static func top(of position: CGRect, in height: CGFloat, clearance: CGFloat) -> CGFloat {
+        let top = height * position.minY
+        guard clearance > 0 else { return top }
+        return max(0, min(top, height - clearance - height * position.height))
     }
 }

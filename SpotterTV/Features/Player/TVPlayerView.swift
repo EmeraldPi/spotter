@@ -29,7 +29,8 @@ struct TVPlayerView: View {
                 .allowsHitTesting(false)
                 .ignoresSafeArea()
             // Lifted clear of the bottom row while the controls are showing.
-            PlayerSubtitleOverlay(controller: controller, bottomInset: showsControls ? 190 : 20)
+            PlayerSubtitleOverlay(
+                controller: controller, bottomInset: showsControls ? 190 : 20, pictureClearance: showsControls ? 190 : 0)
             PlayerStatusOverlay(controller: controller)
             if !showsControls {
                 // The only focus target while the controls are removed: Select, the arrows and Play/Pause reach it.

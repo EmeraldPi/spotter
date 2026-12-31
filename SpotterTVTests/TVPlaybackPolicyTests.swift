@@ -49,4 +49,17 @@ import Testing
         #expect(TVPlayerPolicy.window(from: .audio, to: nil, isShown: false) == nil)
         #expect(TVPlayerPolicy.window(from: .playPause, to: nil, isShown: true) == nil)
     }
+
+    @Test func pictureSubtitlesClearTheControlsOnlyWhenTheyWouldBeCovered() {
+        let low = CGRect(x: 0.25, y: 0.75, width: 0.5, height: 0.125)
+        let high = CGRect(x: 0.25, y: 0.125, width: 0.5, height: 0.125)
+        let tall = CGRect(x: 0, y: 0.125, width: 1, height: 0.875)
+        // Controls hidden (and always on iPhone): exactly where the stream put it.
+        #expect(PlayerSubtitlePlacement.top(of: low, in: 1000, clearance: 0) == 750)
+        // Controls showing: a covered picture ends 190 points above the bottom; one already clear stays put.
+        #expect(PlayerSubtitlePlacement.top(of: low, in: 1000, clearance: 190) == 685)
+        #expect(PlayerSubtitlePlacement.top(of: high, in: 1000, clearance: 190) == 125)
+        // A picture too tall to clear the controls stops at the top edge.
+        #expect(PlayerSubtitlePlacement.top(of: tall, in: 1000, clearance: 190) == 0)
+    }
 }
