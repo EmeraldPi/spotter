@@ -2,15 +2,6 @@ import Testing
 @testable import Spotter
 
 @Suite struct MultiviewTileReadoutTests {
-    @Test func detailAppendsPlaylistName() {
-        #expect(MultiviewTileReadout.detail(scoreText: "88–82", sourceName: "Home Xtream") == "88–82 · Home Xtream")
-    }
-
-    @Test func emptyOrBlankPlaylistLeavesNoDanglingSeparator() {
-        #expect(MultiviewTileReadout.detail(scoreText: "88–82", sourceName: "") == "88–82")
-        #expect(MultiviewTileReadout.detail(scoreText: "88–82", sourceName: "  \n") == "88–82")
-    }
-
     @Test func accessibilityIncludesPlaylistAndStatus() {
         let label = MultiviewTileReadout.accessibilityLabel(
             channelName: "ESPN", scoreText: "88–82", sourceName: "Home Xtream", statusText: "Buffering")

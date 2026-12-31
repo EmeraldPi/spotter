@@ -164,13 +164,6 @@ struct ChromeToggleTests {
         #expect(MultiviewChromePolicy.showsTabBar(hasTiles: true, chromeVisible: false, voiceOverEnabled: true))
     }
 
-    @Test func audibleBorderNeedsTwoOrMoreTiles() {
-        #expect(!MultiviewChromePolicy.showsAudibleBorder(tileCount: 1, isAudible: true))
-        #expect(MultiviewChromePolicy.showsAudibleBorder(tileCount: 2, isAudible: true))
-        #expect(MultiviewChromePolicy.showsAudibleBorder(tileCount: 4, isAudible: true))
-        #expect(!MultiviewChromePolicy.showsAudibleBorder(tileCount: 3, isAudible: false))
-    }
-
     @Test func performsWhileHiddenRunsActionOnFirstActivation() {
         let (visibility, _) = make()
         var ran = 0

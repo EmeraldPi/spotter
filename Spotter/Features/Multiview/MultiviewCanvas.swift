@@ -1,50 +1,51 @@
 import Playback
 import SwiftUI
 
-/// Arranges the on-screen tiles. One stable `ForEach` subtree: switching Grid/Focus swaps only the layout, so tile
+/// Arranges the tiles. One stable `ForEach` subtree: changing the layout or the pinned tile only moves tiles, so tile
 /// identity (and therefore every engine) is untouched.
-///
-/// The canvas always fills the full container height (it ignores the bottom safe area), so showing or hiding the tab bar
-/// never resizes or moves a video tile. `overlayHeight` is how much of the canvas bottom a floating bar covers; only
-/// stripes lift for it.
 struct MultiviewCanvas: View {
     let tiles: [MultiviewTile]
+    /// `.grid` in portrait, whatever the session's choice.
     let layout: MultiviewLayout
+    let isPortrait: Bool
     let audibleTileID: UUID?
-    /// Owned by `MultiviewView`, so the navigation toolbar fades with the tile chrome.
+    let pinnedTileID: UUID?
+    let showsChrome: Bool
     let chrome: AutoHidingVisibility
-    var overlayHeight: CGFloat = 0
+    @State private var controlledTileID: UUID?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
-    @State private var canvasSize: CGSize = .zero
 
     var body: some View {
-        let arrangement = layout == .grid ? AnyLayout(MultiviewGridLayout()) : AnyLayout(MultiviewFocusLayout())
-        let insets = stripeInsets()
-        let showsChrome = MultiviewChromePolicy.showsChrome(chromeVisible: chrome.isVisible, voiceOverEnabled: voiceOverEnabled)
+        let arrangement =
+            layout == .grid ? AnyLayout(MultiviewGridLayout(stacks: isPortrait)) : AnyLayout(MultiviewFeaturedLayout())
         arrangement {
-            ForEach(Array(tiles.enumerated()), id: \.element.id) { index, tile in
+            ForEach(tiles) { tile in
+                let isPinned = tile.id == pinnedTileID
                 MultiviewTileView(
-                    tile: tile, isAudible: tile.id == audibleTileID, showsChrome: showsChrome,
-                    tileCount: tiles.count,
-                    onTap: { chrome.interact() }, stripeBottomInset: insets[index])
-                    .layoutValue(key: MultiviewFocusKey.self, value: tile.id == audibleTileID)
+                    tile: tile, isAudible: tile.id == audibleTileID, isPinned: layout == .focus ? isPinned : nil,
+                    showsControls: showsChrome && tile.id == controlledTileID,
+                    onTap: { tap(tile.id) }, onInteract: { chrome.interact() })
+                    .layoutValue(key: MultiviewFocusKey.self, value: isPinned)
+                    .zIndex(layout == .focus && !isPinned ? 1 : 0)
             }
         }
-        // Empty canvas (the gaps between tiles) sits under the tiles, so only taps no tile claims reach it.
-        .background { Color.black.contentShape(.rect).onTapGesture { chrome.hideNow() } }
-        .onGeometryChange(for: CGSize.self, of: \.size) { canvasSize = $0 }
-        .animation(reduceMotion ? nil : .smooth, value: showsChrome)
-        .onAppear { chrome.interact() }
-        .onDisappear { chrome.cancel() }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // The gaps sit under the tiles, so only taps no tile claims reach them.
+        .background {
+            Color.clear.contentShape(.rect).onTapGesture {
+                controlledTileID = nil
+                chrome.toggle()
+            }
+        }
+        .animation(reduceMotion ? nil : .smooth, value: layout)
+        .animation(reduceMotion ? nil : .smooth, value: pinnedTileID)
+        .animation(reduceMotion ? nil : .smooth, value: tiles.map(\.id))
+        .animation(reduceMotion ? nil : .smooth, value: controlledTileID)
     }
 
-    private func stripeInsets() -> [CGFloat] {
-        let focus = tiles.firstIndex { $0.id == audibleTileID } ?? 0
-        let frames =
-            layout == .grid
-            ? MultiviewGridLayout.frames(count: tiles.count, in: canvasSize)
-            : MultiviewFocusLayout.frames(count: tiles.count, focus: focus, in: canvasSize)
-        return MultiviewStripeInset.insets(frames: frames, canvasHeight: canvasSize.height, overlay: overlayHeight)
+    private func tap(_ id: UUID) {
+        controlledTileID = MultiviewChromePolicy.controlledTile(
+            tapped: id, current: controlledTileID, chromeVisible: chrome.isVisible)
+        chrome.interact()
     }
 }

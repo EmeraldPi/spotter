@@ -87,6 +87,77 @@ struct MultiviewSessionTests {
         #expect(session.visibleLimit == 4)
     }
 
+    // MARK: Pinning (the big tile of the featured layout)
+
+    @Test func pinFeaturesAndUnmutesWithoutReloading() async {
+        let h = Harness()
+        let session = h.makeSession()
+        for key in ["a", "b", "c"] { session.add(h.request(key)) }
+        await settle()
+        let ids = session.tiles.map(\.id)
+        #expect(session.pinnedTileID == ids[0])
+        h.clearTrace()
+        session.pin(tileID: ids[2])
+        await settle()
+        #expect(session.pinnedTileID == ids[2] && session.audibleTileID == ids[2])
+        #expect(session.primaryTileID == ids[0])
+        #expect(h.engines.count == 3 && h.active.count == 3)
+        #expect(!h.trace.contains { $0.contains("load") || $0.contains("stop") })
+        session.pin(tileID: UUID())
+        #expect(session.pinnedTileID == ids[2])
+    }
+
+    @Test func unmutingAnotherTileKeepsThePinnedOne() async {
+        let h = Harness()
+        let session = h.makeSession()
+        for key in ["a", "b"] { session.add(h.request(key)) }
+        let ids = session.tiles.map(\.id)
+        session.selectAudio(tileID: ids[1])
+        #expect(session.pinnedTileID == ids[0] && session.audibleTileID == ids[1])
+    }
+
+    @Test func removingThePinnedTileFeaturesTheAudibleOne() async {
+        let h = Harness()
+        let session = h.makeSession()
+        for key in ["a", "b", "c"] { session.add(h.request(key)) }
+        let ids = session.tiles.map(\.id)
+        session.selectAudio(tileID: ids[2])
+        session.remove(tileID: ids[0])
+        #expect(session.pinnedTileID == ids[2])
+        session.stopAll()
+        #expect(session.pinnedTileID == nil)
+    }
+
+    @Test func enteringTheFeaturedLayoutFeaturesTheAudibleTile() async {
+        let h = Harness()
+        let session = h.makeSession()
+        for key in ["a", "b"] { session.add(h.request(key)) }
+        let ids = session.tiles.map(\.id)
+        session.selectAudio(tileID: ids[1])
+        session.layout = .focus
+        #expect(session.pinnedTileID == ids[1])
+    }
+
+    @Test func onlyLeavingTheGridFeaturesTheAudibleTile() async {
+        let h = Harness()
+        let session = h.makeSession()
+        for key in ["a", "b"] { session.add(h.request(key)) }
+        let ids = session.tiles.map(\.id)
+        session.selectAudio(tileID: ids[1])
+        session.layout = .side
+        #expect(session.pinnedTileID == ids[1])
+        // Between the two featured layouts the pinned tile stays, whichever tile has the sound.
+        session.selectAudio(tileID: ids[0])
+        session.layout = .focus
+        #expect(session.pinnedTileID == ids[1])
+    }
+
+    @Test func theLayoutButtonCyclesThroughEveryLayout() {
+        #expect(MultiviewLayout.grid.next == .focus)
+        #expect(MultiviewLayout.focus.next == .side)
+        #expect(MultiviewLayout.side.next == .grid)
+    }
+
     @Test func capacityFollowsVisibleLimitWithoutAllocating() async {
         let h = Harness()
         let portrait = h.makeSession(limit: 2)

@@ -2,128 +2,78 @@ import Playback
 import SwiftUI
 
 /// The Multiview tab. Renders the injected session; never creates one, never owns the viewport limit.
+/// While the chrome shows, the control bar and tab bar take their own space and the tiles shrink to fit above them.
 struct MultiviewView: View {
     @Environment(PlaybackCoordinator.self) private var coordinator
-    @State private var confirmsStopAll = false
+    @State private var confirmsClose = false
+    @State private var addsStream = false
     @State private var chrome = AutoHidingVisibility()
-    /// Tab bar height, sampled only while chrome is visible so stripes never move across a fade.
-    @State private var tabBarInset = ChromeBoundInset()
-    /// Latest live bottom safe inset, tracked always; the stored inset catches up to it when chrome becomes visible.
-    @State private var liveBottomInset: CGFloat = 0
-    @State private var menuHeight: CGFloat = 0
+    @State private var isPortrait = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
-    @ScaledMetric(relativeTo: .subheadline) private var pillHeight: CGFloat = MultiviewChromePolicy.toolbarPillBaseHeight
 
     var body: some View {
-        @Bindable var session = coordinator.multiview
-        let visible = session.visibleTileIDs.compactMap { session.tile(id: $0) }
-        let hidden = session.tiles.filter { !session.visibleTileIDs.contains($0.id) }
+        let session = coordinator.multiview
+        let hasTiles = !session.tiles.isEmpty
         let showsChrome = MultiviewChromePolicy.showsChrome(chromeVisible: chrome.isVisible, voiceOverEnabled: voiceOverEnabled)
-        NavigationStack {
-            Group {
-                if session.tiles.isEmpty {
-                    MultiviewEmptyState()
-                } else {
-                    // The canvas fills the whole screen edge to edge (under the status bar, nav toolbar and tab bar), so
-                    // no chrome state ever moves a video pixel. The (safe-area-respecting) placeholder only supplies the size.
-                    Color.clear
-                        .overlay {
-                            MultiviewCanvas(
-                                tiles: visible, layout: session.layout, audibleTileID: session.audibleTileID,
-                                chrome: chrome, overlayHeight: tabBarInset.value + (hidden.isEmpty ? 0 : menuHeight)
-                            )
-                            .ignoresSafeArea(.container, edges: [.top, .bottom])
+        Group {
+            if hasTiles {
+                MultiviewCanvas(
+                    tiles: session.visibleTileIDs.compactMap { session.tile(id: $0) },
+                    layout: isPortrait ? .grid : session.layout, isPortrait: isPortrait,
+                    audibleTileID: session.audibleTileID, pinnedTileID: session.pinnedTileID,
+                    showsChrome: showsChrome, chrome: chrome)
+                    .padding(.horizontal, 8)
+                    .safeAreaInset(edge: .bottom, spacing: 4) {
+                        if showsChrome {
+                            MultiviewControlBar(
+                                layout: isPortrait ? .grid : session.layout,
+                                canAdd: session.tiles.count < session.visibleLimit, canChangeLayout: !isPortrait,
+                                onAdd: { chrome.interact(); addsStream = true },
+                                onLayout: { chrome.interact(); session.layout = session.layout == .grid ? .focus : .grid },
+                                onClose: { chrome.interact(); confirmsClose = true })
+                                .transition(.opacity)
                         }
-                        .overlay(alignment: .top) {
-                            // Above video, below the status bar and toolbar; persistent (never fades with chrome).
-                            MultiviewTopScrim().ignoresSafeArea(.container, edges: .top)
-                        }
-                        .overlay(alignment: .bottom) {
-                            if !hidden.isEmpty {
-                                MultiviewOtherStreamsMenu(hiddenTiles: hidden)
-                                    .background(.regularMaterial)
-                                    .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { menuHeight = $0 }
-                            }
-                        }
-                        .onGeometryChange(for: CGFloat.self, of: { $0.safeAreaInsets.bottom }) {
-                            liveBottomInset = $0
-                            tabBarInset.sample(live: $0, chromeVisible: showsChrome)
-                        }
-                }
-            }
-            .background { MultiviewBackdrop(hasTiles: !session.tiles.isEmpty) }
-            // Horizontal inset here (not in the notice, which tvOS shares): clear of the Dynamic Island / side insets in landscape.
-            .safeAreaInset(edge: .top) { AudioSessionNotice().safeAreaPadding(.horizontal, 16) }
-            .toolbar {
-                if !session.tiles.isEmpty {
-                    // The toolbar fades by opacity so the top bar never relayouts. While faded, the first tap only reveals (no accidental
-                    // Stop All / layout change). The tab has no title.
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button(role: .destructive) {
-                            chrome.revealOrPerform(performsWhileHidden: voiceOverEnabled) { confirmsStopAll = true }
-                        } label: {
-                            // Same height as the Grid/Focus toggle: one shared base, scaled the same way, in every size class.
-                            Text("Stop All")
-                                .foregroundStyle(.red)
-                                .padding(.horizontal, 16)
-                                .frame(minHeight: pillHeight)
-                                .glassEffect(.regular.interactive(), in: .capsule)
-                                .contentShape(.capsule)
-                        }
-                        .buttonStyle(.plain)
-                        .fixedSize()
-                        .opacity(showsChrome ? 1 : 0)
-                        .accessibilityHidden(!showsChrome)
                     }
-                    // Constant: the pill is the glass button style's own (inside the item), so it fades with the label; the
-                    // system toolbar pill ignores content opacity and would stay behind.
-                    .sharedBackgroundVisibility(.hidden)
-                    ToolbarItem(placement: .topBarTrailing) {
-                        MultiviewLayoutPicker(
-                            selection: Binding(
-                                get: { session.layout },
-                                set: { newValue in chrome.revealOrPerform(performsWhileHidden: voiceOverEnabled) { session.layout = newValue } })
-                        )
-                        .opacity(showsChrome ? 1 : 0)
-                        .accessibilityHidden(!showsChrome)
-                    }
-                    // Constant: the owned replica draws its own glass track inside the item (so it fades with the labels); the item's shared background stays hidden.
-                    .sharedBackgroundVisibility(.hidden)
-                }
+            } else {
+                MultiviewEmptyState()
             }
-            // Scoped to this tab's content: other tabs apply their own bar visibility, so leaving never strands it.
-            .toolbarVisibility(
-                MultiviewChromePolicy.showsTabBar(
-                    hasTiles: !session.tiles.isEmpty, chromeVisible: chrome.isVisible,
-                    voiceOverEnabled: voiceOverEnabled) ? .visible : .hidden,
-                for: .tabBar
-            )
-            // Readable chrome over active video; the empty state inherits the global appearance.
-            .toolbarColorScheme(MultiviewChromePolicy.forcesDarkChrome(hasTiles: !session.tiles.isEmpty) ? .dark : nil, for: .navigationBar, .tabBar)
-            .animation(reduceMotion ? nil : .smooth, value: showsChrome)
-            .onChange(of: showsChrome) { _, shows in
-                // Show-time catch-up: a hidden-state rotation/resize may not change the inset again once shown.
-                tabBarInset.sample(live: liveBottomInset, chromeVisible: shows)
-            }
-            .onAppear { chrome.interact() }
-            #if DEBUG
-            // `-SpotterChromeRevealDemo`: re-reveals the chrome 8 s in (after the auto-fade), for animation-timing video capture.
-            .task {
-                guard ProcessInfo.processInfo.arguments.contains("-SpotterChromeRevealDemo") else { return }
-                try? await Task.sleep(for: .seconds(8))
-                chrome.interact()
-            }
-            #endif
-            .onDisappear { chrome.cancel() }
-            .sheet(item: MultiviewPresentation.swap(coordinator: coordinator)) { route in
-                MultiviewStreamPicker(tileID: route.tileID)
-            }
-            .confirmationDialog("Stop all streams?", isPresented: $confirmsStopAll, titleVisibility: .visible) {
-                Button("Stop All", role: .destructive) { coordinator.stopAllTiles() }
-            } message: {
-                Text("This clears every stream from Multiview.")
-            }
+        }
+        .safeAreaInset(edge: .top) { AudioSessionNotice().safeAreaPadding(.horizontal, 16) }
+        .background { MultiviewBackdrop(hasTiles: hasTiles) }
+        // The whole screen, not the space left by the bars, so showing them never flips the orientation.
+        .background {
+            Color.clear.ignoresSafeArea()
+                .onGeometryChange(for: Bool.self, of: { $0.size.height >= $0.size.width }) { isPortrait = $0 }
+        }
+        // Scoped to this tab's content: other tabs apply their own bar visibility, so leaving never strands it.
+        .toolbarVisibility(
+            MultiviewChromePolicy.showsTabBar(
+                hasTiles: hasTiles, chromeVisible: chrome.isVisible, voiceOverEnabled: voiceOverEnabled)
+                ? .visible : .hidden,
+            for: .tabBar
+        )
+        // Readable chrome over active video; the empty state inherits the global appearance.
+        .toolbarColorScheme(MultiviewChromePolicy.forcesDarkChrome(hasTiles: hasTiles) ? .dark : nil, for: .tabBar)
+        .animation(reduceMotion ? nil : .smooth, value: showsChrome)
+        .onAppear { chrome.interact() }
+        #if DEBUG
+        // `-SpotterChromeRevealDemo`: re-reveals the chrome 8 s in (after the auto-fade), for animation-timing video capture.
+        .task {
+            guard ProcessInfo.processInfo.arguments.contains("-SpotterChromeRevealDemo") else { return }
+            try? await Task.sleep(for: .seconds(8))
+            chrome.interact()
+        }
+        #endif
+        .onDisappear { chrome.cancel() }
+        .sheet(item: MultiviewPresentation.swap(coordinator: coordinator)) { route in
+            MultiviewStreamPicker(tileID: route.tileID)
+        }
+        .sheet(isPresented: $addsStream) { MultiviewStreamPicker(tileID: nil) }
+        .confirmationDialog("Close Multiview?", isPresented: $confirmsClose, titleVisibility: .visible) {
+            Button("Stop All Streams", role: .destructive) { coordinator.stopAllTiles() }
+        } message: {
+            Text("This stops and clears every stream.")
         }
     }
 }

@@ -1,9 +1,10 @@
+import CoreGraphics
 import Foundation
 import Playback
 import Testing
 @testable import SpotterTV
 
-/// Click-to-select audio on TV (owner decision): focus only highlights; a click moves audio by volume alone.
+/// The TV tile buttons: Unmute moves audio by volume alone and Pin also makes the tile big; neither touches an engine.
 /// Fakes supply what remote tests cannot: engine volumes, the stable primary and the absence of any load or stop.
 @MainActor @Suite struct TVMultiviewCommandsTests {
     typealias F = PlaybackAppFixtures
@@ -34,47 +35,32 @@ import Testing
         return Pair(env: env, first: tiles[0].id, second: tiles[1].id, e1: try engine(tiles[0]), e2: try engine(tiles[1]))
     }
 
-    @Test func focusChangeOnlyHighlights() async throws {
+    @Test(arguments: [TVTileAction.unmute, .pin])
+    func unmuteAndPinMoveAudioByVolumeOnly(action: TVTileAction) async throws {
         let p = try await pair()
-        let commands = TVMultiviewCommands()
-        let logBefore = p.env.hub.log
-        let enginesBefore = p.env.hub.engines.count
-        commands.focusChanged(to: p.second)
-        #expect(commands.highlightedTileID == p.second)
-        #expect(p.env.coordinator.multiview.audibleTileID == p.first)
-        #expect(p.env.hub.log == logBefore)
-        #expect(p.env.hub.engines.count == enginesBefore)
-        #expect(p.e1.volume == 1)
-        #expect(p.e2.volume == 0)
-    }
-
-    @Test func clickMovesAudioByVolumeOnly() async throws {
-        let p = try await pair()
-        let commands = TVMultiviewCommands()
         let session = p.env.coordinator.multiview
+        session.layout = .side
         let primaryBefore = session.primaryTileID
         let controllers = session.tiles.map { ObjectIdentifier($0.controller) }
         let logBefore = p.env.hub.log
         let enginesBefore = p.env.hub.engines.count
-        await commands.click(tileID: p.second, coordinator: p.env.coordinator)
+        await action.perform(tileID: p.second, coordinator: p.env.coordinator)
         await settle()
         #expect(session.audibleTileID == p.second)
+        #expect(session.pinnedTileID == (action == .pin ? p.second : p.first))
         #expect(session.primaryTileID == primaryBefore)
-        #expect(primaryBefore == p.first)
         #expect(p.env.hub.engines.count == enginesBefore)
         let added = p.env.hub.log.dropFirst(logBefore.count)
         #expect(added.allSatisfy { !$0.contains("load") && !$0.contains("stop") }, "unexpected engine churn: \(Array(added))")
         #expect(session.tiles.map { ObjectIdentifier($0.controller) } == controllers)
         #expect(p.e1.volume == 0)
         #expect(p.e2.volume == 1)
-        #expect(p.env.hub.liveCount == 2)
     }
 
-    @Test func clickOnTheAudibleTileIsANoOp() async throws {
+    @Test func unmuteOnTheAudibleTileIsANoOp() async throws {
         let p = try await pair()
-        let commands = TVMultiviewCommands()
         let logBefore = p.env.hub.log
-        await commands.click(tileID: p.first, coordinator: p.env.coordinator)
+        await TVTileAction.unmute.perform(tileID: p.first, coordinator: p.env.coordinator)
         await settle()
         #expect(p.env.hub.log == logBefore)
         #expect(p.env.coordinator.multiview.audibleTileID == p.first)
@@ -82,60 +68,79 @@ import Testing
         #expect(p.e2.volume == 0)
     }
 
-    @Test func removingTheHighlightedTileLeavesASaneState() async throws {
+    @Test func replaceOpensThePickerAndCloseRemovesOnlyThatTile() async throws {
         let p = try await pair()
-        let commands = TVMultiviewCommands()
         let session = p.env.coordinator.multiview
-        commands.focusChanged(to: p.second)
-        await commands.perform(.remove, tileID: p.second, coordinator: p.env.coordinator)
+        await TVTileAction.replace.perform(tileID: p.first, coordinator: p.env.coordinator)
+        #expect(p.env.coordinator.pendingSwapTileID == p.first)
+        await TVTileAction.close.perform(tileID: p.second, coordinator: p.env.coordinator)
         await settle()
-        commands.reconcile(tileIDs: session.tiles.map(\.id))
-        #expect(session.tiles.count == 1)
-        #expect(commands.highlightedTileID == nil)
-        #expect(session.audibleTileID == p.first)
+        #expect(session.tiles.map(\.id) == [p.first])
         #expect(session.tile(id: p.first)?.controller.isLoaded == true)
         #expect(p.env.hub.liveCount == 1)
     }
 
-    @Test func reconcileKeepsAHighlightWhoseTileSurvives() async throws {
-        let p = try await pair()
-        let commands = TVMultiviewCommands()
-        commands.focusChanged(to: p.first)
-        commands.reconcile(tileIDs: [p.first, p.second])
-        #expect(commands.highlightedTileID == p.first)
-        commands.focusChanged(to: nil)
-        #expect(commands.highlightedTileID == nil)
+    @Test func buttonsFollowTileStateAndLayout() {
+        func actions(
+            _ status: PlaybackStatus, start: Bool = true, next: Bool = true, _ layout: MultiviewLayout = .grid
+        ) -> [TVTileAction] {
+            TVTileAction.actions(status: status, canStartCurrentCandidate: start, hasNextStream: next, layout: layout)
+        }
+        #expect(actions(.playing) == [.unmute, .replace, .close])
+        #expect(actions(.loading, .focus) == [.pin, .unmute, .replace, .close])
+        #expect(actions(.playing, .side) == [.pin, .unmute, .replace, .close])
+        #expect(actions(.failed, .side) == [.retry, .tryNext, .replace, .close])
+        #expect(actions(.failed, start: false) == [.tryNext, .replace, .close])
+        #expect(actions(.failed, next: false) == [.retry, .replace, .close])
     }
 
-    @Test func menuItemsFollowTileState() {
-        typealias Item = TVTileMenuItem
-        #expect(Item.items(status: .playing, canStartCurrentCandidate: true, hasNextStream: true) == [.swapStream, .remove])
-        #expect(Item.items(status: .failed, canStartCurrentCandidate: true, hasNextStream: true)
-            == [.retry, .tryNextStream, .swapStream, .remove])
-        #expect(Item.items(status: .failed, canStartCurrentCandidate: true, hasNextStream: false)
-            == [.retry, .swapStream, .remove])
-        #expect(Item.items(status: .failed, canStartCurrentCandidate: false, hasNextStream: true)
-            == [.tryNextStream, .swapStream, .remove])
-        #expect(Item.items(status: .failed, canStartCurrentCandidate: false, hasNextStream: false) == [.swapStream, .remove])
-        #expect(Item.items(status: .loading, canStartCurrentCandidate: true, hasNextStream: true) == [.swapStream, .remove])
-        #expect(Item.retry.title == "Retry")
-        #expect(Item.tryNextStream.title == "Try next stream")
-        #expect(Item.swapStream.title == "Swap Stream")
-        #expect(Item.remove.title == "Remove")
-        #expect(Item.remove.isDestructive)
-        #expect([Item.retry, .tryNextStream, .swapStream].allSatisfy { !$0.isDestructive })
-        #expect(Item.retry.systemImage == "arrow.clockwise")
-        #expect(Item.tryNextStream.systemImage == "forward.end")
-        #expect(Item.swapStream.systemImage == "arrow.left.arrow.right")
-        #expect(Item.remove.systemImage == "xmark")
+    @Test func pinAndUnmuteDimWhereTheyAlreadyApply() {
+        func dimmed(_ action: TVTileAction, audible: Bool = false, pinned: Bool = false, playable: Bool = true) -> Bool {
+            action.isDimmed(isAudible: audible, isPinned: pinned, isPlayable: playable)
+        }
+        #expect(dimmed(.unmute, audible: true) && dimmed(.unmute, playable: false) && !dimmed(.unmute, pinned: true))
+        #expect(dimmed(.pin, pinned: true) && !dimmed(.pin, audible: true))
+        #expect(!dimmed(.replace, audible: true, pinned: true) && !dimmed(.close, audible: true, pinned: true))
     }
 
-    @Test func performRoutesRemoveAndSwap() async throws {
-        let p = try await pair()
-        let commands = TVMultiviewCommands()
-        await commands.perform(.swapStream, tileID: p.first, coordinator: p.env.coordinator)
-        #expect(p.env.coordinator.pendingSwapTileID == p.first)
-        await commands.perform(.remove, tileID: p.second, coordinator: p.env.coordinator)
-        #expect(p.env.coordinator.multiview.tiles.count == 1)
+    @Test func focusReturnsToWhereItWas() {
+        let a = UUID(), b = UUID()
+        func restored(_ last: TVMultiviewFocus?) -> TVMultiviewFocus? {
+            .restored(last, tileIDs: [a, b]) { _ in [.unmute, .replace, .close] }
+        }
+        #expect(restored(.tile(b, .unmute)) == .tile(b, .unmute))
+        #expect(restored(.layout) == .layout)
+        // Gone since: the button (the tile failed, or the layout changed), the tile, or nothing focused yet.
+        #expect(restored(.tile(b, .pin)) == .tile(b, .replace))
+        #expect(restored(.tile(UUID(), .close)) == .tile(a, .replace))
+        #expect(restored(nil) == .tile(a, .replace))
+    }
+
+    @Test func closingATileMovesFocusToItsNeighbour() {
+        let ids = [UUID(), UUID(), UUID()]
+        #expect(TVMultiviewFocus.afterClosing(ids[0], tileIDs: ids) == .tile(ids[1], .close))
+        #expect(TVMultiviewFocus.afterClosing(ids[2], tileIDs: ids) == .tile(ids[1], .close))
+        #expect(TVMultiviewFocus.afterClosing(ids[0], tileIDs: [ids[0]]) == nil)
+    }
+
+    @Test func sideLayoutStacksTheOthersBesideThePinnedTile() {
+        let size = CGSize(width: 1920, height: 800)
+        for count in 2...4 {
+            let frames = TVMultiviewSideLayout.frames(count: count, pinned: 1, in: size)
+            let big = frames[1]
+            let small = frames.enumerated().filter { $0.offset != 1 }.map(\.element)
+            #expect(frames.count == count)
+            #expect(frames.allSatisfy { CGRect(origin: .zero, size: size).insetBy(dx: -0.01, dy: -0.01).contains($0) })
+            #expect(frames.allSatisfy { abs($0.width / $0.height - 16.0 / 9) < 0.001 })
+            #expect(small.allSatisfy { $0.minX > big.maxX && $0.width < big.width })
+            #expect(zip(small, small.dropFirst()).allSatisfy { $1.minY > $0.maxY })
+        }
+    }
+
+    @Test func featuredRowSitsAtTheTrailingEdge() {
+        let frames = MultiviewFeaturedLayout.frames(
+            count: 3, pinned: 0, in: CGSize(width: 1920, height: 1080), alignsTrailing: true)
+        #expect(abs(frames[0].maxX - MultiviewFeaturedLayout.inset - frames[2].maxX) < 0.01)
+        #expect(frames[1].maxX < frames[2].minX && frames[1].minX > frames[0].midX - frames[1].width)
     }
 }

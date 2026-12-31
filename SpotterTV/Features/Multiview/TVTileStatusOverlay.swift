@@ -1,8 +1,8 @@
 import Playback
 import SwiftUI
 
-/// Per-tile loading / reconnecting / failure text. No buttons: on TV the tile is one focusable button and Retry / Try next
-/// stream live in its menu, so a nested button could never be focused or clicked.
+/// Per-tile loading / reconnecting / failure text. No buttons: Retry and Next are among
+/// the tile's own controls.
 struct TVTileStatusOverlay: View {
     let controller: PlaybackController
 

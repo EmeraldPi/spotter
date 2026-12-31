@@ -10,7 +10,6 @@ struct MultiviewReplacementChooser: View {
     var body: some View {
         let session = coordinator.multiview
         let visible = session.visibleTileIDs.compactMap { session.tile(id: $0) }
-        let hiddenCount = session.tiles.count - visible.count
         let isFull = session.tiles.count >= session.visibleLimit
         NavigationStack {
             List {
@@ -21,11 +20,6 @@ struct MultiviewReplacementChooser: View {
                         Text("Multiview is full (\(session.visibleLimit) streams). Choose one to replace.")
                     } else {
                         Text("There is room again, so this stream can simply be added.")
-                    }
-                    if hiddenCount > 0 {
-                        Text("\(hiddenCount) more stream\(hiddenCount == 1 ? "" : "s") stay saved and show when you rotate.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
                     }
                 }
                 Section(isFull ? "Replace" : "Add") {

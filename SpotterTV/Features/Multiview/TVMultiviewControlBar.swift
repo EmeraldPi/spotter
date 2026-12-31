@@ -1,27 +1,44 @@
 import Playback
 import SwiftUI
 
-/// Stop All (with confirmation) and the Grid / Focus choice. Both are focusable buttons; Layout changes on click only,
-/// like every `TVChoiceButtons` group. A full-width focus section, so Up from the top tile row reaches it.
+/// Add, Layout and Close under the tiles. Full width, so Down from any tile reaches it.
 struct TVMultiviewControlBar: View {
-    @Binding var layout: MultiviewLayout
-    let onStopAll: () -> Void
-    @State private var confirmsStopAll = false
+    let layout: MultiviewLayout
+    let canAdd: Bool
+    var focus: FocusState<TVMultiviewFocus?>.Binding
+    let onAdd: () -> Void
+    let onLayout: () -> Void
+    let onClose: () -> Void
 
     var body: some View {
-        HStack {
-            Button("Stop All", role: .destructive) { confirmsStopAll = true }
-            Spacer()
-            TVChoiceButtons(
-                title: "Layout", options: MultiviewLayout.allCases, label: { $0 == .grid ? "Grid" : "Focus" },
-                selection: $layout)
+        HStack(spacing: 28) {
+            Button("Add stream", systemImage: "plus.rectangle.on.rectangle", action: onAdd)
+                .disabled(!canAdd)
+                .focused(focus, equals: .add)
+            Button("Layout", systemImage: layoutImage, action: onLayout)
+                .focused(focus, equals: .layout)
+                .accessibilityValue(layoutName)
+            Button("Close Multiview", systemImage: "xmark", action: onClose)
+                .focused(focus, equals: .closeAll)
         }
+        .buttonStyle(TVMultiviewButtonStyle())
         .frame(maxWidth: .infinity)
         .focusSection()
-        .confirmationDialog("Stop all streams?", isPresented: $confirmsStopAll, titleVisibility: .visible) {
-            Button("Stop All", role: .destructive, action: onStopAll)
-        } message: {
-            Text("This clears every stream from Multiview.")
+    }
+
+    private var layoutImage: String {
+        switch layout {
+        case .grid: "square.grid.2x2"
+        case .focus: "inset.filled.bottomthird.rectangle"
+        case .side: "inset.filled.trailingthird.rectangle"
+        }
+    }
+
+    private var layoutName: String {
+        switch layout {
+        case .grid: "Grid"
+        case .focus: "Featured, others below"
+        case .side: "Featured, others beside"
         }
     }
 }

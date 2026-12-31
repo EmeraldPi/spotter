@@ -1,15 +1,12 @@
-import Playback
 import SwiftUI
 
-/// Full-screen backdrop behind Multiview: black whenever tiles exist (so landscape safe-area bands never show the
-/// light theme around the video), the theme background for the empty state.
+/// Full-screen backdrop behind Multiview: dark gray whenever tiles exist, whatever the root appearance; the empty state
+/// keeps the theme background.
 struct MultiviewBackdrop: View {
+    static let gray = Color(white: 0.11)
     let hasTiles: Bool
 
     var body: some View {
-        switch MultiviewChromePolicy.backdrop(hasTiles: hasTiles) {
-        case .black: Color.black.ignoresSafeArea()
-        case .theme: Color.clear
-        }
+        if hasTiles { Self.gray.ignoresSafeArea() }
     }
 }

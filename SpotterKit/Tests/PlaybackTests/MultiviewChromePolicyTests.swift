@@ -13,19 +13,11 @@ struct MultiviewChromePolicyTests {
         #expect(!MultiviewChromePolicy.showsChrome(chromeVisible: false, voiceOverEnabled: false))
     }
 
-    @Test(arguments: [true, false])
-    func backdropIsBlackOnlyWithTiles(hasTiles: Bool) {
-        // The backdrop does not depend on the root appearance (light, dark or system): video is always on black.
-        #expect(MultiviewChromePolicy.backdrop(hasTiles: hasTiles) == (hasTiles ? .black : .theme))
-    }
-
-    @Test func toolbarPillsShareOneBaseHeight() {
-        // Stop All and the Grid/Focus toggle both read this value (no compact-height variant), so they match.
-        #expect(MultiviewChromePolicy.toolbarPillBaseHeight == 48)
-    }
-
-    @Test func tileReadoutInsetIsPositiveAndSmallerForTinyTiles() {
-        #expect(MultiviewChromePolicy.tileReadoutInset(tileHeight: 400) == 6)
-        #expect(MultiviewChromePolicy.tileReadoutInset(tileHeight: 90) == 4)
+    @Test func tappingATileShowsItsControlsAndTappingAgainHidesThem() {
+        #expect(MultiviewChromePolicy.controlledTile(tapped: 1, current: nil, chromeVisible: true) == 1)
+        #expect(MultiviewChromePolicy.controlledTile(tapped: 2, current: 1, chromeVisible: true) == 2)
+        #expect(MultiviewChromePolicy.controlledTile(tapped: 1, current: 1, chromeVisible: true) == nil)
+        // Controls that faded with the chrome come back on the first tap.
+        #expect(MultiviewChromePolicy.controlledTile(tapped: 1, current: 1, chromeVisible: false) == 1)
     }
 }

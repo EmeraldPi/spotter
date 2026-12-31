@@ -129,8 +129,7 @@ struct RootTabView: View {
     private func applyPlaybackContext() {
         coordinator.applyContext(
             selectedTab: selection, scenePhase: scenePhase,
-            visibleLimit: MultiviewViewport.visibleLimit(
-                isPhone: UIDevice.current.isPhone, size: viewport))
+            visibleLimit: MultiviewViewport.visibleLimit(size: viewport))
     }
 }
 

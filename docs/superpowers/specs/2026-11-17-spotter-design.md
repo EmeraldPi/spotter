@@ -160,7 +160,7 @@ Tabs: **Games**, **Multiview**, **Sources**, **Settings**, + **Search**.
 - Live score refreshes every 30 s while open.
 
 ### 7.4 Multiview tab
-Current session tiles (or empty state explaining how to add from a game page). Grid/Focus toggle, tile interactions per §6.4.
+Current session tiles (or empty state explaining how to add from a game page). Grid/Focus toggle, tile interactions per §6.4. (iOS redesigned 2026-12-31: see the decision log.)
 
 ### 7.5 Sources tab
 List of sources with status (channel count, last refresh, guide status, errors). Add source flow: choose M3U or Xtream → fields → validate (Xtream auth / M3U fetch) → save. Edit, refresh now, enable/disable, delete. Optional guide URL override.
@@ -177,7 +177,7 @@ Favorites (reorder/remove), Hidden leagues (unhide), League order, Appearance (s
 
 ## 8. tvOS (phase 2, design notes only)
 
-Same `SpotterKit`. Top tab bar (system tvOS style) with Search as its own tab; focus-driven cards; game page and Multiview adapted for the Siri Remote (move audio by focus/select). Requires installing a tvOS simulator runtime. Planned separately after iOS v1 works.
+Same `SpotterKit`. Top tab bar (system tvOS style) with Search as its own tab; focus-driven cards; game page and Multiview adapted for the Siri Remote (each tile has its own buttons). Requires installing a tvOS simulator runtime. Planned separately after iOS v1 works.
 
 ## 9. Testing
 

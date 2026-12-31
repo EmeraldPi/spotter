@@ -1,68 +1,53 @@
 import Playback
 import SwiftUI
 
-/// One tile: video, score chrome, status and recovery. Tap, context menu and accessibility actions sit on this
-/// container; the video surface never receives touches, so a video representable cannot swallow them.
+/// One tile: bare video with rounded corners, its status and recovery, and (after a tap) its controls. The tap sits on
+/// this container; the video surface never receives touches, so a video representable cannot swallow them.
 struct MultiviewTileView: View {
+    static let cornerRadius: CGFloat = 12
     let tile: MultiviewTile
     let isAudible: Bool
-    let showsChrome: Bool
-    /// Tiles in the session; a single tile shows no audible border.
-    var tileCount: Int = 2
-    /// Called on a tap, so the owner can show the chrome and restart its quiet window.
-    var onTap: () -> Void = {}
-    /// Lifts the bottom stripe (never the video) clear of a bar floating over this tile.
-    var stripeBottomInset: CGFloat = 0
-    @State private var tileHeight: CGFloat = .infinity
-    @State private var stripeHeight: CGFloat = 0
+    /// Nil outside the featured layout, where nothing can be pinned.
+    let isPinned: Bool?
+    let showsControls: Bool
+    let onTap: () -> Void
+    /// A control was used, so the owner restarts the quiet window.
+    let onInteract: () -> Void
     @Environment(PlaybackCoordinator.self) private var coordinator
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let controller = tile.controller
+        // The layout alone sizes a tile; content that doesn't fit is clipped instead of growing it.
+        Color.black.overlay {
+            video
+        }
+        .overlay {
+            if showsControls {
+                MultiviewTileControls(
+                    tileID: tile.id, channelName: controller.currentCandidate.channel.name, isAudible: isAudible,
+                    isPinned: isPinned, onInteract: onInteract)
+                    .transition(.opacity)
+            }
+        }
+        .clipShape(.rect(cornerRadius: Self.cornerRadius))
+        .background {
+            RoundedRectangle(cornerRadius: Self.cornerRadius).fill(.black).shadow(color: .black.opacity(0.4), radius: 6, y: 2)
+        }
+    }
+
+    /// The video and its status: one accessibility element carrying every tile action, so VoiceOver needs no controls.
+    private var video: some View {
+        let controller = tile.controller
         let scoreText = MultiviewScoreOverlay.text(game: tile.game)
-        ZStack {
+        return ZStack {
             Color.black
             PlaybackSurface(controller: controller)
                 .allowsHitTesting(false)
-            MultiviewTileStatusView(tileID: tile.id, controller: controller)
-            VStack {
-                Spacer(minLength: 0)
-                MultiviewTileChrome(
-                    channelName: controller.currentCandidate.channel.name, scoreText: scoreText,
-                    sourceName: controller.currentCandidate.sourceName, isAudible: isAudible,
-                    isMuted: coordinator.multiview.isAudioMuted)
-                    .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { stripeHeight = $0 }
-                    .padding(.bottom, MultiviewStripeInset.clamped(
-                        stripeBottomInset, tileHeight: tileHeight, stripeHeight: stripeHeight,
-                        edgeInset: MultiviewChromePolicy.tileReadoutInset(tileHeight: tileHeight)))
-            }
-            // The readout sits inside the tile's inner inset (clear of the rounded corners and the audible border).
-            .safeAreaPadding(MultiviewChromePolicy.tileReadoutInset(tileHeight: tileHeight))
-            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { tileHeight = $0 }
-            .opacity(showsChrome ? 1 : 0)
-        }
-        .clipShape(.rect(cornerRadius: 10))
-        .overlay {
-            if MultiviewChromePolicy.showsAudibleBorder(tileCount: tileCount, isAudible: isAudible) {
-                RoundedRectangle(cornerRadius: 10)
-                    .strokeBorder(.white.opacity(0.4), lineWidth: 1.5)
-                    .opacity(showsChrome ? 1 : 0)
-                    .allowsHitTesting(false)
-            }
+            // Hidden under the controls: they would overlap in a small tile.
+            if !showsControls { MultiviewTileStatusView(tileID: tile.id, controller: controller) }
         }
         .contentShape(.rect)
-        .onTapGesture {
-            onTap()
-            select()
-        }
-        .contextMenu {
-            if !isAudible {
-                Button("Play audio", systemImage: "speaker.wave.2") { select() }
-            }
-            Button("Swap Stream", systemImage: "arrow.left.arrow.right") { coordinator.requestSwap(tileID: tile.id) }
-            Button("Remove", systemImage: "xmark", role: .destructive) { coordinator.removeTile(tileID: tile.id) }
-        }
+        .onTapGesture(perform: onTap)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityName(scoreText: scoreText))
         .accessibilityValue(isAudible ? "Audio selected" : "Muted")
@@ -71,9 +56,12 @@ struct MultiviewTileView: View {
             onTap()
             select()
         }
-        .accessibilityAction(named: "Swap Stream") { coordinator.requestSwap(tileID: tile.id) }
+        .accessibilityAction(named: "Replace Stream") { coordinator.requestSwap(tileID: tile.id) }
         .accessibilityAction(named: "Remove") { coordinator.removeTile(tileID: tile.id) }
         .accessibilityActions {
+            if isPinned == false {
+                Button("Pin") { pin() }
+            }
             if tile.controller.status == .failed {
                 Button("Retry") { retry() }
                 if coordinator.multiview.hasNextStream(tileID: tile.id) {
@@ -86,6 +74,11 @@ struct MultiviewTileView: View {
     private func select() {
         let id = tile.id
         Task { await coordinator.selectAudio(tileID: id) }
+    }
+
+    private func pin() {
+        let id = tile.id
+        Task { await coordinator.pin(tileID: id) }
     }
 
     private func retry() {

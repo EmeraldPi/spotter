@@ -20,7 +20,7 @@ Spotter is a free, open-source app for iPhone, iPad, and Apple TV. It lists spor
 
 - **Games first:** Featured carousel, per-league rows, Today/Tomorrow picker, live/sport filters, favorites with ★, hidden leagues, custom league order.
 - **Three-way matching:** Broadcast (national/local split) → Guide → Name, with HD preferred, source order respected, and user overrides that stick.
-- **Playback:** single-player with *Try next stream*, plus Grid/Focus Multiview (2-up on iPhone portrait, 4-up on landscape, iPad, and TV).
+- **Playback:** single-player with *Try next stream*, plus Multiview with up to four streams, in a grid or with one stream featured.
 - **Search:** teams, games, and your channels in one place — channel results play instantly.
 - **TV-first remote design:** focus-driven cards, click-to-select audio, accessible rows and settings throughout.
 - **Private by design:** no accounts, no analytics, no crash SDKs, no backend. Requests go only to ESPN, your IPTV/EPG servers, and logo URLs from your own playlists. Secrets live in the Keychain; the channel cache is encrypted.

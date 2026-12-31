@@ -2,50 +2,151 @@ import Playback
 import SwiftUI
 
 /// The TV Multiview tab. It renders the injected session (never creates one) with the constant four-tile limit, so no
-/// tile is ever hidden. One stable `ForEach(tile.id)` inside an `AnyLayout`: switching Grid / Focus swaps only the
-/// layout, never a tile's identity or engine. The `AudioSessionNotice` sits above both the tiles and the empty state.
+/// tile is ever hidden. One stable `ForEach(tile.id)` inside an `AnyLayout`: switching layouts never touches a tile's
+/// identity or engine.
+///
+/// The tile buttons, control bar and tab bar show together and go away after a quiet spell, leaving only video. They are
+/// removed, not faded, so while they are gone one clear layer takes focus and any press brings them back.
 struct TVMultiviewView: View {
     @Environment(PlaybackCoordinator.self) private var coordinator
-    @State private var commands = TVMultiviewCommands()
-    @FocusState private var focusedTileID: UUID?
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var chrome = AutoHidingVisibility(delay: .seconds(6))
+    @State private var lastFocus: TVMultiviewFocus?
+    @State private var reclaimsFocus = false
+    @State private var addsStream = false
+    @State private var confirmsClose = false
+    @FocusState private var focus: TVMultiviewFocus?
+    @FocusState private var hiddenLayerFocused: Bool
 
     var body: some View {
-        @Bindable var session = coordinator.multiview
-        let visible = session.visibleTileIDs.compactMap { session.tile(id: $0) }
+        let session = coordinator.multiview
         let hasTiles = !session.tiles.isEmpty
-        let arrangement = session.layout == .grid ? AnyLayout(MultiviewGridLayout()) : AnyLayout(MultiviewFocusLayout())
+        let showsChrome = MultiviewChromePolicy.showsChrome(chromeVisible: chrome.isVisible, voiceOverEnabled: voiceOverEnabled)
         Group {
             if hasTiles {
                 ZStack {
-                    Color.black.ignoresSafeArea()
-                    VStack(spacing: 16) {
-                        TVMultiviewControlBar(layout: $session.layout) { coordinator.stopAllTiles() }
-                        arrangement {
-                            ForEach(Array(visible.enumerated()), id: \.element.id) { index, tile in
-                                TVMultiviewTile(
-                                    tile: tile, index: index, isAudible: tile.id == session.audibleTileID,
-                                    isHighlighted: tile.id == commands.highlightedTileID, tileCount: visible.count,
-                                    commands: commands, focused: $focusedTileID)
-                                    .layoutValue(key: MultiviewFocusKey.self, value: tile.id == session.audibleTileID)
-                            }
+                    VStack(spacing: 20) {
+                        tiles(showsChrome: showsChrome)
+                        if showsChrome {
+                            TVMultiviewControlBar(
+                                layout: session.layout, canAdd: session.tiles.count < session.visibleLimit, focus: $focus,
+                                onAdd: { chrome.interact(); addsStream = true },
+                                onLayout: { chrome.interact(); session.layout = session.layout.next },
+                                onClose: { chrome.interact(); confirmsClose = true })
+                                .padding(.bottom, 40)
+                                .onAppear(perform: reclaimFocus)
                         }
-                        .focusSection()
-                        .defaultFocus($focusedTileID, visible.first?.id)
                     }
-                    .padding(.bottom, 20)
+                    .padding(.horizontal, showsChrome ? 40 : session.layout == .side ? 24 : 0)
+                    if !showsChrome { hiddenLayer }
                 }
+                // With the controls up the top edge stays below the tab bar.
+                .ignoresSafeArea(edges: showsChrome ? [.horizontal, .bottom] : .all)
                 .environment(\.colorScheme, .dark)
             } else {
                 MultiviewEmptyState()
             }
         }
         .safeAreaInset(edge: .top) { AudioSessionNotice() }
+        .background { MultiviewBackdrop(hasTiles: hasTiles) }
+        .toolbarVisibility(
+            MultiviewChromePolicy.showsTabBar(
+                hasTiles: hasTiles, chromeVisible: chrome.isVisible, voiceOverEnabled: voiceOverEnabled)
+                ? .visible : .hidden,
+            for: .tabBar
+        )
+        .toolbarColorScheme(MultiviewChromePolicy.forcesDarkChrome(hasTiles: hasTiles) ? .dark : nil, for: .tabBar)
+        .animation(reduceMotion ? nil : .smooth, value: showsChrome)
+        .animation(reduceMotion ? nil : .smooth, value: session.layout)
+        .animation(reduceMotion ? nil : .smooth, value: session.pinnedTileID)
         // TV-scoped binding (not the phone's unscoped one): a stale dismissal never clears a newer picker.
         .sheet(item: TVSwapDismissal.binding(coordinator: coordinator)) { route in
             TVStreamPicker(tileID: route.tileID)
         }
-        .toolbarColorScheme(MultiviewChromePolicy.forcesDarkChrome(hasTiles: hasTiles) ? .dark : nil, for: .tabBar)
-        .onChange(of: focusedTileID) { _, id in commands.focusChanged(to: id) }
-        .onChange(of: session.tiles.map(\.id)) { _, ids in commands.reconcile(tileIDs: ids) }
+        .sheet(isPresented: $addsStream) { TVStreamPicker(tileID: nil) }
+        .confirmationDialog("Close Multiview?", isPresented: $confirmsClose, titleVisibility: .visible) {
+            Button("Stop All Streams", role: .destructive) { coordinator.stopAllTiles() }
+        } message: {
+            Text("This stops and clears every stream.")
+        }
+        .onChange(of: focus) { _, new in
+            if let new {
+                lastFocus = new
+                chrome.interact()
+            } else {
+                // Focus is on the tab bar or in a sheet: hiding now would pull the tab bar out from under it.
+                chrome.cancel()
+            }
+        }
+        .onAppear {
+            chrome.interact()
+            if focus == nil { chrome.cancel() }
+        }
+        .onDisappear { chrome.cancel() }
+    }
+
+    private func tiles(showsChrome: Bool) -> some View {
+        let session = coordinator.multiview
+        let visible = session.visibleTileIDs.compactMap { session.tile(id: $0) }
+        let arrangement =
+            switch session.layout {
+            case .grid: AnyLayout(MultiviewGridLayout(stacks: false))
+            case .focus: AnyLayout(MultiviewFeaturedLayout(alignsTrailing: true))
+            case .side: AnyLayout(TVMultiviewSideLayout())
+            }
+        return arrangement {
+            ForEach(Array(visible.enumerated()), id: \.element.id) { index, tile in
+                let isPinned = tile.id == session.pinnedTileID
+                TVMultiviewTile(
+                    tile: tile, index: index, layout: session.layout, isAudible: tile.id == session.audibleTileID,
+                    isPinned: isPinned, showsControls: showsChrome,
+                    fillsScreen: !showsChrome && (visible.count == 1 || session.layout == .focus && isPinned),
+                    focus: $focus, onAction: { perform($0, on: tile.id) })
+                    .layoutValue(key: MultiviewFocusKey.self, value: isPinned)
+                    .zIndex(isPinned ? 0 : 1)
+            }
+        }
+    }
+
+    private var hiddenLayer: some View {
+        Color.clear
+            .contentShape(.rect)
+            .focusable()
+            .focused($hiddenLayerFocused)
+            .onTapGesture(perform: reveal)
+            .onMoveCommand { _ in reveal() }
+            .onExitCommand(perform: reveal)
+            .onAppear { hiddenLayerFocused = true }
+            .accessibilityHidden(true)
+    }
+
+    private func reveal() {
+        reclaimsFocus = true
+        chrome.interact()
+    }
+
+    /// Only after a reveal: opening the tab must leave focus on the tab bar.
+    private func reclaimFocus() {
+        guard reclaimsFocus else { return }
+        reclaimsFocus = false
+        let session = coordinator.multiview
+        focus = .restored(lastFocus, tileIDs: session.visibleTileIDs) { id in
+            session.tile(id: id).map { TVTileAction.actions(for: $0, in: session) } ?? []
+        }
+    }
+
+    private func perform(_ action: TVTileAction, on id: UUID) {
+        chrome.interact()
+        // These buttons go away with the click, so focus moves first.
+        switch action {
+        case .close:
+            if let next = TVMultiviewFocus.afterClosing(id, tileIDs: coordinator.multiview.visibleTileIDs) { focus = next }
+        case .retry, .tryNext:
+            focus = .tile(id, .replace)
+        case .pin, .unmute, .replace:
+            break
+        }
+        Task { await action.perform(tileID: id, coordinator: coordinator) }
     }
 }

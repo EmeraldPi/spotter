@@ -41,8 +41,8 @@ enum MultiviewPickerContent {
         return PlaybackRequest(game: request.game, kind: request.kind, queue: queue)
     }
 
-    /// Channels held by tiles other than `tileID`; those cannot be chosen again.
-    static func occupiedChannels(_ tiles: [(id: UUID, channel: ChannelID)], excluding tileID: UUID) -> Set<ChannelID> {
+    /// Channels held by tiles other than `tileID` (every tile when nil, for an add); those cannot be chosen again.
+    static func occupiedChannels(_ tiles: [(id: UUID, channel: ChannelID)], excluding tileID: UUID?) -> Set<ChannelID> {
         Set(tiles.filter { $0.id != tileID }.map(\.channel))
     }
 }

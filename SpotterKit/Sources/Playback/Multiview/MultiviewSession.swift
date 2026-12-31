@@ -26,7 +26,14 @@ public final class MultiviewSession {
     public private(set) var isActive = false
     /// Session-wide mute of the audible tile (volume only; never reloads).
     public private(set) var isAudioMuted = false
-    public var layout: MultiviewLayout = .grid
+    /// Leaving the grid features the tile the user is listening to.
+    public var layout: MultiviewLayout = .grid {
+        didSet {
+            if layout != .grid, oldValue == .grid, let audibleTileID { pinnedTileID = audibleTileID }
+        }
+    }
+    /// The big tile of the featured layout. Independent of audio and of the primary engine: changing it only moves tiles.
+    public private(set) var pinnedTileID: UUID?
 
     /// The tile whose engine is (or, once visible and active, will be) the `.primary` output. Independent of audio.
     public private(set) var primaryTileID: UUID?
@@ -125,7 +132,7 @@ public final class MultiviewSession {
 
     // MARK: Configuration
 
-    /// 2 (phone portrait) or 4. Anything else is ignored without actions.
+    /// 2 (before the screen is measured) or 4. Anything else is ignored without actions.
     public func setVisibleLimit(_ limit: Int) {
         guard limit == Self.compactLimit || limit == Self.expandedLimit, limit != visibleLimit else { return }
         visibleLimit = limit
@@ -171,6 +178,14 @@ public final class MultiviewSession {
         reconcile()
     }
 
+    /// Makes a tile the big one and moves audio to it (when it can play). Volume only: no engine reloads.
+    public func pin(tileID: UUID) {
+        guard let tile = tile(id: tileID) else { return }
+        pinnedTileID = tileID
+        if isEligible(tile) { audibleTileID = tileID }
+        reconcile()
+    }
+
     /// Swaps the stream in a tile, keeping its ID, order and audio selection. The outgoing engine stops before
     /// anything loads. False when the tile is gone or another tile already holds the channel.
     @discardableResult
@@ -207,6 +222,7 @@ public final class MultiviewSession {
         tiles = []
         audibleTileID = nil
         primaryTileID = nil
+        pinnedTileID = nil
         visibleTileIDs = []
     }
 
@@ -333,6 +349,11 @@ public final class MultiviewSession {
         if let id = audibleTileID, !(tile(id: id).map(isEligible) ?? false) { audibleTileID = nil }
         if audibleTileID == nil { audibleTileID = tiles.first(where: isEligible)?.id }
         let audible = audibleTileID
+        // Pinned: keep it while its tile exists (even failed), else feature the audible tile.
+        if pinnedTileID.flatMap({ tile(id: $0) }) == nil {
+            let next = audible ?? tiles.first?.id
+            if pinnedTileID != next { pinnedTileID = next }
+        }
         // Primary: keep it while its tile is eligible (hidden tiles keep it); only departure migrates it.
         if let id = primaryTileID, !(tile(id: id).map(isEligible) ?? false) { primaryTileID = nil }
         if primaryTileID == nil { primaryTileID = tiles.first(where: isEligible)?.id }

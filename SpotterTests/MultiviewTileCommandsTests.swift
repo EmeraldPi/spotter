@@ -31,6 +31,20 @@ import Testing
         #expect(!env.hub.log.dropFirst(before.count).contains { $0.contains("stop") || $0.contains("load") })
     }
 
+    @Test func pinMovesAudioAndReloadsNothing() async {
+        let env = await twoTiles()
+        let session = env.coordinator.multiview
+        let second = session.tiles[1].id
+        let before = env.hub.log
+        await env.coordinator.pin(tileID: second)
+        await settle()
+        #expect(session.pinnedTileID == second && session.audibleTileID == second)
+        #expect(!env.hub.log.dropFirst(before.count).contains { $0.contains("stop") || $0.contains("load") })
+        env.context(.games, limit: 2)
+        await env.coordinator.pin(tileID: session.tiles[0].id)
+        #expect(session.pinnedTileID == second)
+    }
+
     @Test func commandsAreIgnoredOutsideTheMultiviewTab() async {
         let env = await twoTiles()
         let session = env.coordinator.multiview

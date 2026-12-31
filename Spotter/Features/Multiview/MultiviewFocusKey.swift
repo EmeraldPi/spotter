@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Marks the tile a Focus layout gives the large cell (the audible one). Grid ignores it.
+/// Marks the tile that gets the large cell (the pinned one). Grid ignores it.
 struct MultiviewFocusKey: LayoutValueKey {
     static let defaultValue = false
 }

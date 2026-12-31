@@ -14,25 +14,9 @@ public enum MultiviewChromePolicy {
     /// Active video keeps dark nav/tab chrome whatever the root appearance; the empty state inherits.
     public static func forcesDarkChrome(hasTiles: Bool) -> Bool { hasTiles }
 
-    /// The audible-tile border only distinguishes tiles from each other, so a lone screen-filling tile has none.
-    public static func showsAudibleBorder(tileCount: Int, isAudible: Bool) -> Bool {
-        isAudible && tileCount >= 2
+    /// Which tile shows its controls after a tap: the tapped one, or none when its controls were already showing.
+    /// Controls that faded with the chrome count as not showing, so the first tap always brings them back.
+    public static func controlledTile<ID: Equatable>(tapped: ID, current: ID?, chromeVisible: Bool) -> ID? {
+        chromeVisible && current == tapped ? nil : tapped
     }
-
-    /// What sits behind the whole Multiview screen (including the safe-area bands around the canvas).
-    public enum Backdrop: Equatable, Sendable {
-        /// Video is on black edge to edge, whatever the root appearance (light, dark or system).
-        case black
-        /// The empty state inherits the theme background.
-        case theme
-    }
-
-    public static func backdrop(hasTiles: Bool) -> Backdrop { hasTiles ? .black : .theme }
-
-    /// Base height of every hand-made toolbar glass pill (Stop All and the Grid/Focus toggle), before Dynamic Type
-    /// scaling. One value for both, in every size class, so the two pills can never differ in height.
-    public static let toolbarPillBaseHeight: Double = 48
-
-    /// Padding that keeps a tile's readout clear of its rounded corners and edge; tiny tiles get a tighter inset.
-    public static func tileReadoutInset(tileHeight: Double) -> Double { tileHeight < 120 ? 4 : 6 }
 }

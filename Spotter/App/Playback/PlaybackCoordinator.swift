@@ -498,6 +498,14 @@ final class PlaybackCoordinator {
         _ = await waitForAudio()
     }
 
+    /// Makes a tile the big one in the featured layout and moves audio to it. No engine reloads.
+    func pin(tileID: UUID) async {
+        guard canCommandTiles, multiview.tile(id: tileID) != nil else { return }
+        multiview.pin(tileID: tileID)
+        syncEngines()
+        _ = await waitForAudio()
+    }
+
     /// Explicit Retry of a visible tile.
     func retry(tileID: UUID) async {
         guard canCommandTiles, multiview.visibleTileIDs.contains(tileID) else { return }

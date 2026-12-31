@@ -123,7 +123,7 @@ Follow the repo-level Swift/SwiftUI guide (Senior iOS Engineer rules: `@Observab
 - Tennis game IDs are `eventID~competitionID`. UFC rows are merged per event (earliest start, main-event competitors).
 
 **Playback and Multiview**
-- One engine per tile; **stable primary, volume-only audio** (audio selection never reloads an engine). iPhone portrait admits new tiles only below two; iPad, landscape and TV allow four.
+- One engine per tile; **stable primary, volume-only audio** (audio selection never reloads an engine). Every device and orientation allows four tiles. The pinned (big) tile is independent of audio and the primary engine; pinning also unmutes.
 - `.background` and audio interruptions suspend. The iOS single player keeps playing in the background only while PiP or AirPlay external video is active.
 - Only the iOS single player uses `.pictureInPicture`; the TV single player uses `.mediaReporting` (tracks and media facts only); tiles and transfers stay `.standard`.
 - Swap Stream never rewrites `.ts`/`.m3u8` URLs. Recovery is bounded (four attempts); no automatic retry on rate limit / 509.
@@ -137,7 +137,7 @@ Follow the repo-level Swift/SwiftUI guide (Senior iOS Engineer rules: `@Observab
 
 **tvOS**
 - Full port: the `SpotterTV` target reuses `SpotterKit` unchanged and shares `Spotter/` files by exception set. Phone `.plain` views and the phone `Picker` are not shared.
-- Click selects, focus only highlights (Multiview audio, choice buttons, day picker).
+- Click selects, focus only highlights (choice buttons, day picker). Multiview tiles have their own buttons, shown on the focused tile; focus alone never moves audio.
 - Swap dismissal is scoped through `TVSwapDismissal.binding` (rule `tv-no-unscoped-swap`).
 
 **iCloud sync**
