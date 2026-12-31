@@ -2,7 +2,7 @@ import Playback
 import SwiftUI
 
 /// The full-screen TV player. It is a stable container: the marker (`tv-player`), the surface, the status overlay and
-/// the stream-information sheet all live here, so chrome fading never removes a presenter. Menu on the remote dismisses
+/// the replacement chooser's sheet all live here, so chrome fading never removes a presenter. Menu on the remote dismisses
 /// the cover and the shared binding ends in `closeSingle(id:)` of the presented controller; nothing here stops an engine.
 ///
 /// Controls are removed (not faded) when hidden, because an `opacity(0)` button would still take focus. While hidden the
@@ -12,7 +12,6 @@ struct TVPlayerView: View {
     @Environment(PlaybackCoordinator.self) private var coordinator
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @State private var chrome = AutoHidingVisibility()
-    @State private var showsInfo = false
     @FocusState private var focusedControl: TVPlayerControls.Control?
     @FocusState private var rootFocused: Bool
 
@@ -20,7 +19,7 @@ struct TVPlayerView: View {
         // VoiceOver users cannot rely on the fade, so the controls stay then.
         let showsControls = chrome.isVisible || voiceOverEnabled
         ZStack {
-            // The chooser's presenter: a stable view (never removed with the controls), apart from the info sheet's.
+            // The chooser's presenter: a stable view (never removed with the controls).
             Color.black.ignoresSafeArea()
                 .sheet(item: MultiviewPresentation.admission(coordinator: coordinator, presenter: .player), onDismiss: restoreAfterChooser) { addition in
                     TVReplacementChooser(addition: addition).id(addition.id)
@@ -48,7 +47,6 @@ struct TVPlayerView: View {
                 TVPlayerControls(
                     controller: controller, focus: $focusedControl,
                     onClose: { coordinator.closeSingle(id: controller.id) },
-                    onShowInfo: { showsInfo = true },
                     onAdd: {
                         let id = controller.id
                         let request = controller.request
@@ -74,26 +72,18 @@ struct TVPlayerView: View {
             case nil: break
             }
         }
-        .sheet(isPresented: $showsInfo, onDismiss: restoreAfterInfo) {
-            TVStreamInfoView(controller: controller)
-        }
         .onAppear { chrome.interact() }
         .onDisappear { chrome.cancel() }
         .preferredColorScheme(.dark)
     }
 
-    /// The sheet was dismissed (Menu): a fresh quiet window, and focus back on the control that opened it. The controls
-    /// may have been removed while the sheet was up, so the focus claim waits for them to be rendered again.
-    private func restoreAfterInfo() { restoreFocus(to: .info) }
-
-    /// The chooser was dismissed (Menu, Cancel): the same player stays; fresh controls, focus on Add (the opener).
-    private func restoreAfterChooser() { restoreFocus(to: .add) }
-
-    private func restoreFocus(to control: TVPlayerControls.Control) {
+    /// The chooser was dismissed (Menu, Cancel): the same player stays; fresh controls, focus on Add (the opener). The
+    /// controls may have been removed while the sheet was up, so the focus claim waits for them to be rendered again.
+    private func restoreAfterChooser() {
         chrome.interact()
         Task {
             try? await Task.sleep(for: .milliseconds(400))
-            focusedControl = control
+            focusedControl = .add
         }
     }
 }

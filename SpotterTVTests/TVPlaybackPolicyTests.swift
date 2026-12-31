@@ -45,6 +45,12 @@ import Testing
         #expect(TVPlayerPolicy.window(from: nil, to: .subtitles, isShown: true) == .normal)
     }
 
+    @Test func theStreamInformationMenuKeepsTheControlsUpWhileItIsOpen() {
+        #expect(TVPlayerPolicy.window(from: .add, to: .info, isShown: true) == .menu)
+        #expect(TVPlayerPolicy.window(from: .info, to: nil, isShown: true) == .menu)
+        #expect(TVPlayerPolicy.window(from: nil, to: .info, isShown: true) == .normal)
+    }
+
     @Test func removedControlsAreNeverRevealedByLosingFocus() {
         #expect(TVPlayerPolicy.window(from: .audio, to: nil, isShown: false) == nil)
         #expect(TVPlayerPolicy.window(from: .playPause, to: nil, isShown: true) == nil)

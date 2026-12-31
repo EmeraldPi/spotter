@@ -8,7 +8,7 @@ enum TVPlayerPolicy {
     /// How long the controls stay up after focus moves. nil leaves the current quiet window alone.
     enum Window: Equatable { case normal, menu }
 
-    /// Removing the controls closes a menu that hangs from them, so a track button gets a long window. Focus leaves
+    /// Removing the controls closes a menu that hangs from them, so a menu button gets a long window. Focus leaves
     /// every control while its menu is open and comes back when it closes. Focus that is lost because the controls were
     /// removed must never reveal them again.
     static func window(from old: TVPlayerControls.Control?, to new: TVPlayerControls.Control?, isShown: Bool) -> Window? {

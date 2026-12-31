@@ -156,6 +156,7 @@ TV_UNIT_REQUIRED=(
   "TVPlaybackPolicyTests/trackPicksRoundTripInTheTracksDemo()=1"
   "TVPlaybackPolicyTests/movingBetweenControlsUsesTheNormalWindow()=1"
   "TVPlaybackPolicyTests/aTrackMenuKeepsTheControlsUpWhileItIsOpen()=1"
+  "TVPlaybackPolicyTests/theStreamInformationMenuKeepsTheControlsUpWhileItIsOpen()=1"
   "TVPlaybackPolicyTests/removedControlsAreNeverRevealedByLosingFocus()=1"
   "TVPlaybackPolicyTests/pictureSubtitlesClearTheControlsOnlyWhenTheyWouldBeCovered()=1"
   "TVSyncSectionTests/liveStateReadsTheCoordinator()=1"
