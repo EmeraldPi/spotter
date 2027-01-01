@@ -11,6 +11,8 @@ struct TVMultiviewTile: View {
     let showsControls: Bool
     /// A tile that covers the whole screen has square corners.
     let fillsScreen: Bool
+    /// The big tile, with small ones over its lower part.
+    let isUnderOthers: Bool
     var focus: FocusState<TVMultiviewFocus?>.Binding
     let onAction: (TVTileAction) -> Void
 
@@ -28,8 +30,8 @@ struct TVMultiviewTile: View {
             .overlay {
                 if showsControls {
                     TVMultiviewTileControls(
-                        tile: tile, layout: layout, isAudible: isAudible, isPinned: isPinned, focus: focus,
-                        onAction: onAction)
+                        tile: tile, layout: layout, isAudible: isAudible, isPinned: isPinned,
+                        isUnderOthers: isUnderOthers, focus: focus, onAction: onAction)
                 }
             }
             .clipShape(.rect(cornerRadius: radius))

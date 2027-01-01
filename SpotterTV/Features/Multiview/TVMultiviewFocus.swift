@@ -4,9 +4,15 @@ import Foundation
 enum TVMultiviewFocus: Hashable, Sendable {
     case tile(UUID, TVTileAction)
     case add, layout, closeAll
+    /// An invisible strip between two diagonal button rows, which the remote can't cross by itself. Landing on it
+    /// passes focus straight on to this tile's button.
+    case crossing(UUID, TVTileAction)
 
     var tileID: UUID? {
-        if case .tile(let id, _) = self { id } else { nil }
+        switch self {
+        case .tile(let id, _), .crossing(let id, _): id
+        case .add, .layout, .closeAll: nil
+        }
     }
 
     /// Where focus returns when the controls come back: the last place, if it still exists.
@@ -16,11 +22,21 @@ enum TVMultiviewFocus: Hashable, Sendable {
         switch last {
         case .tile(let id, let action) where tileIDs.contains(id):
             .tile(id, actions(id).contains(action) ? action : .replace)
-        case .tile, nil:
+        case .tile, .crossing, nil:
             tileIDs.first.map { .tile($0, .replace) }
         case .add, .layout, .closeAll:
             last
         }
+    }
+
+    /// Where the strip beside `id` leads when a small tile sits over the big one's corner: the near end of the other
+    /// tile's buttons (Right from the big tile, Left from the small one).
+    static func acrossCorner(
+        from id: UUID, pinned: UUID, tileIDs: [UUID], actions: (UUID) -> [TVTileAction]
+    ) -> TVMultiviewFocus? {
+        guard let other = tileIDs.first(where: { $0 != id }) else { return nil }
+        let action = id == pinned ? actions(other).first : actions(other).last
+        return action.map { .crossing(other, $0) }
     }
 
     /// Where focus goes when a tile closes: the tile that takes its place, else the one before it.

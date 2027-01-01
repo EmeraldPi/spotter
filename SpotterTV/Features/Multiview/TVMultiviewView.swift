@@ -71,7 +71,9 @@ struct TVMultiviewView: View {
             Text("This stops and clears every stream.")
         }
         .onChange(of: focus) { _, new in
-            if let new {
+            if case .crossing(let id, let action) = new {
+                focus = .tile(id, action)
+            } else if let new {
                 lastFocus = new
                 chrome.interact()
             } else {
@@ -89,6 +91,7 @@ struct TVMultiviewView: View {
     private func tiles(showsChrome: Bool) -> some View {
         let session = coordinator.multiview
         let visible = session.visibleTileIDs.compactMap { session.tile(id: $0) }
+        let overlapsCorner = session.layout == .side && TVMultiviewSideLayout.overlapsCorner(count: visible.count)
         let arrangement =
             switch session.layout {
             case .grid: AnyLayout(MultiviewGridLayout(stacks: false))
@@ -102,7 +105,11 @@ struct TVMultiviewView: View {
                     tile: tile, index: index, layout: session.layout, isAudible: tile.id == session.audibleTileID,
                     isPinned: isPinned, showsControls: showsChrome,
                     fillsScreen: !showsChrome && (visible.count == 1 || session.layout == .focus && isPinned),
+                    isUnderOthers: isPinned && (session.layout == .focus || overlapsCorner),
                     focus: $focus, onAction: { perform($0, on: tile.id) })
+                    .overlay(alignment: isPinned ? .trailing : .leading) {
+                        if overlapsCorner && showsChrome { crossing(from: tile.id, isPinned: isPinned) }
+                    }
                     .layoutValue(key: MultiviewFocusKey.self, value: isPinned)
                     .zIndex(isPinned ? 0 : 1)
             }
@@ -133,6 +140,24 @@ struct TVMultiviewView: View {
         let session = coordinator.multiview
         focus = .restored(lastFocus, tileIDs: session.visibleTileIDs) { id in
             session.tile(id: id).map { TVTileAction.actions(for: $0, in: session) } ?? []
+        }
+    }
+
+    /// Only beside the tile that has focus, so it never catches Up or Down from the other one.
+    @ViewBuilder
+    private func crossing(from id: UUID, isPinned: Bool) -> some View {
+        let session = coordinator.multiview
+        if lastFocus?.tileID == id, let pinned = session.pinnedTileID,
+            let target = TVMultiviewFocus.acrossCorner(
+                from: id, pinned: pinned, tileIDs: session.visibleTileIDs,
+                actions: { id in session.tile(id: id).map { TVTileAction.actions(for: $0, in: session) } ?? [] })
+        {
+            Color.clear
+                .frame(width: 8, height: 100)
+                .focusable()
+                .focused($focus, equals: target)
+                .offset(x: isPinned ? 12 : -12, y: 16)
+                .accessibilityHidden(true)
         }
     }
 

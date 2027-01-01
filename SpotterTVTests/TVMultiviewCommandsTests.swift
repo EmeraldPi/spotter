@@ -123,9 +123,25 @@ import Testing
         #expect(TVMultiviewFocus.afterClosing(ids[0], tileIDs: [ids[0]]) == nil)
     }
 
+    @Test func leftAndRightCrossBetweenCornerTiles() {
+        let big = UUID(), small = UUID()
+        func crossing(from id: UUID, tileIDs: [UUID]) -> TVMultiviewFocus? {
+            .acrossCorner(from: id, pinned: big, tileIDs: tileIDs) { id in
+                id == big ? [.pin, .unmute, .replace, .close] : [.retry, .replace, .close]
+            }
+        }
+        for ids in [[big, small], [small, big]] {
+            #expect(crossing(from: big, tileIDs: ids) == .crossing(small, .retry))
+            #expect(crossing(from: small, tileIDs: ids) == .crossing(big, .close))
+        }
+        #expect(crossing(from: big, tileIDs: [big]) == nil)
+        // The tile focus is heading for shows its controls right away.
+        #expect(TVMultiviewFocus.crossing(small, .retry).tileID == small)
+    }
+
     @Test func sideLayoutStacksTheOthersBesideThePinnedTile() {
         let size = CGSize(width: 1920, height: 800)
-        for count in 2...4 {
+        for count in 3...4 {
             let frames = TVMultiviewSideLayout.frames(count: count, pinned: 1, in: size)
             let big = frames[1]
             let small = frames.enumerated().filter { $0.offset != 1 }.map(\.element)
@@ -135,6 +151,21 @@ import Testing
             #expect(small.allSatisfy { $0.minX > big.maxX && $0.width < big.width })
             #expect(zip(small, small.dropFirst()).allSatisfy { $1.minY > $0.maxY })
         }
+    }
+
+    @Test(arguments: [CGSize(width: 1840, height: 800), CGSize(width: 1872, height: 1032)])
+    func sideLayoutWithTwoOverlapsTheBigTilesCorner(size: CGSize) {
+        let frames = TVMultiviewSideLayout.frames(count: 2, pinned: 1, in: size)
+        let small = frames[0], big = frames[1]
+        #expect(frames.allSatisfy { CGRect(origin: .zero, size: size).insetBy(dx: -0.01, dy: -0.01).contains($0) })
+        #expect(frames.allSatisfy { abs($0.width / $0.height - 16.0 / 9) < 0.001 })
+        #expect(small.width < big.width / 2)
+        // Over the bottom-right corner only, sticking out past both edges.
+        #expect(small.minX < big.maxX && small.minX > big.midX && small.maxX > big.maxX)
+        #expect(small.minY < big.maxY && small.minY > big.midY && small.maxY > big.maxY)
+        // The pair is centred.
+        let pair = small.union(big)
+        #expect(abs(pair.midX - size.width / 2) < 0.01 && abs(pair.midY - size.height / 2) < 0.01)
     }
 
     @Test func featuredRowSitsAtTheTrailingEdge() {

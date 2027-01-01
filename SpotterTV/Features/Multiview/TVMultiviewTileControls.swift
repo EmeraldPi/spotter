@@ -8,6 +8,7 @@ struct TVMultiviewTileControls: View {
     let layout: MultiviewLayout
     let isAudible: Bool
     let isPinned: Bool
+    let isUnderOthers: Bool
     var focus: FocusState<TVMultiviewFocus?>.Binding
     let onAction: (TVTileAction) -> Void
     @Environment(PlaybackCoordinator.self) private var coordinator
@@ -19,8 +20,7 @@ struct TVMultiviewTileControls: View {
         let controller = tile.controller
         let isShown = focus.wrappedValue?.tileID == tile.id
         let isPlayable = coordinator.multiview.isPlayable(tileID: tile.id)
-        // Over the big tile's lower part sit the small ones, so its focus area is only the button row there.
-        let isUnderOthers = layout == .focus && isPinned
+        // Small tiles cover part of a tile that is under others, so its focus area is only the button row.
         ZStack {
             Color.black.opacity(isShown ? 0.5 : 0)
             VStack(alignment: .leading, spacing: 4) {

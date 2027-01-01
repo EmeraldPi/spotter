@@ -10,7 +10,7 @@ Runners: `swift test --package-path SpotterKit`, `scripts/test.sh` (iOS), `scrip
 - S4 Tapping a tile shows its channel name, Unmute, Replace, Close (and Pin in Featured), labels all one size. "the current audio the unmute button is greyed out".
 - S5 Featured layout: one big stream, the others in a row over its lower part. "when you hit pin and the channel is pinned that channel is automatically unmuted"; Pin is filled and "greyed out" on the featured stream. Unmute only moves sound.
 - S6 Bottom bar: Layout, Close (asks before stopping everything). iPhone adds Games and hides the tab bar while streams are open; tvOS keeps Add (dimmed at four streams). It never covers the video.
-- S7 tvOS: the same, plus "an additional layout where the overlayed channels in the featured layout are stacked vertically on the right side of the screen".
+- S7 tvOS: the same, plus "an additional layout where the overlayed channels in the featured layout are stacked vertically on the right side of the screen". With two streams the small one overlaps the big one's bottom-right corner; "then it compacts with more streams".
 - Layout, pin and unmute never reload an engine. Failed streams keep Retry and Next.
 
 ## Tasks
@@ -23,3 +23,4 @@ Runners: `swift test --package-path SpotterKit`, `scripts/test.sh` (iOS), `scrip
 - 2026-12-31 owner sent seven Apple TV photos of UHF: no separate tile highlight; focus moves between tile buttons; row at the trailing edge in Featured; third layout stacks the small tiles at the right.
 - 2026-12-31 gates before commit: tvOS 157 passed; iOS unit 863 (2 known issues), iOS UI 6, package suites and rules check passed. Owner approved committing T1-T3 together and a TestFlight upload.
 - 2026-12-31 owner on iOS build 202612312138: "it looks pretty good. I think it's just weird because we have a tab bar", then "I think we can eliminate the Add button since the games screen is easier to navigate for finding a stream".
+- 2026-12-31 owner, with three photos: "For tvOS I remembered that the side featured layout with two videos is like this" (small tile over the corner) "And then it compacts with more streams" (side by side).
