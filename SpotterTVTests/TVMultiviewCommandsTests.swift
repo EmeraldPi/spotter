@@ -139,6 +139,19 @@ import Testing
         #expect(TVMultiviewFocus.crossing(small, .retry).tileID == small)
     }
 
+    @Test func onlyAPairOfOverlappingTilesNeedsCrossing() {
+        for layout in [MultiviewLayout.focus, .side] {
+            #expect((1...4).filter { TVMultiviewFocus.needsCrossing(layout: layout, tileCount: $0) } == [2])
+        }
+        #expect(!TVMultiviewFocus.needsCrossing(layout: .grid, tileCount: 2))
+    }
+
+    @Test func controlsAlsoTimeOutWhileFocusIsOnTheTabBar() {
+        #expect(TVMultiviewFocus.startsQuietWindow(isPresenting: false, chromeVisible: true))
+        #expect(!TVMultiviewFocus.startsQuietWindow(isPresenting: true, chromeVisible: true))
+        #expect(!TVMultiviewFocus.startsQuietWindow(isPresenting: false, chromeVisible: false))
+    }
+
     @Test func sideLayoutStacksTheOthersBesideThePinnedTile() {
         let size = CGSize(width: 1920, height: 800)
         for count in 3...4 {

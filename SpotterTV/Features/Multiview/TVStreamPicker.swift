@@ -2,13 +2,12 @@ import Playback
 import SpotterModels
 import SwiftUI
 
-/// Picks a stream for Multiview on TV: a replacement for one tile (its own game first), or a new tile when `tileID` is
-/// nil. Other matched games are one row each, opening that game's streams. Cancel is the
+/// Picks a replacement stream for one Multiview tile on TV, its own game first. Other matched games are one row each, opening that game's streams. Cancel is the
 /// last list row (so it is reachable by construction, also with no alternatives), and the empty message is a row, never an
 /// overlay that could cover it. Every dismissal (Cancel, choosing, Menu) goes through `TVSwapDismissal.binding`, which
 /// is scoped to the presented tile.
 struct TVStreamPicker: View {
-    let tileID: UUID?
+    let tileID: UUID
     @Environment(PlaybackCoordinator.self) private var coordinator
     @Environment(ScheduleStore.self) private var scheduleStore
     @Environment(MatchStore.self) private var matchStore
@@ -16,7 +15,7 @@ struct TVStreamPicker: View {
 
     var body: some View {
         let session = coordinator.multiview
-        let tile = tileID.flatMap { session.tile(id: $0) }
+        let tile = session.tile(id: tileID)
         let occupied = MultiviewPickerContent.occupiedChannels(
             session.tiles.map { (id: $0.id, channel: $0.controller.currentCandidate.channel.id) }, excluding: tileID)
         let current = tile?.game.flatMap {
@@ -31,7 +30,7 @@ struct TVStreamPicker: View {
                         game: current, gameIndex: 0, fallbackRequest: tile.controller.request, occupied: occupied, onChoose: choose)
                 }
                 if !others.isEmpty {
-                    Section(tileID == nil ? "Games" : "Other Games") {
+                    Section("Other Games") {
                         ForEach(others) { game in
                             NavigationLink(value: game) {
                                 LabeledContent(game.matchupTitle) {
@@ -43,7 +42,7 @@ struct TVStreamPicker: View {
                 }
                 if current == nil && others.isEmpty {
                     ContentUnavailableView(
-                        tileID == nil ? "No Streams" : "No Other Streams", systemImage: "tv.slash",
+                        "No Other Streams", systemImage: "tv.slash",
                         description: Text("No matched games have streams right now."))
                 }
                 Section {
@@ -51,7 +50,7 @@ struct TVStreamPicker: View {
                         .accessibilityIdentifier("swap-cancel")
                 }
             }
-            .navigationTitle(tileID == nil ? "Add Stream" : "Replace Stream")
+            .navigationTitle("Replace Stream")
             .navigationDestination(for: Game.self) { game in
                 List {
                     TVGameStreamChoices(game: game, gameIndex: 1, fallbackRequest: nil, occupied: occupied, onChoose: choose)
@@ -67,12 +66,6 @@ struct TVStreamPicker: View {
     private func choose(_ request: PlaybackRequest) {
         let id = tileID
         dismiss()
-        Task {
-            if let id {
-                _ = await coordinator.replace(tileID: id, with: request)
-            } else {
-                await coordinator.addToMultiview(request)
-            }
-        }
+        Task { _ = await coordinator.replace(tileID: id, with: request) }
     }
 }

@@ -1,20 +1,15 @@
 import Playback
 import SwiftUI
 
-/// Add, Layout and Close under the tiles. Full width, so Down from any tile reaches it.
+/// Layout and Close under the tiles. Full width, so Down from any tile reaches it.
 struct TVMultiviewControlBar: View {
     let layout: MultiviewLayout
-    let canAdd: Bool
     var focus: FocusState<TVMultiviewFocus?>.Binding
-    let onAdd: () -> Void
     let onLayout: () -> Void
     let onClose: () -> Void
 
     var body: some View {
         HStack(spacing: 28) {
-            Button("Add stream", systemImage: "plus.rectangle.on.rectangle", action: onAdd)
-                .disabled(!canAdd)
-                .focused(focus, equals: .add)
             Button("Layout", systemImage: layoutImage, action: onLayout)
                 .focused(focus, equals: .layout)
                 .accessibilityValue(layoutName)

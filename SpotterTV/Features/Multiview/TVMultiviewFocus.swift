@@ -1,9 +1,10 @@
 import Foundation
+import Playback
 
 /// Where the remote's focus is on the Multiview screen. Focus alone never changes a stream.
 enum TVMultiviewFocus: Hashable, Sendable {
     case tile(UUID, TVTileAction)
-    case add, layout, closeAll
+    case layout, closeAll
     /// An invisible strip between two diagonal button rows, which the remote can't cross by itself. Landing on it
     /// passes focus straight on to this tile's button.
     case crossing(UUID, TVTileAction)
@@ -11,7 +12,7 @@ enum TVMultiviewFocus: Hashable, Sendable {
     var tileID: UUID? {
         switch self {
         case .tile(let id, _), .crossing(let id, _): id
-        case .add, .layout, .closeAll: nil
+        case .layout, .closeAll: nil
         }
     }
 
@@ -24,9 +25,21 @@ enum TVMultiviewFocus: Hashable, Sendable {
             .tile(id, actions(id).contains(action) ? action : .replace)
         case .tile, .crossing, nil:
             tileIDs.first.map { .tile($0, .replace) }
-        case .add, .layout, .closeAll:
+        case .layout, .closeAll:
             last
         }
+    }
+
+    /// With one small tile over the big one's corner, the two button rows are diagonal and need the strips. More small
+    /// tiles line up with the big one's buttons by themselves.
+    static func needsCrossing(layout: MultiviewLayout, tileCount: Int) -> Bool {
+        layout != .grid && tileCount == 2
+    }
+
+    /// Whether losing focus starts the quiet window. Yes on the tab bar, so it hides too; not behind a sheet or dialog,
+    /// and not when the controls just hid, which would bring them straight back.
+    static func startsQuietWindow(isPresenting: Bool, chromeVisible: Bool) -> Bool {
+        !isPresenting && chromeVisible
     }
 
     /// Where the strip beside `id` leads when a small tile sits over the big one's corner: the near end of the other

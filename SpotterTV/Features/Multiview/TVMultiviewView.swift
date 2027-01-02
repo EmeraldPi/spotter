@@ -6,7 +6,7 @@ import SwiftUI
 /// identity or engine.
 ///
 /// The tile buttons, control bar and tab bar show together and go away after a quiet spell, leaving only video. They are
-/// removed, not faded, so while they are gone one clear layer takes focus and any press brings them back.
+/// removed, not faded, so while they are gone one clear layer takes focus and any press brings them back. Back hides them.
 struct TVMultiviewView: View {
     @Environment(PlaybackCoordinator.self) private var coordinator
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
@@ -14,7 +14,6 @@ struct TVMultiviewView: View {
     @State private var chrome = AutoHidingVisibility(delay: .seconds(6))
     @State private var lastFocus: TVMultiviewFocus?
     @State private var reclaimsFocus = false
-    @State private var addsStream = false
     @State private var confirmsClose = false
     @FocusState private var focus: TVMultiviewFocus?
     @FocusState private var hiddenLayerFocused: Bool
@@ -30,8 +29,7 @@ struct TVMultiviewView: View {
                         tiles(showsChrome: showsChrome)
                         if showsChrome {
                             TVMultiviewControlBar(
-                                layout: session.layout, canAdd: session.tiles.count < session.visibleLimit, focus: $focus,
-                                onAdd: { chrome.interact(); addsStream = true },
+                                layout: session.layout, focus: $focus,
                                 onLayout: { chrome.interact(); session.layout = session.layout.next },
                                 onClose: { chrome.interact(); confirmsClose = true })
                                 .padding(.bottom, 40)
@@ -39,6 +37,8 @@ struct TVMultiviewView: View {
                         }
                     }
                     .padding(.horizontal, showsChrome ? 40 : session.layout == .side ? 24 : 0)
+                    // VoiceOver keeps the controls up, so there Back stays the system's.
+                    .onExitCommand(perform: voiceOverEnabled ? nil : { chrome.hideNow() })
                     if !showsChrome { hiddenLayer }
                 }
                 // With the controls up the top edge stays below the tab bar.
@@ -64,7 +64,6 @@ struct TVMultiviewView: View {
         .sheet(item: TVSwapDismissal.binding(coordinator: coordinator)) { route in
             TVStreamPicker(tileID: route.tileID)
         }
-        .sheet(isPresented: $addsStream) { TVStreamPicker(tileID: nil) }
         .confirmationDialog("Close Multiview?", isPresented: $confirmsClose, titleVisibility: .visible) {
             Button("Stop All Streams", role: .destructive) { coordinator.stopAllTiles() }
         } message: {
@@ -77,21 +76,30 @@ struct TVMultiviewView: View {
                 lastFocus = new
                 chrome.interact()
             } else {
-                // Focus is on the tab bar or in a sheet: hiding now would pull the tab bar out from under it.
-                chrome.cancel()
+                restartQuietWindow()
             }
         }
-        .onAppear {
-            chrome.interact()
-            if focus == nil { chrome.cancel() }
-        }
+        .onChange(of: isPresenting) { restartQuietWindow() }
+        .onAppear { chrome.interact() }
         .onDisappear { chrome.cancel() }
+    }
+
+    private var isPresenting: Bool { confirmsClose || coordinator.pendingSwapTileID != nil }
+
+    /// For focus outside the tiles and the bar: on the tab bar, or in a sheet or dialog.
+    private func restartQuietWindow() {
+        if TVMultiviewFocus.startsQuietWindow(isPresenting: isPresenting, chromeVisible: chrome.isVisible) {
+            chrome.interact()
+        } else {
+            chrome.cancel()
+        }
     }
 
     private func tiles(showsChrome: Bool) -> some View {
         let session = coordinator.multiview
         let visible = session.visibleTileIDs.compactMap { session.tile(id: $0) }
         let overlapsCorner = session.layout == .side && TVMultiviewSideLayout.overlapsCorner(count: visible.count)
+        let crosses = showsChrome && TVMultiviewFocus.needsCrossing(layout: session.layout, tileCount: visible.count)
         let arrangement =
             switch session.layout {
             case .grid: AnyLayout(MultiviewGridLayout(stacks: false))
@@ -108,7 +116,15 @@ struct TVMultiviewView: View {
                     isUnderOthers: isPinned && (session.layout == .focus || overlapsCorner),
                     focus: $focus, onAction: { perform($0, on: tile.id) })
                     .overlay(alignment: isPinned ? .trailing : .leading) {
-                        if overlapsCorner && showsChrome { crossing(from: tile.id, isPinned: isPinned) }
+                        if crosses {
+                            crossing(from: tile.id).frame(width: 8, height: 100).offset(x: isPinned ? 12 : -12, y: 16)
+                        }
+                    }
+                    .overlay {
+                        // Featured: Down from the big tile reaches the small one before the bar, as with more streams.
+                        if crosses && isPinned && session.layout == .focus {
+                            crossing(from: tile.id).frame(height: 8).offset(y: 100)
+                        }
                     }
                     .layoutValue(key: MultiviewFocusKey.self, value: isPinned)
                     .zIndex(isPinned ? 0 : 1)
@@ -145,7 +161,7 @@ struct TVMultiviewView: View {
 
     /// Only beside the tile that has focus, so it never catches Up or Down from the other one.
     @ViewBuilder
-    private func crossing(from id: UUID, isPinned: Bool) -> some View {
+    private func crossing(from id: UUID) -> some View {
         let session = coordinator.multiview
         if lastFocus?.tileID == id, let pinned = session.pinnedTileID,
             let target = TVMultiviewFocus.acrossCorner(
@@ -153,10 +169,8 @@ struct TVMultiviewView: View {
                 actions: { id in session.tile(id: id).map { TVTileAction.actions(for: $0, in: session) } ?? [] })
         {
             Color.clear
-                .frame(width: 8, height: 100)
                 .focusable()
                 .focused($focus, equals: target)
-                .offset(x: isPinned ? 12 : -12, y: 16)
                 .accessibilityHidden(true)
         }
     }
