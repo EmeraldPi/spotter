@@ -28,7 +28,7 @@ enum MultiviewPickerContent {
 
     /// Fresh matches win; an aged-out or empty list falls back to the tile's remaining queue; otherwise empty.
     static func content(matches: GameMatches?, fallback: PlaybackRequest?) -> Content {
-        if (matches?.streamCount ?? 0) > 0 { return .matches }
+        if let matches, !matches.isEmpty { return .matches }
         if let fallback, !fallback.queue.loadableRemainingCandidates.isEmpty { return .fallback }
         return .empty
     }

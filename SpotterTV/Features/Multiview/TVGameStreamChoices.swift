@@ -11,6 +11,7 @@ struct TVGameStreamChoices: View {
     var occupied: Set<ChannelID> = []
     let onChoose: (PlaybackRequest) -> Void
     @State private var showsOthers = false
+    @State private var showsTennisChannels = false
     @Environment(MatchStore.self) private var matchStore
 
     var body: some View {
@@ -28,6 +29,15 @@ struct TVGameStreamChoices: View {
                         if showsOthers {
                             ForEach(Array(shortlist.others.enumerated()), id: \.element.id) { rowIndex, match in
                                 row(for: match, at: shortlist.visible.count + rowIndex, in: matches)
+                            }
+                        }
+                    }
+                    if !matches.tennisChannels.isEmpty {
+                        StreamOthersButton(tennisChannels: matches.tennisChannels, isExpanded: $showsTennisChannels)
+                        if showsTennisChannels {
+                            let offset = shortlist.visible.count + shortlist.others.count
+                            ForEach(Array(matches.tennisChannels.enumerated()), id: \.element.id) { rowIndex, match in
+                                row(for: match, at: offset + rowIndex, in: matches)
                             }
                         }
                     }

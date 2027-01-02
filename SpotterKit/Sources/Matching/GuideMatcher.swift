@@ -2,7 +2,7 @@ import Foundation
 import SpotterModels
 
 public enum GuideMatcher {
-    private static let replayWords: Set<String> = [
+    static let replayWords: Set<String> = [
         "replay", "encore", "classic", "classics", "rerun", "reair", "highlights", "rewind", "condensed",
     ]
 

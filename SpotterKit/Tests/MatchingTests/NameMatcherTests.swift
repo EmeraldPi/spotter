@@ -60,6 +60,18 @@ import Testing
         #expect(NameMatcher.candidates(for: mlb, in: idx).isEmpty)
     }
 
+    @Test func womensChannelsMatchWTAButNotATP() {
+        let idx = Self.index([channel("Women's Tennis: Gadecki vs Noha Akugue")])
+        func match(_ slug: String) -> Game {
+            let tour = league(slug, sport: .tennis, abbreviation: slug.uppercased())
+            return game(
+                league: tour, away: competitor("Olivia Gadecki", league: tour),
+                home: competitor("Noma Noha Akugue", isHome: true, league: tour))
+        }
+        #expect(NameMatcher.candidates(for: match("wta"), in: idx).map(\.score) == [115])
+        #expect(NameMatcher.candidates(for: match("atp"), in: idx).isEmpty)
+    }
+
     @Test func candidatesAreSortedAndPerSource() {
         let a = channel("Lakers vs Celtics 1")
         let b = channel("NBA: Lakers vs Celtics 2")

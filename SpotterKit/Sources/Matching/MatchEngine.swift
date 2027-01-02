@@ -10,12 +10,13 @@ public enum MatchEngine {
         var excluded: [String: Set<ChannelID>] = [:]
         for exclusion in overrides.exclusions { excluded[exclusion.gameID, default: []].insert(exclusion.channelID) }
         let nameGames = gamesAllowedNameMatches(games)
+        let tennisChannels = unassignedTennisChannels(games, index: index)
 
         var result: [String: GameMatches] = [:]
         for game in games {
             result[game.id] = matches(
                 for: game, index: index, pins: pinsByNetwork, excluded: excluded[game.id] ?? [],
-                allowName: nameGames.contains(game.id), now: now)
+                allowName: nameGames.contains(game.id), tennisChannels: tennisChannels, now: now)
         }
         return result
     }
@@ -28,6 +29,16 @@ public enum MatchEngine {
 
     @concurrent public static func buildIndexOffMain(_ sources: [SourceContent], revision: Int) async -> MatchIndex {
         MatchIndex(sources: sources, revision: revision)
+    }
+
+    /// Tennis channels that name none of the listed tournaments.
+    private static func unassignedTennisChannels(_ games: [Game], index: MatchIndex) -> [Int] {
+        let tournaments = Set(games.map(TournamentPhrases.init)).filter { !$0.phrases.isEmpty }
+        guard !tournaments.isEmpty else { return index.tennisChannels }
+        return index.tennisChannels.filter { flat in
+            let tokens = MatchText.tokens(index.channels[flat].name)
+            return !tournaments.contains { $0.appear(in: tokens) }
+        }
     }
 
     /// Name matches carry no date: when the same pair of teams plays several games, only the earliest non-final one
@@ -55,16 +66,16 @@ public enum MatchEngine {
 
     private static func matches(
         for game: Game, index: MatchIndex, pins: [String: [NetworkPin]], excluded: Set<ChannelID>, allowName: Bool,
-        now: Date
+        tennisChannels: [Int], now: Date
     ) -> GameMatches {
         func make(
             _ flat: Int, kind: MatchKind, score: Int, network: NetworkRef? = nil, programme: Programme? = nil,
-            pinned: Bool = false
+            pinned: Bool = false, basis: MatchBasis = .teams
         ) -> StreamMatch {
             let source = index.sources[index.sourceIndexes[flat]]
             return StreamMatch(
                 channel: index.channels[flat], sourceName: source.sourceName, sourceOrder: source.order, kind: kind,
-                score: score, network: network, programme: programme, isPinned: pinned)
+                score: score, network: network, programme: programme, isPinned: pinned, basis: basis)
         }
 
         var national: [StreamMatch] = []
@@ -80,6 +91,20 @@ public enum MatchEngine {
         if allowName {
             name = NameMatcher.candidates(for: game, in: index.name).map {
                 make(index.offsets[$0.sourceIndex] + $0.channelIndex, kind: .name, score: $0.score)
+            }
+        }
+
+        // Tournament matches go after the ones naming both players, so `dedupe` keeps the stronger reason.
+        let offersTennis = game.league.sport == .tennis && game.status.state != .final
+        if offersTennis {
+            let tournament = TournamentPhrases(game)
+            guide += TournamentMatcher.guideCandidates(for: game, tournament, in: index.guide, now: now).map {
+                make(
+                    index.offsets[$0.sourceIndex] + $0.channelIndex, kind: .guide, score: $0.score,
+                    programme: $0.programme, basis: .tournament)
+            }
+            name += TournamentMatcher.nameCandidates(for: game, tournament, in: index.name).map {
+                make(index.offsets[$0.sourceIndex] + $0.channelIndex, kind: .name, score: $0.score, basis: .tournament)
             }
         }
 
@@ -112,11 +137,11 @@ public enum MatchEngine {
         guide = dedupe(visible(guide))
         name = dedupe(visible(name))
 
-        // Also-in tags.
+        // Also-in tags: only for lists where the channel names both teams.
         var kinds: [ChannelID: Set<MatchKind>] = [:]
         for match in national + local { kinds[match.id, default: []].insert(.broadcast) }
-        for match in guide { kinds[match.id, default: []].insert(.guide) }
-        for match in name { kinds[match.id, default: []].insert(.name) }
+        for match in guide where match.basis == .teams { kinds[match.id, default: []].insert(.guide) }
+        for match in name where match.basis == .teams { kinds[match.id, default: []].insert(.name) }
         func tag(_ list: [StreamMatch]) -> [StreamMatch] {
             list.map { match in
                 var copy = match
@@ -124,8 +149,21 @@ public enum MatchEngine {
                 return copy
             }.sorted(by: MatchRanking.ranksAhead)
         }
+        var generic: [StreamMatch] = []
+        if offersTennis {
+            let listed = Set((national + local + guide + name).map(\.id))
+            generic = dedupe(visible(tennisChannels.compactMap { flat in
+                let channel = index.channels[flat]
+                let words = Set(MatchText.tokens(channel.name)).union(MatchText.tokens(channel.group ?? ""))
+                guard !listed.contains(channel.id),
+                    SportWords.hint(words, sport: .tennis, league: game.league) != .conflicting
+                else { return nil }
+                return make(flat, kind: .name, score: 0, basis: .sport)
+            }))
+        }
         return GameMatches(
-            gameID: game.id, national: tag(national), local: tag(local), guide: tag(guide), name: tag(name))
+            gameID: game.id, national: tag(national), local: tag(local), guide: tag(guide), name: tag(name),
+            tennisChannels: generic)
     }
 
     /// One entry per channel; a pinned duplicate marks the kept one pinned.

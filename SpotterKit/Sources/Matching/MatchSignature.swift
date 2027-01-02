@@ -13,6 +13,8 @@ public enum MatchSignature {
             hasher.combine(game.league.id)
             hasher.combine(game.league.sport)
             hasher.combine(game.league.abbreviation)
+            // Tennis matches on the tournament, which ESPN reports as the event name.
+            if game.league.sport == .tennis { hasher.combine(game.name) }
             for team in [game.away, game.home] {
                 hasher.combine(team.key)
                 hasher.combine(team.displayName)

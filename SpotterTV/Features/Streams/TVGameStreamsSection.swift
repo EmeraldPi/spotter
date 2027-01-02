@@ -10,6 +10,7 @@ struct TVGameStreamsSection: View {
     @Binding var chosen: MatchKind?
     var watchFocus: FocusState<Bool>.Binding
     @State private var showsOthers = false
+    @State private var showsTennisChannels = false
     @Environment(MatchStore.self) private var matchStore
     @Environment(SourcesStore.self) private var sourcesStore
     @Environment(PlaybackCoordinator.self) private var coordinator
@@ -64,6 +65,14 @@ struct TVGameStreamsSection: View {
                         Text(StreamKindSelection.emptyMessage(for: displayed))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
+                    }
+                    if !matches.tennisChannels.isEmpty {
+                        StreamOthersButton(tennisChannels: matches.tennisChannels, isExpanded: $showsTennisChannels)
+                        if showsTennisChannels {
+                            TVStreamRowsSection(
+                                title: nil, rows: matches.tennisChannels, offset: matches.list(displayed).count, game: game,
+                                matches: matches, networks: networks)
+                        }
                     }
                 }
             } else {

@@ -15,6 +15,8 @@ public struct MatchIndex: Sendable {
     let broadcast: BroadcastMatcher
     let guide: GuideIndex
     let name: NameIndex
+    /// Flat indexes of tennis channels that don't say which match they show.
+    let tennisChannels: [Int]
 
     public static let empty = MatchIndex(sources: [], revision: 0)
 
@@ -41,5 +43,6 @@ public struct MatchIndex: Sendable {
         self.broadcast = BroadcastMatcher(channels: channels, resolver: resolver)
         self.guide = GuideIndex(sources: sources)
         self.name = NameIndex(sources: sources)
+        self.tennisChannels = TennisChannels.indexes(in: channels)
     }
 }

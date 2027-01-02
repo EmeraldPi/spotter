@@ -16,7 +16,8 @@ public enum ESPNHeaderDecoder {
                 let league = ESPNGameBuilder.makeLeague(
                     sport: sport, slug: slug, name: leagueDTO.name, abbreviation: leagueDTO.abbreviation)
                 for event in leagueDTO.events?.elements ?? [] {
-                    if let game = makeGame(event, league: league) { games.append(game) }
+                    let eventLeague = ESPNGameBuilder.tourLeague(league, competitionType: event.competitionType?.slug)
+                    if let game = makeGame(event, league: eventLeague) { games.append(game) }
                 }
             }
         }

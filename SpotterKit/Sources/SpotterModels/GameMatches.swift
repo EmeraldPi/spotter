@@ -4,13 +4,20 @@ public struct GameMatches: Sendable, Hashable {
     public let local: [StreamMatch]
     public let guide: [StreamMatch]
     public let name: [StreamMatch]
+    /// Tennis channels that don't say which match they show. Offered apart from the lists: never counted, and never
+    /// picked by Watch.
+    public let tennisChannels: [StreamMatch]
 
-    public init(gameID: String, national: [StreamMatch], local: [StreamMatch], guide: [StreamMatch], name: [StreamMatch]) {
+    public init(
+        gameID: String, national: [StreamMatch], local: [StreamMatch], guide: [StreamMatch], name: [StreamMatch],
+        tennisChannels: [StreamMatch] = []
+    ) {
         self.gameID = gameID
         self.national = national
         self.local = local
         self.guide = guide
         self.name = name
+        self.tennisChannels = tennisChannels
     }
 
     public static func empty(gameID: String) -> GameMatches {
@@ -31,15 +38,19 @@ public struct GameMatches: Sendable, Hashable {
         }
     }
 
-    /// First of broadcast (see its order), guide, name.
+    /// First match of `firstNonEmptyKind`.
     public var best: StreamMatch? {
-        broadcast.first ?? guide.first ?? name.first
+        firstNonEmptyKind.flatMap { list($0).first }
     }
 
-    /// Broadcast → Guide → Name.
+    /// Broadcast → Guide → Name; a list holding only tournament matches comes after any that names both players.
     public var firstNonEmptyKind: MatchKind? {
-        MatchKind.allCases.first { !list($0).isEmpty }
+        MatchKind.allCases.first { list($0).contains { $0.basis == .teams } }
+            ?? MatchKind.allCases.first { !list($0).isEmpty }
     }
+
+    /// Nothing to offer, not even a tennis channel.
+    public var isEmpty: Bool { streamCount == 0 && tennisChannels.isEmpty }
 
     /// Distinct channels across all lists.
     public var streamCount: Int {

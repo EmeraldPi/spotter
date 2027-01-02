@@ -7,6 +7,7 @@ struct GameStreamsSection: View {
     let game: Game
     @Binding var chosen: MatchKind?
     @State private var showsOthers = false
+    @State private var showsTennisChannels = false
     @Environment(MatchStore.self) private var matchStore
     @Environment(SourcesStore.self) private var sourcesStore
     @Environment(PlaybackCoordinator.self) private var coordinator
@@ -57,6 +58,14 @@ struct GameStreamsSection: View {
                         Text(StreamKindSelection.emptyMessage(for: kind))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
+                    }
+                    if !matches.tennisChannels.isEmpty {
+                        StreamOthersButton(tennisChannels: matches.tennisChannels, isExpanded: $showsTennisChannels)
+                        if showsTennisChannels {
+                            StreamListSection(
+                                title: nil, matches: matches.tennisChannels, gameID: game.id, networks: networks,
+                                onPlay: { play($0, in: matches) }, onAddToMultiview: { add($0, in: matches) })
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

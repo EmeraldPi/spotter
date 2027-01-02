@@ -7,7 +7,7 @@ enum StreamsStatus: Equatable {
     static func resolve(hasSources: Bool, hasEnabledSources: Bool, isPending: Bool, matches: GameMatches?) -> StreamsStatus {
         if !hasSources { return .noSources }
         if !hasEnabledSources { return .noEnabledSources }
-        if (matches?.streamCount ?? 0) > 0 { return .ready }
+        if let matches, !matches.isEmpty { return .ready }
         return isPending ? .pending : .noStreams
     }
 }

@@ -19,7 +19,7 @@ public enum SportWords {
     }
 
     private static func isWomens(_ league: League) -> Bool {
-        league.slug.contains("women") || league.slug == "wnba"
+        league.slug.contains("women") || league.slug == "wnba" || league.slug == "wta"
     }
 
     /// .conflicting when text has a word of another sport and none of this sport's, or a men's/women's word that

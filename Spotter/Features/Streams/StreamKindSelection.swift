@@ -22,10 +22,14 @@ extension StreamKindSelection {
         guard shortlist.isConfirmed else {
             return isExpanded ? "Show Fewer" : "Show All · \(shortlist.visible.count + count)"
         }
+        if shortlist.others.allSatisfy({ $0.basis == .tournament }) { return "Other Tournament Channels · \(count)" }
         let networks = Set(shortlist.others.map { $0.network?.displayName })
         if networks.count == 1, let name = networks.first ?? nil { return "Other \(name) Stations · \(count)" }
         return "Other Stations · \(count)"
     }
+
+    /// The row that reveals or hides tennis channels that don't say which match they show.
+    static func tennisChannelsTitle(count: Int) -> String { "Other Tennis Channels · \(count)" }
 
     static func title(for kind: MatchKind) -> String {
         switch kind {

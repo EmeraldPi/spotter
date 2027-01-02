@@ -10,6 +10,7 @@ struct MultiviewGameStreamPicker: View {
     var occupied: Set<ChannelID> = []
     let onChoose: (PlaybackRequest) -> Void
     @State private var showsOthers = false
+    @State private var showsTennisChannels = false
     @Environment(MatchStore.self) private var matchStore
 
     var body: some View {
@@ -24,6 +25,12 @@ struct MultiviewGameStreamPicker: View {
                         StreamOthersButton(shortlist: shortlist, isExpanded: $showsOthers)
                         if showsOthers {
                             ForEach(shortlist.others) { row(for: $0, in: matches) }
+                        }
+                    }
+                    if !matches.tennisChannels.isEmpty {
+                        StreamOthersButton(tennisChannels: matches.tennisChannels, isExpanded: $showsTennisChannels)
+                        if showsTennisChannels {
+                            ForEach(matches.tennisChannels) { row(for: $0, in: matches) }
                         }
                     }
                 }

@@ -1,6 +1,7 @@
 struct PersonalizedEventDTO: Decodable {
     let id: FlexibleString?
     let competitionId: FlexibleString?
+    let competitionType: TennisCompetitionTypeDTO?
     let date: String?
     let name: String?
     let shortName: String?

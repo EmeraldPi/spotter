@@ -24,7 +24,7 @@ public struct PlaybackRequest: Identifiable, Sendable {
     /// Starts at `match` and continues through the rest of its list. A match that vanished during a rematch
     /// is seeded at the front.
     public static func selected(game: Game, match: StreamMatch, matches: GameMatches) -> PlaybackRequest {
-        var list = matches.list(match.kind)
+        var list = match.basis == .sport ? matches.tennisChannels : matches.list(match.kind)
         if !list.contains(where: { $0.id == match.id }) { list.insert(match, at: 0) }
         let candidates = list.map { PlaybackCandidate(channel: $0.channel, sourceName: $0.sourceName) }
         // `match` is always in `list`, so the queue always exists.

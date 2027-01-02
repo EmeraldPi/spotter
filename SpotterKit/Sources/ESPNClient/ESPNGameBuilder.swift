@@ -46,6 +46,15 @@ enum ESPNGameBuilder {
             abbreviation: nonEmpty(abbreviation) ?? name)
     }
 
+    /// ESPN's sport-wide tennis feed files every match under ATP, so women's draws move to WTA. Mixed draws (United Cup)
+    /// keep the payload's league: ESPN's own per-tour lists leave them out.
+    static func tourLeague(_ league: League, competitionType: String?) -> League {
+        guard league.sport == .tennis, league.slug != "wta", competitionType?.hasPrefix("womens-") == true else {
+            return league
+        }
+        return makeLeague(sport: .tennis, slug: "wta", name: "WTA", abbreviation: "WTA")
+    }
+
     static func makeGame(
         id: String?, league: League, date: String?, name: String?, shortName: String?, state: String?,
         shortDetail: String?, detail: String?, competitors: [ESPNCompetitorFields], broadcasts: [Broadcast]

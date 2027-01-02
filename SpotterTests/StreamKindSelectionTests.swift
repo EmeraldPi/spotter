@@ -65,6 +65,35 @@ struct StreamKindCopyTests {
         #expect(title(unconfirmed, true) == "Show Fewer")
     }
 
+    private func tennis(_ count: Int, basis: MatchBasis) -> [StreamMatch] {
+        (0..<count).map { index in
+            let source = SourceID.new()
+            let channel = Channel(
+                id: ChannelID(sourceID: source, key: "\(index)"), sourceID: source, name: "\(index)", normalizedName: "\(index)",
+                streamURL: URL(string: "http://example.com/\(index)")!)
+            return StreamMatch(
+                channel: channel, sourceName: "S", sourceOrder: 0, kind: .name, score: 40, network: nil, programme: nil,
+                basis: basis)
+        }
+    }
+
+    @Test func tennisGroupTitles() {
+        let list = StreamShortlist(tennis(1, basis: .teams) + tennis(12, basis: .tournament))
+        #expect(list.visible.count == 1)
+        #expect(StreamKindSelection.othersTitle(for: list, isExpanded: false) == "Other Tournament Channels · 12")
+        #expect(StreamKindSelection.tennisChannelsTitle(count: 9) == "Other Tennis Channels · 9")
+    }
+
+    @Test func tennisChannelsAloneAreStillOffered() {
+        let matches = GameMatches(
+            gameID: "1", national: [], local: [], guide: [], name: [], tennisChannels: tennis(2, basis: .sport))
+        #expect(StreamsStatus.resolve(hasSources: true, hasEnabledSources: true, isPending: false, matches: matches) == .ready)
+        #expect(MultiviewPickerContent.content(matches: matches, fallback: nil) == .matches)
+        #expect(GamePlaybackEntry.watch(game: PreviewData.liveGame, matches: matches) == nil)
+        let request = GamePlaybackEntry.play(game: PreviewData.liveGame, match: matches.tennisChannels[0], matches: matches)
+        #expect(request.queue.loadableRemainingCandidates.map(\.id) == matches.tennisChannels.map(\.id))
+    }
+
     @Test func emptyMessages() {
         #expect(StreamKindSelection.emptyMessage(for: .broadcast) == "No channels match this game's networks.")
         #expect(StreamKindSelection.emptyMessage(for: .guide) == "No guide listings mention both teams.")

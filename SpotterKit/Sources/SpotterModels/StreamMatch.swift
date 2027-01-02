@@ -12,17 +12,19 @@ public struct StreamMatch: Identifiable, Sendable, Hashable {
     public let network: NetworkRef?
     /// Set on guide matches.
     public let programme: Programme?
-    /// Other lists holding this channel, in `MatchKind` order; never `kind`.
+    /// Other lists holding this channel because they name both teams, in `MatchKind` order; never `kind`.
     public var alsoIn: [MatchKind]
     public var isPinned: Bool
+    public let basis: MatchBasis
 
     /// Something ties this channel to this game beyond its network: the user's pin, a guide listing or a channel name
     /// with both teams. An unconfirmed broadcast match may be an affiliate showing another game.
-    public var isConfirmed: Bool { isPinned || kind != .broadcast || !alsoIn.isEmpty }
+    public var isConfirmed: Bool { isPinned || (kind != .broadcast && basis == .teams) || !alsoIn.isEmpty }
 
     public init(
         channel: Channel, sourceName: String, sourceOrder: Int, kind: MatchKind, score: Int, network: NetworkRef?,
-        programme: Programme?, alsoIn: [MatchKind] = [], isPinned: Bool = false
+        programme: Programme?, alsoIn: [MatchKind] = [], isPinned: Bool = false,
+        basis: MatchBasis = .teams
     ) {
         self.channel = channel
         self.sourceName = sourceName
@@ -33,5 +35,6 @@ public struct StreamMatch: Identifiable, Sendable, Hashable {
         self.programme = programme
         self.alsoIn = alsoIn
         self.isPinned = isPinned
+        self.basis = basis
     }
 }

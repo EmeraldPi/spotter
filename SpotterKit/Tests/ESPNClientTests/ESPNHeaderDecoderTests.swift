@@ -118,6 +118,27 @@ import Testing
         #expect(games[0].away.displayName == "Aa")
     }
 
+    /// ESPN's sport-wide tennis response files every match under ATP; only `competitionType` names the tour.
+    private static let mixedTours = """
+        {"sports":[{"slug":"tennis","leagues":[{"slug":"atp","name":"ATP","abbreviation":"ATP","events":[
+        \(["mens-singles", "womens-singles", "womens-doubles", "mixed-doubles"].enumerated().map { index, type in
+            """
+            {"id":"970-2027","competitionId":"\(index)","date":"2027-01-02T00:05:00Z","name":"Brisbane","status":"pre",
+            "competitionType":{"slug":"\(type)"},"competitors":[
+            {"id":"1\(index)","homeAway":"away","displayName":"A"},{"id":"2\(index)","homeAway":"home","displayName":"B"}]}
+            """
+        }.joined(separator: ","))]}]}]}
+        """
+
+    @Test func womensTennisMatchesAreFiledUnderWTA() throws {
+        let data = Data(Self.mixedTours.utf8)
+        for games in [try ESPNHeaderDecoder.decode(data), try ESPNPersonalizedDecoder.decode(data, sport: .tennis)] {
+            #expect(games.map(\.league.id) == ["tennis/atp", "tennis/wta", "tennis/wta", "tennis/atp"])
+            #expect(games.map(\.league.abbreviation) == ["ATP", "WTA", "WTA", "ATP"])
+            #expect(games.allSatisfy { $0.home.key.leagueID == $0.league.id && $0.away.key.leagueID == $0.league.id })
+        }
+    }
+
     @Test func mmaCardStillMerges() throws {
         let games = try Self.decode(
             sport: "mma", league: "ufc",
