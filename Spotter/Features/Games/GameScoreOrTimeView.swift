@@ -12,6 +12,12 @@ struct GameScoreOrTimeView: View {
     @Environment(\.feedNowForLiveCards) private var feedNow
 
     private var presentationNow: Date { feedNow ?? .now }
+    private var scoreText: String {
+        guard let tennis = TennisCardScore(game, now: presentationNow) else {
+            return "\(game.away.scoreText) – \(game.home.scoreText)"
+        }
+        return tennis.sets.isEmpty ? "–" : tennis.line
+    }
     private var accessibilityText: String {
         game.accessibilitySummary(
             at: presentationNow,
@@ -20,7 +26,7 @@ struct GameScoreOrTimeView: View {
 
     var body: some View {
         if game.showsScore {
-            Text("\(game.away.scoreText) – \(game.home.scoreText)")
+            Text(scoreText)
                 .font(scoreFont.weight(.bold))
                 .monospacedDigit()
                 .minimumScaleFactor(typeSize.isAccessibilitySize ? 0.4 : 0.6)

@@ -79,6 +79,37 @@ import Testing
         #expect(ScheduleMerge.mergingPoll(cached: [ghost], polled: [healed]) == [healed])
     }
 
+    /// A poll carries tennis scores as set lines; they must replace the stored ones along with the set number.
+    @Test func pollAdoptsTennisSetLines() {
+        func match(_ league: League, _ away: String?, _ home: String?, _ detail: String) -> Game {
+            func player(_ id: String, _ score: String?, home: Bool) -> Competitor {
+                Competitor(
+                    key: TeamKey(leagueID: league.id, teamID: id), displayName: id, shortName: id, abbreviation: id,
+                    location: nil, colorHex: nil, alternateColorHex: nil, logoURL: nil, logoDarkURL: nil, score: score,
+                    isHome: home)
+            }
+            return Game(
+                id: "918-2027~187712", league: league, startDate: Date(timeIntervalSince1970: 0), name: "m", shortName: "m",
+                status: GameStatus(state: .live, shortDetail: detail, detail: detail),
+                away: player("a", away, home: false), home: player("h", home, home: true), broadcasts: [])
+        }
+        func scores(_ league: League, cached: (String?, String?), polled: (String?, String?)) -> [String?] {
+            let merged = ScheduleMerge.mergingPoll(
+                cached: [match(league, cached.0, cached.1, "2nd")], polled: [match(league, polled.0, polled.1, "3rd")])
+            #expect(merged.first?.status.shortDetail == "3rd")
+            return [merged.first?.away.score, merged.first?.home.score]
+        }
+        let line = ("3-6 7-6(7-5) 5-6", "6-3 6-7(5-7) 6-5")
+        #expect(scores(atp, cached: (nil, nil), polled: line) == [line.0, line.1])
+        #expect(scores(atp, cached: ("3-6", "6-3"), polled: line) == [line.0, line.1])
+        #expect(scores(atp, cached: ("3-6", "6-3"), polled: ("6-7(5) 1-0(10-5)", "7-6(5) 0-1(5-10)"))
+            == ["6-7(5) 1-0(10-5)", "7-6(5) 0-1(5-10)"])
+        for junk in ["", "N/A", "3-6 ?", "3-6 7-", "-", "3-6(", "3--6"] {
+            #expect(scores(atp, cached: ("3-6", "6-3"), polled: (junk, junk)) == ["3-6", "6-3"])
+        }
+        #expect(scores(nba, cached: ("21", "14"), polled: ("3-6", "6-3")) == ["21", "14"])
+    }
+
     @Test func pollDropsPreSplitTennisEntryWhenCompositeIdsArrive() {
         let cached = [Self.game("339-2026", atp, start: 1), Self.game("n1", nba, start: 2)]
         let polled = [Self.game("339-2026~1", atp, start: 3), Self.game("339-2026~2", atp, start: 4)]

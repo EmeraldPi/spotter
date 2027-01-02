@@ -5,16 +5,18 @@ struct CompactTeamLine: View {
     let competitor: Competitor
     let showsScore: Bool
     var isFavorite: Bool = false
+    var logoSize: CGFloat = 22
+    var nameFont: Font = .subheadline
 
     var body: some View {
         HStack(spacing: 8) {
-            TeamLogoView(competitor: competitor, size: 22)
+            TeamLogoView(competitor: competitor, size: logoSize)
             ViewThatFits(in: .horizontal) {
                 ForEach(Array(CompactTeamName.candidates(for: competitor).enumerated()), id: \.offset) { _, name in
                     Text(name)
                 }
             }
-            .font(.subheadline.weight(.semibold))
+            .font(nameFont.weight(.semibold))
             .lineLimit(1)
             if isFavorite {
                 Image(systemName: "star.fill")

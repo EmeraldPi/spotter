@@ -17,7 +17,7 @@ struct HeroStatusSlot: View {
                 .frame(width: 0)
                 .hidden()
             if isEffectivelyLive {
-                LiveBadge(text: game.status.shortDetail)
+                LiveBadge(text: game.liveBadgeText)
             } else if isUpdateDelayed {
                 Text("Update delayed")
                     .foregroundStyle(.white.opacity(0.8))

@@ -13,7 +13,7 @@ struct SearchGameRow: View {
                 }
                 Spacer(minLength: 8)
                 VStack(alignment: .trailing, spacing: 4) {
-                    if game.isLive { LiveBadge(text: game.status.shortDetail) }
+                    if game.isLive { LiveBadge(text: game.liveBadgeText) }
                     GameScoreOrTimeView(
                         game: game, scoreFont: .subheadline, timeFont: .subheadline,
                         startFormat: .dateTime.weekday(.abbreviated).hour().minute())

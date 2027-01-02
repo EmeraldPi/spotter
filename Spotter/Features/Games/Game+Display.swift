@@ -21,6 +21,14 @@ extension Competitor {
 extension Game {
     var showsScore: Bool { status.state == .live || status.state == .final }
 
+    /// The live badge's period or clock; tennis reads "Set 3" like the compact cards, not ESPN's "3rd".
+    var liveBadgeText: String {
+        guard league.sport == .tennis, let set = TennisCardScore.setNumber(in: status.shortDetail) else {
+            return status.shortDetail
+        }
+        return "Set \(set)"
+    }
+
     var startTimeText: String { startDate.formatted(date: .omitted, time: .shortened) }
 
     /// First national broadcast, else first local one.
@@ -57,6 +65,7 @@ extension Game {
     var accessibilitySummary: String { accessibilitySummary(at: .now) }
 
     func accessibilitySummary(at now: Date, isUpdateDelayed: Bool) -> String {
+        if let tennis = TennisCardScore(self, now: now, delayed: isUpdateDelayed) { return tennis.summary }
         if isUpdateDelayed {
             return "\(away.shortName) \(away.scoreText), \(home.shortName) \(home.scoreText), update delayed"
         }
@@ -64,6 +73,7 @@ extension Game {
     }
 
     func accessibilitySummary(at now: Date) -> String {
+        if let tennis = TennisCardScore(self, now: now) { return tennis.summary }
         let scores = "\(away.shortName) \(away.scoreText), \(home.shortName) \(home.scoreText)"
         switch status.state {
         case .live where isLive(at: now):

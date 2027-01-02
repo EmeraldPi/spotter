@@ -24,8 +24,8 @@ struct TennisCardRows: View {
                 let set = score.sets[index]
                 let active = score.activeSet == index + 1
                 VStack(alignment: .leading, spacing: 8) {
-                    cell(set.away, won: set.winner == .away, tie: set.away == 6 ? set.tie : nil)
-                    cell(set.home, won: set.winner == .home, tie: set.home == 6 ? set.tie : nil)
+                    TennisSetCell(games: set.away, won: set.winner == .away, tie: set.away == 6 ? set.tie : nil)
+                    TennisSetCell(games: set.home, won: set.winner == .home, tie: set.home == 6 ? set.tie : nil)
                 }
                 .foregroundStyle(active ? .primary : .secondary)
                 .padding(.horizontal, 2)
@@ -33,18 +33,5 @@ struct TennisCardRows: View {
             }
         }
         .font(.subheadline.monospacedDigit())
-    }
-
-    private func cell(_ games: Int, won: Bool, tie: Int?) -> some View {
-        HStack(alignment: .top, spacing: 0) {
-            if won {
-                Text("\(games)").bold().foregroundStyle(Color.primary)
-            } else {
-                Text("\(games)")
-            }
-            if let tie { Text("\(tie)").font(.caption2) }
-        }
-        .lineLimit(1)
-        .frame(minHeight: 22)
     }
 }

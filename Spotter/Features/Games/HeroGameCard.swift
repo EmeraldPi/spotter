@@ -17,6 +17,7 @@ struct HeroGameCard: View {
     private var isEffectivelyLive: Bool { game.isEffectivelyLive(at: presentationNow, staleLiveGameIDs: staleLiveGameIDs) }
 
     var body: some View {
+        let tennis = TennisCardScore(game, now: presentationNow, delayed: isUpdateDelayed)
         NavigationLink(value: GameRoute.game(id: game.id)) {
             VStack(spacing: 14) {
                 headerLayout {
@@ -38,12 +39,16 @@ struct HeroGameCard: View {
                     HeroStatusSlot(game: game, isEffectivelyLive: isEffectivelyLive, isUpdateDelayed: isUpdateDelayed)
                         .layoutPriority(1)
                 }
-                HStack {
-                    HeroTeamColumn(competitor: game.away)
-                    Spacer()
-                    GameScoreOrTimeView(game: game, scoreFont: .title, timeFont: .title3)
-                    Spacer()
-                    HeroTeamColumn(competitor: game.home)
+                if let tennis {
+                    HeroTennisScore(game: game, score: tennis, logoSize: 30)
+                } else {
+                    HStack {
+                        HeroTeamColumn(competitor: game.away)
+                        Spacer()
+                        GameScoreOrTimeView(game: game, scoreFont: .title, timeFont: .title3)
+                        Spacer()
+                        HeroTeamColumn(competitor: game.home)
+                    }
                 }
             }
             .padding(16)

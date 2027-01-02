@@ -107,7 +107,7 @@ public enum ScheduleMerge {
             // by team key, falling back to discovery's only when accepted has no valid score.
             let score = accepted.status.state == .scheduled
                 ? acceptedCompetitor?.score
-                : (adoptableScore(acceptedCompetitor?.score) ?? competitor.score)
+                : (adoptableScore(acceptedCompetitor?.score, sport: discovery.league.sport) ?? competitor.score)
             return Competitor(
                 key: competitor.key,
                 displayName: competitor.displayName.isEmpty
@@ -215,8 +215,8 @@ public enum ScheduleMerge {
             name: cached.name.isEmpty ? incoming.name : cached.name,
             shortName: cached.shortName.isEmpty ? incoming.shortName : cached.shortName,
             status: incoming.status,
-            away: mergedCompetitor(cached: cached.away, incomingByKey: incomingByKey, adoptScores: adoptScores),
-            home: mergedCompetitor(cached: cached.home, incomingByKey: incomingByKey, adoptScores: adoptScores),
+            away: mergedCompetitor(cached: cached.away, incomingByKey: incomingByKey, adoptScores: adoptScores, sport: cached.league.sport),
+            home: mergedCompetitor(cached: cached.home, incomingByKey: incomingByKey, adoptScores: adoptScores, sport: cached.league.sport),
             broadcasts: cached.broadcasts.isEmpty ? incoming.broadcasts : cached.broadcasts)
     }
 
@@ -224,11 +224,19 @@ public enum ScheduleMerge {
     /// is missing data (#05 carried advisory, verifier advisory 3): the cached score survives
     /// while clock/status still adopt. A valid score is a trimmed numeric form — digits with an
     /// optional leading minus and at most one decimal point — matching the decoder conventions
-    /// (integer strings, decimals tolerated).
-    private static func adoptableScore(_ score: String?) -> String? {
+    /// (integer strings, decimals tolerated). Tennis scores are set lines instead ("3-6 7-6(7-5)"): every
+    /// set must be well formed, or the whole line counts as missing.
+    private static func adoptableScore(_ score: String?, sport: Sport) -> String? {
         guard let score else { return nil }
         let trimmed = score.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
+        if sport == .tennis,
+            trimmed.split(whereSeparator: \.isWhitespace).allSatisfy({
+                $0.wholeMatch(of: /[0-9]{1,2}-[0-9]{1,2}(?:\([0-9]{1,2}(?:-[0-9]{1,2})?\))?/) != nil
+            })
+        {
+            return trimmed
+        }
         var sawDigit = false
         var sawDot = false
         for (offset, character) in trimmed.enumerated() {
@@ -249,7 +257,7 @@ public enum ScheduleMerge {
     /// Cached competitor identity with only the score (by team key) adopted from the live payload;
     /// empty/nil cached fields are filled from the matching incoming competitor, never erased by it.
     private static func mergedCompetitor(
-        cached: Competitor, incomingByKey: [TeamKey: Competitor], adoptScores: Bool
+        cached: Competitor, incomingByKey: [TeamKey: Competitor], adoptScores: Bool, sport: Sport
     ) -> Competitor {
         let incoming = incomingByKey[cached.key]
         return Competitor(
@@ -263,7 +271,7 @@ public enum ScheduleMerge {
             alternateColorHex: cached.alternateColorHex ?? incoming?.alternateColorHex,
             logoURL: cached.logoURL ?? incoming?.logoURL,
             logoDarkURL: cached.logoDarkURL ?? incoming?.logoDarkURL,
-            score: adoptScores ? (adoptableScore(incoming?.score) ?? cached.score) : cached.score,
+            score: adoptScores ? (adoptableScore(incoming?.score, sport: sport) ?? cached.score) : cached.score,
             isHome: cached.isHome)
     }
 

@@ -12,14 +12,20 @@ struct TVGameHeaderView: View {
                     .foregroundStyle(.white.opacity(0.85))
                 Spacer()
                 if game.isLive {
-                    LiveBadge(text: game.status.shortDetail)
+                    LiveBadge(text: game.liveBadgeText)
                 }
             }
-            HStack(alignment: .top) {
-                TVGameHeaderTeam(competitor: game.away)
-                GameScoreOrTimeView(game: game, scoreFont: .largeTitle, timeFont: .title3, startFormat: .dateTime.weekday(.abbreviated).hour().minute())
-                    .padding(.top, 32)
-                TVGameHeaderTeam(competitor: game.home)
+            if let tennis = TennisCardScore(game, now: .now) {
+                TennisScoreGrid(game: game, score: tennis, logoSize: 56, nameFont: .headline, scoreFont: .title3) {
+                    TVGameHeaderFavoriteButton(competitor: $0)
+                }
+            } else {
+                HStack(alignment: .top) {
+                    TVGameHeaderTeam(competitor: game.away)
+                    GameScoreOrTimeView(game: game, scoreFont: .largeTitle, timeFont: .title3, startFormat: .dateTime.weekday(.abbreviated).hour().minute())
+                        .padding(.top, 32)
+                    TVGameHeaderTeam(competitor: game.home)
+                }
             }
             if game.status.state == .final {
                 Text(game.liveDetailText(abbreviated: false)).font(.subheadline)

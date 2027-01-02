@@ -12,7 +12,11 @@ import UIKit
         let live = try await height(game(.live, detail: "10:53 - 3rd"), isFavorite: true, typeSize: typeSize)
         let delayed = try await height(game(.live, detail: "10:53 - 3rd"), isStale: true, typeSize: typeSize)
         let final = try await height(game(.final, detail: "Final/OT"), typeSize: typeSize)
+        let tennis = try await height(tennisGame(.live, detail: "3rd"), typeSize: typeSize)
+        let tennisFinal = try await height(tennisGame(.final, detail: "Final"), typeSize: typeSize)
         #expect(scheduled > 0)
+        #expect(tennis == scheduled)
+        #expect(tennisFinal == scheduled)
         #expect(live == scheduled)
         #expect(delayed == scheduled)
         #expect(final == scheduled)
@@ -25,6 +29,20 @@ import UIKit
             id: base.id, league: base.league, startDate: .now.addingTimeInterval(-3600), name: base.name,
             shortName: base.shortName, status: GameStatus(state: state, shortDetail: detail, detail: detail),
             away: base.away, home: base.home, broadcasts: base.broadcasts)
+    }
+
+    private func tennisGame(_ state: GameState, detail: String) -> Game {
+        let league = League(id: "tennis/atp", sport: .tennis, slug: "atp", name: "ATP", abbreviation: "ATP")
+        func player(_ name: String, _ score: String, isHome: Bool) -> Competitor {
+            Competitor(key: TeamKey(leagueID: league.id, teamID: name), displayName: name, shortName: name,
+                       abbreviation: name, location: nil, colorHex: nil, alternateColorHex: nil,
+                       logoURL: nil, logoDarkURL: nil, score: score, isHome: isHome)
+        }
+        return Game(
+            id: PreviewData.liveGame.id, league: league, startDate: .now.addingTimeInterval(-3600), name: "United Cup",
+            shortName: "United Cup", status: GameStatus(state: state, shortDetail: detail, detail: detail),
+            away: player("Aleksandr Shevchenko", "3-6 7-6(7-5) 5-7", isHome: false),
+            home: player("Ben Shelton", "6-3 6-7(5-7) 7-5", isHome: true), broadcasts: [])
     }
 
     private func height(
