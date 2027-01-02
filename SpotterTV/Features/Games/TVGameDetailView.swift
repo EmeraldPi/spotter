@@ -18,9 +18,13 @@ struct TVGameDetailView: View {
                     VStack(alignment: .leading, spacing: 40) {
                         TVScrollingTitle(title: game.matchupShortTitle)
                         TVGameHeaderView(game: game)
+                            .focusSection()
                         TVGameStreamsSection(game: game, chosen: $chosen, watchFocus: $watchFocused)
                         // After the streams in focus order, so it can never steal the initial focus from Watch.
                         Button("Multiview", systemImage: "rectangle.split.2x2") { openTab(.multiview) }
+                            // Full width, so Down from the centered Search Channels button reaches it.
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .focusSection()
                     }
                     .padding(.horizontal, 80)
                     .padding(.vertical, 40)

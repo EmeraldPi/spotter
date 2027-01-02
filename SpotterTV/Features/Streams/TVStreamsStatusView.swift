@@ -28,6 +28,8 @@ struct TVStreamsStatusView: View {
                     Button("Search Channels") { openSearch(query) }
                 }
             }
+            .frame(maxWidth: .infinity)
+            .focusSection()
         case .ready:
             EmptyView()
         }
